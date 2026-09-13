@@ -65,8 +65,10 @@ inline constexpr float SkiMaxSlopeDegrees = 60.0f;
 /// bites at 30 m/s of momentum (you can carve a line in the air) while never being a way to
 /// accelerate past what the terrain gives you.
 /// @{
-inline constexpr float AirControlAccel = 14.0f;
-inline constexpr float AirControlMaxSpeed = 12.0f;
+inline constexpr float AirControlAccel = 8.0f;
+/// Zero means uncapped. Airborne WASD is meant to be able to build serious speed; what limits the
+/// player is how long they can stay in the air and how much fuel they have, not a ceiling here.
+inline constexpr float AirControlMaxSpeed = 0.0f;
 inline constexpr float AirDrag = 0.02f;
 /// @}
 
@@ -80,17 +82,21 @@ inline constexpr float JetpackAscentSpeed = 8.0f;
 inline constexpr float JetpackHorizontalAccel = 14.0f;
 /// Ceiling on the speed that push can build up to. Without it the view-directed model accelerates
 /// forward without limit, which is absurd in play.
-inline constexpr float JetpackMaxHorizontalSpeed = 26.0f;
+inline constexpr float JetpackMaxHorizontalSpeed = 0.0f;
 /// Flying: while thrust is held, WASD gets more authority than a plain glide, which is what makes
 /// "hold jetpack and W" read as flying up and forwards rather than drifting.
 /// @{
 inline constexpr float JetpackFlyAccel = 20.0f;
-inline constexpr float JetpackFlyMaxSpeed = 18.0f;
+/// Zero means uncapped, as above.
+inline constexpr float JetpackFlyMaxSpeed = 0.0f;
 /// @}
 inline constexpr float JetpackMaxEnergy = 100.0f;
 inline constexpr float JetpackDrainPerSecond = 40.0f;
 inline constexpr float JetpackRegenPerSecond = 22.0f;
 inline constexpr float JetpackRegenDelay = 0.55f;
+/// How much of the normal refuel rate applies while airborne. Zero means the tank only refills with
+/// your feet on the ground, which is what makes fuel the limiter on airborne speed building.
+inline constexpr float JetpackAirRegenScale = 0.0f;
 /// @}
 
 /// Jump. ///

@@ -80,6 +80,26 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         { InputPhase{ 5.0f, Intent(1.0f, 0.0f, true) } },
         5.0f, 0.6f, Vector3(0.0f, 0.0f, 25.0f), 0.1f });
 
+    // Straight down one wall of the basin, from a standing start.
+    maneuvers.push_back(Maneuver{
+        "bowl_dive",
+        "Standing start at the basin rim: speed a clean 24-degree wall generates",
+        Vector3(50.0f, 1.0f, -150.0f), 90.0f,
+        { InputPhase{ 6.0f, Intent(1.0f, 0.0f, true) } },
+        6.0f });
+
+    // Across the basin and up the far wall. If the speed when it comes back up matches the speed it
+    // went in with, the bowl conserves energy and pumping it with the jetpack will build speed.
+    maneuvers.push_back(Maneuver{
+        "bowl_traverse",
+        "Enter the basin at 25 m/s, cross it, climb the far wall: the speed it returns is what "
+        "makes pumping work",
+        Vector3(50.0f, 0.5f, -150.0f), 90.0f,
+        { InputPhase{ 6.0f, Intent(1.0f, 0.0f, true) } },
+        // Ends as the player crests the far rim, before the launch off the lip turns this into a
+        // measurement of falling.
+        5.6f, 1.0f, Vector3(25.0f, 0.0f, 0.0f), 0.2f });
+
     // A plain jump, for comparison with the jetpack's ascent.
     maneuvers.push_back(Maneuver{
         "jump_still",

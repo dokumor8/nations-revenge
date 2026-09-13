@@ -40,6 +40,10 @@ struct GameOptions
     /// Extra fixed physics steps per frame. Metrics runs use this to replay a minute of simulation
     /// in a couple of seconds instead of a minute of wall clock.
     int fastForward_{};
+    /// Override the level spawn. The screenshot mode uses it to look at a specific place.
+    Vector3 spawnOverride_;
+    float spawnYawOverride_{};
+    bool hasSpawnOverride_{};
     JetpackModel jetpackModel_{Tuning::DefaultJetpackModel};
 };
 

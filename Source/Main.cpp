@@ -3,6 +3,8 @@
 //
 #include <CLI11/CLI11.hpp>
 
+#include <cstdio>
+
 #include <Urho3D/Engine/Application.h>
 #include <Urho3D/Engine/Engine.h>
 #include <Urho3D/Engine/EngineDefs.h>
@@ -49,6 +51,7 @@ public:
         parser.add_option("--screenshot", screenshotPath_, "Render some frames, save a PNG here, and quit");
         parser.add_option("--frames", frames_, "Frames to render before the screenshot");
         parser.add_option("--jetpack", jetpack_, "Jetpack model: ViewDirected or VerticalThrust");
+        parser.add_option("--spawn", spawn_, "Override the spawn point: x,y,z,yaw (for screenshots)");
         parser.add_option("--fast-forward", fastForward_,
             "Extra fixed physics steps per frame, to replay the metrics maneuvers faster than real time");
     }
@@ -67,6 +70,21 @@ public:
             options.screenshotFrames_ = frames_;
         if (fastForward_ > 0)
             options.fastForward_ = fastForward_;
+
+        if (!spawn_.empty())
+        {
+            float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f;
+            if (sscanf(spawn_.c_str(), "%f,%f,%f,%f", &x, &y, &z, &yaw) == 4)
+            {
+                options.spawnOverride_ = Vector3(x, y, z);
+                options.spawnYawOverride_ = yaw;
+                options.hasSpawnOverride_ = true;
+            }
+            else
+            {
+                URHO3D_LOGERROR("--spawn expects x,y,z,yaw");
+            }
+        }
         // Left alone unless asked for, so the default lives in Tuning.h and nowhere else.
         if (!jetpack_.empty())
         {
@@ -89,6 +107,7 @@ private:
     std::string screenshotPath_;
     int frames_{};
     int fastForward_{};
+    std::string spawn_;
     std::string jetpack_{};
     SharedPtr<Nr::Game> game_;
 };

@@ -66,6 +66,9 @@ public:
     /// after collision resolution, which makes it the right number to tune against.
     const Vector3& GetMeasuredVelocity() const { return measuredVelocity_; }
     float GetMeasuredSpeed() const { return measuredVelocity_.Length(); }
+    /// Horizontal part of the measured velocity. Worth showing separately: the total drops sharply
+    /// on landing purely because the vertical part is absorbed, which reads like lost momentum.
+    float GetMeasuredHorizontalSpeed() const;
     /// The horizontal velocity the model is trying to produce, before collisions.
     const Vector3& GetModelVelocity() const { return horizontalVelocity_; }
     float GetModelSpeed() const { return Vector3(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_).Length(); }

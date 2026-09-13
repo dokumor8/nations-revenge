@@ -1,27 +1,46 @@
 {
   "name": "Movement Sandbox",
-  "description": "Development-only tuning laboratory. Long flat straight for top speed, a downhill into a valley that returns speed, a launch ramp with a landing zone, and an instrumented jetpack pad with height markers. Not one of the game's three levels.",
+  "description": "Development-only tuning laboratory. A long flat straight for top speed, a downhill into a valley, a kicker ramp with a landing zone, an instrumented jetpack pad with height markers, and a basin for testing speed-pumping. Not one of the game's three levels.",
 
   "spawn": { "position": [0, 1.2, -250], "yaw": 0 },
 
-  "sun": { "direction": [0.35, -0.85, 0.25], "brightness": 1.15, "shadows": true },
-  "ambient": [0.32, 0.35, 0.42],
-  "fog": { "color": [0.45, 0.52, 0.62], "start": 150, "end": 700 },
+  "sun": { "direction": [0.35, -0.85, 0.25], "brightness": 1.35, "shadows": true },
+  "ambient": [0.36, 0.40, 0.48],
+  "fog": { "color": [0.58, 0.68, 0.82], "start": 450, "end": 1800 },
 
-  "track": {
-    "width": 90,
-    "thickness": 4,
-    "profile": [
-      [-260, 0],
-      [-60, 0],
-      [30, -30],
-      [200, -30],
-      [215, -24],
-      [222, -24],
-      [226, -60],
-      [600, -60]
-    ]
-  },
+  "tracks": [
+    {
+      "name": "MainTrack",
+      "axis": "z",
+      "offset": [0, 0, 0],
+      "width": 90,
+      "thickness": 4,
+      "profile": [
+        [-260, 0],
+        [-60, 0],
+        [30, -30],
+        [200, -30],
+        [215, -24],
+        [222, -24],
+        [226, -60],
+        [600, -60]
+      ]
+    },
+    {
+      "name": "Basin",
+      "axis": "x",
+      "offset": [0, 0, -150],
+      "width": 100,
+      "thickness": 4,
+      "profile": [
+        [45, 0],
+        [120, -34],
+        [150, -34],
+        [225, 0],
+        [245, 10]
+      ]
+    }
+  ],
 
   "boxes": [
     { "name": "JetpackPad", "material": "ground", "position": [-80, -1, -160], "size": [80, 2, 140] },
@@ -45,12 +64,12 @@
     { "name": "LandingMarker", "material": "goal", "position": [0, -59.5, 340], "size": [90, 0.5, 2], "solid": false },
     { "name": "LandingMarker2", "material": "accent", "position": [0, -59.5, 470], "size": [90, 0.5, 2], "solid": false },
 
-    { "name": "SideWallLeft", "material": "structure", "position": [-46, 2, -150], "size": [2, 4, 200] },
-    { "name": "SideWallRight", "material": "structure", "position": [46, 2, -150], "size": [2, 4, 200] }
+    { "name": "BasinFloor", "material": "goal", "position": [135, -33.8, -150], "size": [30, 0.3, 100], "solid": false },
+    { "name": "BasinRimOuter", "material": "goal", "position": [235, 5, -150], "size": [20, 0.3, 100], "solid": false }
   ],
 
   "cylinders": [
-    { "name": "Tower", "material": "tower", "position": [70, 12, -120], "radius": 4, "height": 24 },
-    { "name": "Tower2", "material": "tower", "position": [-70, -22, 120], "radius": 3, "height": 16 }
+    { "name": "Tower", "material": "tower", "position": [-110, 12, -220], "radius": 4, "height": 24 },
+    { "name": "Tower2", "material": "tower", "position": [-110, 8, -110], "radius": 3, "height": 16 }
   ]
 }

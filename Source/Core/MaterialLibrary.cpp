@@ -25,11 +25,13 @@ MaterialLibrary::MaterialLibrary(Context* context)
     : Object(context)
 {
     // Blues are the player's faction, reds the enemy's (see the design documents).
-    ground_ = CreateSolid(context, Color(0.26f, 0.27f, 0.30f), 0.95f);
-    track_ = CreateSolid(context, Color(0.34f, 0.36f, 0.40f), 0.90f);
-    ramp_ = CreateSolid(context, Color(0.52f, 0.42f, 0.24f), 0.80f);
-    structure_ = CreateSolid(context, Color(0.44f, 0.46f, 0.50f), 0.75f, 0.2f);
-    tower_ = CreateSolid(context, Color(0.30f, 0.40f, 0.55f), 0.60f, 0.3f);
+    // Separated in both brightness and hue on purpose: telling the skiable surface apart from the
+    // props at 30 m/s is the difference between a readable map and a grey soup.
+    ground_ = CreateSolid(context, Color(0.30f, 0.30f, 0.28f), 0.95f);
+    track_ = CreateSolid(context, Color(0.50f, 0.52f, 0.55f), 0.85f);
+    ramp_ = CreateSolid(context, Color(0.72f, 0.58f, 0.30f), 0.80f);
+    structure_ = CreateSolid(context, Color(0.46f, 0.36f, 0.28f), 0.75f, 0.2f);
+    tower_ = CreateSolid(context, Color(0.24f, 0.32f, 0.46f), 0.60f, 0.3f);
     accent_ = CreateSolid(context, Color(0.20f, 0.55f, 1.00f), 0.40f, 0.0f, Color(0.10f, 0.35f, 0.80f));
     goal_ = CreateSolid(context, Color(1.00f, 0.35f, 0.20f), 0.40f, 0.0f, Color(0.80f, 0.20f, 0.05f));
 

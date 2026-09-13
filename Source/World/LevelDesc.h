@@ -1,5 +1,5 @@
 //
-// Levels are data. A level file names its ski profile, its props and its spawn, and this class
+// Levels are data. A level file names its terrain profiles, its props and its spawn, and this class
 // turns that into scene nodes. Keeping levels out of C++ is what lets content be authored (and
 // diffed, and rewritten by a script) without touching code.
 //
@@ -49,18 +49,30 @@ struct CylinderDesc
     float height_{};
 };
 
-/// The ski terrain, as a polyline of (z, y) points extruded across x.
+/// A piece of skiable ground, as a polyline extruded across the other horizontal axis.
 ///
-/// A profile rather than a heightmap or a pile of hand-placed boxes, because the thing this game
-/// is about is the *shape of the ground*: a profile is a handful of numbers that can be tuned in
-/// one line, it cannot develop gaps between segments, and slopes and bowls are obvious in the file.
+/// A profile rather than a heightmap or a pile of hand-placed boxes, because the thing this game is
+/// about is the *shape of the ground*: a profile is a handful of numbers that can be tuned in one
+/// line, it cannot develop gaps between segments, and slopes, ramps and bowls are obvious in the
+/// file. Running profiles along x as well as z is what makes a basin expressible at all.
 struct TrackDesc
 {
+    enum class Axis
+    {
+        /// Profile points are (z, y); the slab is extruded across x.
+        AlongZ,
+        /// Profile points are (x, y); the slab is extruded across z.
+        AlongX,
+    };
+
+    Axis axis_{Axis::AlongZ};
+    /// Centre of the extrusion on the cross axis (x for AlongZ, z for AlongX).
+    Vector3 offset_;
+    /// Width across the cross axis.
     float width_{};
-    /// How thick the generated ground slabs are, in metres. Only affects looks and how deep a
-    /// cliff edge reads.
+    /// How thick the generated slabs are, in metres. Only affects looks and how deep a cliff reads.
     float thickness_{};
-    /// (z, y) pairs, ordered by z, forming the surface the player skis on.
+    /// (axis, y) pairs in absolute world coordinates, ordered along the axis.
     ea::vector<Vector2> profile_;
 };
 
@@ -81,7 +93,7 @@ struct LevelDesc
     float fogStart_{120.0f};
     float fogEnd_{600.0f};
 
-    TrackDesc track_;
+    ea::vector<TrackDesc> tracks_;
     ea::vector<BoxDesc> boxes_;
     ea::vector<CylinderDesc> cylinders_;
 
@@ -89,14 +101,14 @@ struct LevelDesc
     /// "Levels/_dev_sandbox.json"). Logs what went wrong and returns false on failure.
     bool Load(Context* context, const ea::string& resourcePath);
 
-    /// The lowest point of the ski profile, used to place the sun and the fog.
-    float GetProfileMinHeight() const;
-    float GetProfileMaxHeight() const;
-    float GetProfileMinZ() const;
-    float GetProfileMaxZ() const;
+    /// Extents of the level, used to size the lighting zone. Measured from every profile and prop.
+    float GetMinHeight() const;
+    float GetMaxHeight() const;
+    float GetMinZ() const;
+    float GetMaxZ() const;
 };
 
-/// Build the level into a scene: environment, track, props. The caller owns the player.
+/// Build the level into a scene: environment, terrain profiles, props. The caller owns the player.
 void BuildLevel(Context* context, Scene* scene, const LevelDesc& desc, MaterialLibrary& materials);
 
 }

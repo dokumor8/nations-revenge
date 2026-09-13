@@ -108,13 +108,17 @@ void Game::LoadLevel()
 void Game::CreatePlayer()
 {
     Node* node = scene_->CreateChild("Player");
-    node->SetPosition(level_.spawnPosition_);
+    const Vector3 spawn = options_.hasSpawnOverride_ ? options_.spawnOverride_ : level_.spawnPosition_;
+    const float spawnYaw = options_.hasSpawnOverride_ ? options_.spawnYawOverride_ : level_.spawnYaw_;
+    node->SetPosition(spawn);
 
     // The controller must exist before the PlayerController looks for it, because Start() order is
     // not something to rely on.
     node->CreateComponent<KinematicCharacterController>();
     player_ = node->CreateComponent<PlayerController>();
     player_->SetJetpackModel(options_.jetpackModel_);
+    if (options_.hasSpawnOverride_)
+        player_->WarpTo(spawn, spawnYaw);
 }
 
 void Game::CreateViewport()

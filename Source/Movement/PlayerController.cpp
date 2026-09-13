@@ -309,11 +309,15 @@ void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, f
     if (wishDirection.LengthSquared() < 1e-6f)
         return;
 
-    const float along = horizontalVelocity_.DotProduct(wishDirection);
-    if (along >= maxSpeed)
-        return;
+    float added = accel * dt;
+    if (maxSpeed > 0.0f)
+    {
+        const float along = horizontalVelocity_.DotProduct(wishDirection);
+        if (along >= maxSpeed)
+            return;
+        added = Min(added, maxSpeed - along);
+    }
 
-    const float added = Min(accel * dt, maxSpeed - along);
     horizontalVelocity_ += wishDirection * added;
 }
 
@@ -337,7 +341,9 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
             const Vector3 viewDirection = Quaternion(pitch_, yaw_, 0.0f) * Vector3::FORWARD;
             Vector3 flat(viewDirection.x_, 0.0f, viewDirection.z_);
             const float horizontalSpeed = Vector3(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_).Length();
-            if (flat.LengthSquared() > 1e-4f && horizontalSpeed < Tuning::JetpackMaxHorizontalSpeed)
+            const bool underCeiling = Tuning::JetpackMaxHorizontalSpeed <= 0.0f
+                || horizontalSpeed < Tuning::JetpackMaxHorizontalSpeed;
+            if (flat.LengthSquared() > 1e-4f && underCeiling)
             {
                 horizontalVelocity_ += flat.Normalized() * (Tuning::JetpackHorizontalAccel * dt);
             }
@@ -355,7 +361,10 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
     }
     else
     {
-        energy_ = Min(Tuning::JetpackMaxEnergy, energy_ + Tuning::JetpackRegenPerSecond * dt);
+        // Refuelling happens with your feet on the ground. This is the real limiter on how much
+        // speed airborne WASD can build, so it is deliberately not a full refill in mid-air.
+        const float scale = onGround_ ? 1.0f : Tuning::JetpackAirRegenScale;
+        energy_ = Min(Tuning::JetpackMaxEnergy, energy_ + Tuning::JetpackRegenPerSecond * scale * dt);
     }
 }
 
@@ -368,6 +377,11 @@ void PlayerController::SetVerticalVelocity(float speed)
     // accumulating without limit.
     if (controller_)
         controller_->SetLinearVelocity(Vector3(0.0f, speed, 0.0f));
+}
+
+float PlayerController::GetMeasuredHorizontalSpeed() const
+{
+    return Vector3(measuredVelocity_.x_, 0.0f, measuredVelocity_.z_).Length();
 }
 
 float PlayerController::GetVerticalVelocity() const

@@ -104,7 +104,10 @@ Node* CreateStaticCylinder(Scene* scene, const CylinderDesc& desc, Material* mat
     return node;
 }
 
-/// Turn the (z, y) profile into a chain of rotated slabs whose top faces are exactly the profile.
+/// Turn a profile into a chain of rotated slabs whose top faces are exactly the profile.
+///
+/// The slab's local long axis is rotated onto each segment's direction, and the slab is pushed down
+/// along the segment normal by half its thickness so that its top face lies on the profile.
 void BuildTrack(Scene* scene, const TrackDesc& track, Material* material)
 {
     if (track.profile_.size() < 2)
@@ -121,21 +124,29 @@ void BuildTrack(Scene* scene, const TrackDesc& track, Material* material)
             continue;
 
         const Vector2 direction = delta / length;
-        // Upward normal of the segment, in the (z, y) plane.
+        // Upward normal of the segment, in the (axis, y) plane.
         const Vector2 normal(-direction.y_, direction.x_);
-
         const Vector2 middle = (from + to) * 0.5f;
 
-        const Vector3 position(
-            0.0f,
-            middle.y_ - normal.y_ * track.thickness_ * 0.5f,
-            middle.x_ - normal.x_ * track.thickness_ * 0.5f);
+        const float alongDrop = normal.x_ * track.thickness_ * 0.5f;
+        const float heightDrop = normal.y_ * track.thickness_ * 0.5f;
 
-        // Rotation about x by -atan2(dy, dz) takes the slab's local +z onto the segment direction.
-        const float pitch = -atan2f(direction.y_, direction.x_) / M_DEGTORAD;
-
-        CreateStaticBox(scene, "Track", position,
-            Vector3(track.width_, track.thickness_, length), Vector3(pitch, 0.0f, 0.0f), material);
+        if (track.axis_ == TrackDesc::Axis::AlongZ)
+        {
+            const Vector3 position(track.offset_.x_, middle.y_ - heightDrop, middle.x_ - alongDrop);
+            // Rotation about x by -atan2(dy, dz) takes the slab's local +z onto the segment.
+            const float pitch = -atan2f(direction.y_, direction.x_) / M_DEGTORAD;
+            CreateStaticBox(scene, "Track", position,
+                Vector3(track.width_, track.thickness_, length), Vector3(pitch, 0.0f, 0.0f), material);
+        }
+        else
+        {
+            const Vector3 position(middle.x_ - alongDrop, middle.y_ - heightDrop, track.offset_.z_);
+            // Rotation about z by atan2(dy, dx) takes the slab's local +x onto the segment.
+            const float roll = atan2f(direction.y_, direction.x_) / M_DEGTORAD;
+            CreateStaticBox(scene, "Track", position,
+                Vector3(length, track.thickness_, track.width_), Vector3(0.0f, 0.0f, roll), material);
+        }
     }
 }
 
@@ -149,9 +160,9 @@ void BuildEnvironment(Scene* scene, const LevelDesc& desc)
     sun->SetBrightness(desc.sunBrightness_);
     sun->SetCastShadows(desc.sunShadows_);
 
-    const float minHeight = desc.GetProfileMinHeight();
-    const float minZ = desc.GetProfileMinZ();
-    const float maxZ = desc.GetProfileMaxZ();
+    const float minHeight = desc.GetMinHeight();
+    const float minZ = desc.GetMinZ();
+    const float maxZ = desc.GetMaxZ();
 
     Node* zoneNode = scene->CreateChild("Zone");
     auto* zone = zoneNode->CreateComponent<Zone>();
@@ -202,17 +213,31 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
     fogStart_ = fog.Get("start").GetFloat(fogStart_);
     fogEnd_ = fog.Get("end").GetFloat(fogEnd_);
 
-    const JSONValue& track = root.Get("track");
-    track_.width_ = track.Get("width").GetFloat(80.0f);
-    track_.thickness_ = track.Get("thickness").GetFloat(4.0f);
-    const JSONValue& profile = track.Get("profile");
-    if (profile.IsArray())
+    const JSONValue& tracks = root.Get("tracks");
+    if (tracks.IsArray())
     {
-        for (unsigned i = 0; i < profile.Size(); ++i)
+        for (unsigned i = 0; i < tracks.Size(); ++i)
         {
-            const JSONValue& point = profile[i];
-            if (point.IsArray() && point.Size() >= 2)
-                track_.profile_.push_back(Vector2(point[0].GetFloat(), point[1].GetFloat()));
+            const JSONValue& entry = tracks[i];
+            TrackDesc track;
+            track.axis_ = ReadString(entry.Get("axis"), "z") == "x" ? TrackDesc::Axis::AlongX
+                                                                   : TrackDesc::Axis::AlongZ;
+            track.offset_ = ReadVector3(entry.Get("offset"), Vector3::ZERO);
+            track.width_ = entry.Get("width").GetFloat(80.0f);
+            track.thickness_ = entry.Get("thickness").GetFloat(4.0f);
+
+            const JSONValue& profile = entry.Get("profile");
+            if (profile.IsArray())
+            {
+                for (unsigned j = 0; j < profile.Size(); ++j)
+                {
+                    const JSONValue& point = profile[j];
+                    if (point.IsArray() && point.Size() >= 2)
+                        track.profile_.push_back(Vector2(point[0].GetFloat(), point[1].GetFloat()));
+                }
+            }
+
+            tracks_.push_back(track);
         }
     }
 
@@ -249,46 +274,105 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
         }
     }
 
-    URHO3D_LOGINFO("Level '{}' loaded: {} track segments, {} boxes, {} cylinders", name_,
-        track_.profile_.size(), boxes_.size(), cylinders_.size());
+    // A level with no ground at all is almost always a format mistake rather than an intention,
+    // and the symptom (everything falls forever) is far from the cause. Say so loudly.
+    if (tracks_.empty())
+        URHO3D_LOGERROR("Level '{}' defines no terrain profiles — the player will fall forever", name_);
+
+    URHO3D_LOGINFO("Level '{}' loaded: {} terrain profiles, {} boxes, {} cylinders", name_,
+        tracks_.size(), boxes_.size(), cylinders_.size());
     return true;
 }
 
-float LevelDesc::GetProfileMinHeight() const
+namespace
 {
+
+/// Walk every piece of level data and fold it into the given accumulator.
+template <class T, class Folder>
+T FoldLevel(const LevelDesc& desc, T initial, Folder folder)
+{
+    T value = initial;
+    for (const TrackDesc& track : desc.tracks_)
+    {
+        for (const Vector2& point : track.profile_)
+            value = folder(value, point);
+        // The cross-axis extent only matters for tracks running along the other axis.
+        value = folder(value, Vector2(track.offset_.z_ - track.width_ * 0.5f,
+            track.offset_.x_ - track.width_ * 0.5f));
+        value = folder(value, Vector2(track.offset_.z_ + track.width_ * 0.5f,
+            track.offset_.x_ + track.width_ * 0.5f));
+    }
+    for (const BoxDesc& box : desc.boxes_)
+    {
+        value = folder(value, Vector2(box.position_.z_ - box.size_.z_ * 0.5f,
+            box.position_.y_ - box.size_.y_ * 0.5f));
+        value = folder(value, Vector2(box.position_.z_ + box.size_.z_ * 0.5f,
+            box.position_.y_ + box.size_.y_ * 0.5f));
+    }
+    return value;
+}
+
+}
+
+float LevelDesc::GetMinHeight() const
+{
+    // Boxes contribute their own y, but a track point's y is point.y_; folding both through the
+    // same helper would mix axes, so heights are taken directly.
     float value = 0.0f;
-    for (const Vector2& point : track_.profile_)
-        value = Min(value, point.y_);
+    for (const TrackDesc& track : tracks_)
+        for (const Vector2& point : track.profile_)
+            value = Min(value, point.y_);
     for (const BoxDesc& box : boxes_)
         value = Min(value, box.position_.y_ - box.size_.y_ * 0.5f);
     return value;
 }
 
-float LevelDesc::GetProfileMaxHeight() const
+float LevelDesc::GetMaxHeight() const
 {
     float value = 0.0f;
-    for (const Vector2& point : track_.profile_)
-        value = Max(value, point.y_);
+    for (const TrackDesc& track : tracks_)
+        for (const Vector2& point : track.profile_)
+            value = Max(value, point.y_);
     for (const BoxDesc& box : boxes_)
         value = Max(value, box.position_.y_ + box.size_.y_ * 0.5f);
     return value;
 }
 
-float LevelDesc::GetProfileMinZ() const
+float LevelDesc::GetMinZ() const
 {
     float value = 0.0f;
-    for (const Vector2& point : track_.profile_)
-        value = Min(value, point.x_);
+    for (const TrackDesc& track : tracks_)
+    {
+        if (track.axis_ == TrackDesc::Axis::AlongZ)
+        {
+            for (const Vector2& point : track.profile_)
+                value = Min(value, point.x_);
+        }
+        else
+        {
+            value = Min(value, track.offset_.z_ - track.width_ * 0.5f);
+        }
+    }
     for (const BoxDesc& box : boxes_)
         value = Min(value, box.position_.z_ - box.size_.z_ * 0.5f);
     return value;
 }
 
-float LevelDesc::GetProfileMaxZ() const
+float LevelDesc::GetMaxZ() const
 {
     float value = 0.0f;
-    for (const Vector2& point : track_.profile_)
-        value = Max(value, point.x_);
+    for (const TrackDesc& track : tracks_)
+    {
+        if (track.axis_ == TrackDesc::Axis::AlongZ)
+        {
+            for (const Vector2& point : track.profile_)
+                value = Max(value, point.x_);
+        }
+        else
+        {
+            value = Max(value, track.offset_.z_ + track.width_ * 0.5f);
+        }
+    }
     for (const BoxDesc& box : boxes_)
         value = Max(value, box.position_.z_ + box.size_.z_ * 0.5f);
     return value;
@@ -298,7 +382,8 @@ void BuildLevel(Context* context, Scene* scene, const LevelDesc& desc, MaterialL
 {
     BuildEnvironment(scene, desc);
 
-    BuildTrack(scene, desc.track_, materials.track_.Get());
+    for (const TrackDesc& track : desc.tracks_)
+        BuildTrack(scene, track, materials.track_.Get());
 
     for (const BoxDesc& box : desc.boxes_)
     {

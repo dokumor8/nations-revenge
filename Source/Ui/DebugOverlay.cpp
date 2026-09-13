@@ -73,17 +73,22 @@ void DebugOverlay::Refresh(const PlayerController& player, const ea::string& tit
     // movement code is trying to produce. When they diverge, something is being blocked.
     ea::string output;
     output += Format("%s\n", title.c_str());
-    output += Format("fps %.0f   %s\n", fps, player.IsOnGround() ? "GROUND" : "AIR");
-    output += Format("speed    %6.1f m/s  (model %6.1f)\n",
-        player.GetMeasuredSpeed(), player.GetModelSpeed());
-    output += Format("vertical %6.1f m/s\n", player.GetMeasuredVelocity().y_);
-    output += Format("slope    %6.1f deg\n", player.GetSlopeDegrees());
-    output += Format("energy   %6.1f %%\n", player.GetEnergyFraction() * 100.0f);
-    output += Format("peak     %6.1f m\n", player.GetPeakHeight());
-    output += "RMB jet   SPACE ski   WASD move   LCTRL jump   R reset   F1 hud\n";
-    output += Format("ski %s   jet %s   %s\n",
-        player.IsSkiing() ? "ON " : "off",
-        player.IsThrusting() ? "ON " : "off",
+    output += Format("fps %.0f   %s   %s\n", fps, player.IsOnGround() ? "GROUND" : "AIR",
+        player.IsSkiing() ? "SKIING" : (player.IsThrusting() ? "THRUSTING" : ""));
+    // Horizontal and vertical are shown apart on purpose: total speed drops hard on landing because
+    // the vertical part is absorbed by the ground, which is not lost momentum and should not read
+    // as if it were.
+    output += Format("speed  total %6.1f   horiz %6.1f   vert %6.1f  m/s\n",
+        player.GetMeasuredSpeed(), player.GetMeasuredHorizontalSpeed(),
+        player.GetMeasuredVelocity().y_);
+    output += Format("slope  %6.1f deg\n", player.GetSlopeDegrees());
+    output += Format("FUEL   %5.1f %%   %4.1f s of thrust left%s\n",
+        player.GetEnergyFraction() * 100.0f,
+        player.GetEnergy() / Tuning::JetpackDrainPerSecond,
+        player.IsOnGround() ? "  (refuelling)" : "  (ground only)");
+    output += Format("peak   %6.1f m\n", player.GetPeakHeight());
+    output += Format("RMB jet   SPACE ski   WASD move   LCTRL jump   R reset   F1 hud\n");
+    output += Format("jetpack: %s\n",
         player.GetJetpackModel() == JetpackModel::ViewDirected ? "view-directed" : "vertical");
 
     text_->SetText(output);

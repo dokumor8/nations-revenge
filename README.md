@@ -38,9 +38,34 @@ The tuning harness for the movement pillar. It replays fixed maneuvers headlessl
 numbers the design documents specify as feel targets.
 
 ```bash
-Script/metrics.sh                  # view-directed thrust
-Script/metrics.sh VerticalThrust   # the other jetpack model
+Script/metrics.sh                  # vertical thrust (the default)
+Script/metrics.sh ViewDirected     # the other jetpack model
 ```
+
+It replays fixed maneuvers — including two in the basin, which exist to answer whether a bowl returns
+the speed you put into it (it does, which is what makes pumping with the jetpack build speed). Runs
+use `--fast-forward` so a minute of simulation takes a couple of seconds; the numbers are identical
+either way.
+
+For looking at a specific place, the screenshot mode takes a spawn override:
+
+```bash
+Script/run.sh --screenshot Cache/basin.png --frames 25 --spawn 135,-31,-150,90
+```
+
+## Checks
+
+```bash
+Script/check.sh Source/Movement/PlayerController.cpp   # fast syntax check of one file
+```
+
+Useful when you want to know a file compiles without touching the shared build directory. It borrows
+the engine's flags, strips the precompiled header (which otherwise hides errors), and takes a second.
+
+The build uses `ccache` when it is installed, through `Script/ccache.sh`, which keeps the cache in
+`Cache/ccache` — ccache's default location under `$HOME` is not writable everywhere, and that fails
+the build rather than merely missing the cache. With ccache, giving a subagent its own build
+directory costs seconds instead of a full engine rebuild.
 
 The report is written to `Cache/metrics-<model>.json` and printed as a table in the log. Running it
 before and after a tuning change is the point: the difference is the effect of the change.

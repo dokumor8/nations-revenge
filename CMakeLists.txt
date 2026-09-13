@@ -66,6 +66,26 @@ set (URHO3D_NO_EDITOR_PLAYER_EXE  ON  CACHE BOOL "" FORCE)
 
 set (CMAKE_SKIP_INSTALL_RULES ON)
 
+# ccache, when present, is what makes a private build directory affordable — which is what a
+# subagent needs. Without it every isolated build recompiles the whole engine.
+find_program (CCACHE_PROGRAM ccache)
+# Always normalises the launcher to the wrapper below, so a stale cached value (a bare
+# /usr/bin/ccache from an earlier configure) cannot survive a change here.
+if (CCACHE_PROGRAM)
+    # Launched through a wrapper that keeps the cache inside the project: ccache's default
+    # location under HOME is not writable in every environment, and that fails the build
+    # rather than merely missing the cache.
+    set (NR_CCACHE_LAUNCHER "${CMAKE_CURRENT_SOURCE_DIR}/Script/ccache.sh")
+    if (EXISTS "${NR_CCACHE_LAUNCHER}")
+        set (CMAKE_C_COMPILER_LAUNCHER   "${NR_CCACHE_LAUNCHER}" CACHE STRING "" FORCE)
+        set (CMAKE_CXX_COMPILER_LAUNCHER "${NR_CCACHE_LAUNCHER}" CACHE STRING "" FORCE)
+    else ()
+        set (CMAKE_C_COMPILER_LAUNCHER   "${CCACHE_PROGRAM}" CACHE STRING "" FORCE)
+        set (CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}" CACHE STRING "" FORCE)
+    endif ()
+    message (STATUS "Using ccache: ${CCACHE_PROGRAM}")
+endif ()
+
 add_subdirectory (${RBFX_DIR} ${CMAKE_BINARY_DIR}/rbfx)
 
 # ---------------------------------------------------------------------------------------
