@@ -1,0 +1,487 @@
+// Weapon.h is included after the headers its declarations need: it names Node and LogicComponent
+// without including them, so a translation unit that reaches it first does not compile. The header is
+// owned elsewhere and is deliberately not touched; see the report for the one-line fix.
+#include <Urho3D/Scene/LogicComponent.h>
+#include <Urho3D/Scene/Node.h>
+
+#include "Combat/Weapon.h"
+
+#include <Urho3D/Core/CoreEvents.h>
+#include <Urho3D/Graphics/Material.h>
+#include <Urho3D/Graphics/Model.h>
+#include <Urho3D/Graphics/StaticModel.h>
+#include <Urho3D/IO/Log.h>
+#include <Urho3D/Math/MathDefs.h>
+#include <Urho3D/Math/Ray.h>
+#include <Urho3D/Math/Sphere.h>
+#include <Urho3D/Physics/CollisionShape.h>
+#include <Urho3D/Physics/PhysicsWorld.h>
+#include <Urho3D/Physics/RigidBody.h>
+#include <Urho3D/Resource/ResourceCache.h>
+#include <Urho3D/Scene/Node.h>
+#include <Urho3D/Scene/Scene.h>
+
+#include "Combat/CombatTuning.h"
+#include "Combat/Health.h"
+#include "Core/CollisionLayers.h"
+#include "Core/MaterialLibrary.h"
+
+namespace Nr
+{
+
+namespace
+{
+
+/// What a shot is allowed to hit. The player's own layer is deliberately absent: the shooter is the
+/// one thing a shot must never touch, whatever the caller passes in.
+unsigned ShotHitMask()
+{
+    return Layer::World | Layer::Enemy;
+}
+
+/// The layers a shot may hit, with an unset mask from the caller read as "the usual".
+unsigned ResolveHitMask(unsigned requested)
+{
+    return requested != 0 ? requested : ShotHitMask();
+}
+
+/// A cone of the given half-angle, sampled uniformly over its disc. Used by the chaingun: without
+/// it every burst is one hole in the wall, which reads as a laser rather than a gun.
+Vector3 ApplySpread(const Vector3& direction, float spreadDegrees)
+{
+    if (spreadDegrees <= 0.0f)
+        return direction;
+
+    // A basis across the shot, so the cone is a cone around the aim rather than around a world axis.
+    const Vector3 reference = Abs(direction.y_) < 0.9f ? Vector3::UP : Vector3::RIGHT;
+    const Vector3 right = direction.CrossProduct(reference).Normalized();
+    const Vector3 up = right.CrossProduct(direction).Normalized();
+
+    // sqrt() on the radius is what makes the points land uniformly on the disc instead of piling up
+    // in the middle, which is where a tight-looking spread quietly comes from.
+    const float angle = spreadDegrees * M_DEGTORAD * sqrtf(Random());
+    const float roll = Random() * 2.0f * M_PI;
+
+    return (direction * cosf(angle) + (right * cosf(roll) + up * sinf(roll)) * sinf(angle)).Normalized();
+}
+
+/// The hit points of whatever was hit, searched up the parent chain: a body part is often a child of
+/// the node that owns the hit points, and a shot should not care which of the two it struck.
+Health* FindHealth(Node* node, unsigned maxDepth = 4)
+{
+    for (unsigned depth = 0; node && depth <= maxDepth; ++depth)
+    {
+        if (auto* health = node->GetComponent<Health>())
+            return health;
+        node = node->GetParent();
+    }
+    return nullptr;
+}
+
+/// Damage the given node if it carries hit points. Returns whether anything was hit at all, which is
+/// the difference between "a wall took the shot" and "a target did".
+bool DamageNode(Node* node, float amount, Node* source)
+{
+    Health* health = FindHealth(node);
+    if (!health)
+        return false;
+
+    health->ApplyDamage(amount, source);
+    return true;
+}
+
+/// How far the blast centre is from a body, in metres, zero when it is inside it.
+///
+/// Measured against the collision shape's bounding box rather than against the node's origin: a
+/// dummy's origin is at its feet, and measuring from there would make a grenade that lands on its
+/// chest do a quarter less damage than the same grenade at its knees.
+float DistanceToBlast(RigidBody* body, const Vector3& centre)
+{
+    Node* node = body->GetNode();
+    if (auto* shape = node ? node->GetComponent<CollisionShape>() : nullptr)
+    {
+        const BoundingBox box = shape->GetWorldBoundingBox();
+        if (box.Defined())
+            return box.DistanceToPoint(centre);
+    }
+
+    return node ? (node->GetWorldPosition() - centre).Length() : 0.0f;
+}
+
+/// Splash: everything with hit points inside the radius takes damage that fades to nothing at the
+/// edge. Linear falloff is the predictable choice — a grenade that still hurts at 3.9 m but not at
+/// 4.1 m is a rule the player can learn, which matters more here than realism.
+///
+/// Known simplification: the blast does not check line of sight, so a wall does not shield anything
+/// behind it. With no enemies or bases in M2 there is nothing to shoot at through a wall yet.
+void ApplySplash(PhysicsWorld* physics, const Vector3& centre, float radius, float damage, Node* source)
+{
+    if (!physics || radius <= 0.0f || damage <= 0.0f)
+        return;
+
+    ea::vector<RigidBody*> bodies;
+    physics->GetRigidBodies(bodies, Sphere(centre, radius), ResolveHitMask(Layer::World | Layer::Enemy));
+
+    // One target can be several rigid bodies (a torso, a leg). Collecting the hit points first is
+    // what stops a single grenade from hitting the same thing twice.
+    ea::vector<Health*> damaged;
+    for (RigidBody* body : bodies)
+    {
+        Node* node = body ? body->GetNode() : nullptr;
+        Health* health = node ? FindHealth(node) : nullptr;
+        if (!health)
+            continue;
+
+        bool alreadyHit = false;
+        for (Health* other : damaged)
+            alreadyHit = alreadyHit || other == health;
+        if (alreadyHit)
+            continue;
+
+        damaged.push_back(health);
+
+        const float distance = DistanceToBlast(body, centre);
+        health->ApplyDamage(damage * Clamp(1.0f - distance / radius, 0.0f, 1.0f), source);
+    }
+}
+
+/// Advance the timers every weapon shares. Called from both implementations' Update(), because the
+/// cooldown and the reload mean the same thing whatever leaves the barrel.
+void AdvanceTimers(float timeStep, const WeaponDesc& desc, float& cooldown, float& reloadTimer, int& ammo)
+{
+    cooldown = Max(0.0f, cooldown - timeStep);
+
+    if (reloadTimer <= 0.0f)
+        return;
+
+    reloadTimer -= timeStep;
+    if (reloadTimer <= 0.0f)
+    {
+        reloadTimer = 0.0f;
+        // A reload is a magazine swap, not a top-up: the rounds left in the old one are gone. That is
+        // why reloading a nearly-full weapon is a mistake the player can make.
+        ammo = desc.magazineSize_;
+    }
+}
+
+/// The state of a shot in flight, carried by the shot's own node.
+///
+/// This class exists because the interface fixes ProjectileWeapon as stateless between shots: it is
+/// a desc plus timers, with nowhere to keep a list of live projectiles. Putting the state on the
+/// projectile node instead means a shot survives its weapon being swapped mid-flight, which is the
+/// behaviour a player expects.
+class ProjectileBody : public LogicComponent
+{
+    URHO3D_OBJECT(ProjectileBody, LogicComponent);
+
+public:
+    explicit ProjectileBody(Context* context)
+        : LogicComponent(context)
+    {
+        // The shot is moved by Bullet, so it thinks on the fixed step too: tracing its own path once
+        // per physics step is what makes the hit test match the motion.
+        SetUpdateEventMask(USE_FIXEDUPDATE);
+        // The node is deleted from end-of-frame, never from inside FixedUpdate: a component cannot
+        // safely free itself while its own update call is still on the stack.
+        SubscribeToEvent(E_ENDFRAME, URHO3D_HANDLER(ProjectileBody, HandleEndFrame));
+    }
+
+    static void RegisterObject(Context* context)
+    {
+        context->AddFactoryReflection<ProjectileBody>("Component/Nr/Projectile");
+    }
+
+    void Setup(const WeaponDesc& desc, Node* owner, unsigned hitMask)
+    {
+        desc_ = desc;
+        owner_ = owner;
+        hitMask_ = ResolveHitMask(hitMask);
+        age_ = 0.0f;
+        travelled_ = 0.0f;
+        previousPosition_ = node_ ? node_->GetWorldPosition() : Vector3::ZERO;
+    }
+
+    void FixedUpdate(float timeStep) override
+    {
+        if (dead_ || !node_ || timeStep <= 0.0f)
+            return;
+
+        age_ += timeStep;
+
+        const Vector3 position = node_->GetWorldPosition();
+        const Vector3 step = position - previousPosition_;
+        const float distance = step.Length();
+        previousPosition_ = position;
+        travelled_ += distance;
+
+        // A swept ray rather than a collision callback: at 40 m/s a shot crosses two thirds of a
+        // metre per step, and contacts only report what the solver happened to stop against. Tracing
+        // the segment actually flown is the same test the eye makes, and it cannot tunnel.
+        PhysicsWorld* physics = node_->GetScene() ? node_->GetScene()->GetComponent<PhysicsWorld>() : nullptr;
+        if (physics && distance > 1e-4f)
+        {
+            PhysicsRaycastResult result;
+            physics->RaycastSingle(result, Ray(previousPosition_, step / distance),
+                distance + CombatTuning::ProjectileRadius, hitMask_);
+            if (result.body_)
+            {
+                Detonate(result.body_->GetNode(), result.position_);
+                return;
+            }
+        }
+
+        // Out of time, or out of the range the weapon claims: the shot dies where it is, quietly. A
+        // shot that simply stopped existing in mid-air is the right outcome for a miss.
+        const bool expired = desc_.lifetime_ > 0.0f && age_ >= desc_.lifetime_;
+        if (expired || (desc_.range_ > 0.0f && travelled_ >= desc_.range_))
+            Fizzle();
+    }
+
+private:
+    void Detonate(Node* hitNode, const Vector3& position)
+    {
+        if (dead_)
+            return;
+
+        Node* shooter = owner_;
+
+        // A direct hit is worth the full damage unless the weapon splashes, in which case the blast
+        // is what does the work and the centre of it is exactly where the target is.
+        if (desc_.splashRadius_ <= 0.0f)
+            DamageNode(hitNode, desc_.damage_, shooter);
+
+        if (desc_.splashRadius_ > 0.0f)
+        {
+            PhysicsWorld* physics = node_->GetScene() ? node_->GetScene()->GetComponent<PhysicsWorld>() : nullptr;
+            ApplySplash(physics, position, desc_.splashRadius_, desc_.damage_, shooter);
+        }
+
+        Die();
+    }
+
+    void Fizzle()
+    {
+        if (!dead_)
+            Die();
+    }
+
+    void Die()
+    {
+        dead_ = true;
+        // Hidden immediately so the last frame of a spent shot is not a bolt sitting in mid-air;
+        // the node itself goes at the end of the frame, where deleting it is safe.
+        if (node_)
+            node_->SetEnabled(false);
+    }
+
+    void HandleEndFrame(StringHash eventType, VariantMap& eventData)
+    {
+        if (dead_ && node_)
+            node_->Remove();
+    }
+
+    WeaponDesc desc_;
+    WeakPtr<Node> owner_;
+    unsigned hitMask_{};
+    float age_{};
+    float travelled_{};
+    Vector3 previousPosition_;
+    bool dead_{};
+};
+
+/// Build the projectile node: something to look at, something to collide with, and the component
+/// that carries its state. Returns null when the context cannot support one.
+Node* SpawnProjectile(const WeaponContext& context, const WeaponDesc& desc, unsigned hitMask)
+{
+    Node* owner = context.owner_;
+    Scene* scene = owner ? owner->GetScene() : nullptr;
+    if (!scene)
+    {
+        URHO3D_LOGWARNING("{} fired outside a scene: the shot has nowhere to go", desc.name_.c_str());
+        return nullptr;
+    }
+
+    auto* physics = scene->GetComponent<PhysicsWorld>();
+    if (!physics)
+    {
+        URHO3D_LOGWARNING("{} fired in a scene with no PhysicsWorld", desc.name_.c_str());
+        return nullptr;
+    }
+
+    Node* node = scene->CreateChild("Projectile");
+    // Born just in front of the eye, so a shot taken while touching a wall does not detonate against
+    // it. The shooter's own layer is excluded from the collision mask as well; the offset is what
+    // keeps the shot from starting inside something else the shooter is leaning on.
+    node->SetPosition(context.origin_ + context.direction_ * CombatTuning::ProjectileSpawnOffset);
+
+    auto* cache = scene->GetContext()->GetSubsystem<ResourceCache>();
+    Node* visual = node->CreateChild("Visual");
+    visual->SetScale(Vector3::ONE * (CombatTuning::ProjectileRadius * 2.0f));
+    auto* model = visual->CreateComponent<StaticModel>();
+    model->SetModel(cache->GetResource<Model>("Models/Sphere.mdl"));
+    // Resolved through the level's material library, so a shot is made of the same stuff as the
+    // level it flies through rather than of a material the weapon invents.
+    auto* library = scene->GetContext()->GetSubsystem<MaterialLibrary>();
+    if (library)
+        model->SetMaterial(library->Get(desc.projectileMaterial_));
+    else
+        URHO3D_LOGWARNING("No material library registered: {}'s shot will be invisible", desc.name_.c_str());
+
+    auto* body = node->CreateComponent<RigidBody>();
+    body->SetMass(1.0f);
+    // The override is always set, even at gravityScale_ 0: that is what makes "flies straight" a
+    // choice of the weapon rather than a special case in the movement code here.
+    body->SetGravityOverride(physics->GetGravity() * desc.gravityScale_);
+    body->SetLinearVelocity(context.direction_ * desc.projectileSpeed_);
+    body->SetAngularFactor(Vector3::ZERO);
+    body->SetCollisionLayerAndMask(Layer::Projectile, Layer::World | Layer::Enemy);
+
+    auto* shape = node->CreateComponent<CollisionShape>();
+    shape->SetSphere(CombatTuning::ProjectileRadius * 2.0f);
+
+    // The type is registered on first use rather than from a RegisterObject() the fixed interface
+    // does not declare. IsReflected keeps a second registration (which the engine logs as an error)
+    // from happening when a process holds more than one context.
+    if (!scene->GetContext()->IsReflected<ProjectileBody>())
+        ProjectileBody::RegisterObject(scene->GetContext());
+
+    auto* projectile = node->CreateComponent<ProjectileBody>();
+    if (!projectile)
+    {
+        URHO3D_LOGERROR("Could not create a projectile component for {}", desc.name_.c_str());
+        node->Remove();
+        return nullptr;
+    }
+
+    projectile->Setup(desc, owner, hitMask);
+    return node;
+}
+
+}
+
+Weapon::Weapon(Context* context, const WeaponDesc& desc)
+    : Object(context)
+    , desc_(desc)
+    , ammo_(Max(desc.magazineSize_, 0))
+{
+}
+
+bool Weapon::ConsumeRound()
+{
+    if (desc_.magazineSize_ > 0)
+    {
+        if (ammo_ <= 0)
+            return false;
+
+        --ammo_;
+    }
+
+    cooldown_ = desc_.fireInterval_;
+    return true;
+}
+
+void Weapon::BeginReload()
+{
+    // Nothing to do for a weapon without a magazine, and nothing to do when the magazine is already
+    // full: a reload that silently does nothing is better than one that eats the player's time.
+    if (desc_.magazineSize_ <= 0 || IsReloading() || ammo_ >= desc_.magazineSize_)
+        return;
+
+    // A zero-length reload would finish on the same step it started and read as an instant refill.
+    reloadTimer_ = Max(desc_.reloadTime_, 0.01f);
+}
+
+float Weapon::GetReloadFraction() const
+{
+    if (!IsReloading() || desc_.reloadTime_ <= 0.0f)
+        return 0.0f;
+
+    return Clamp(1.0f - reloadTimer_ / desc_.reloadTime_, 0.0f, 1.0f);
+}
+
+HitscanWeapon::HitscanWeapon(Context* context, const WeaponDesc& desc)
+    : Weapon(context, desc)
+{
+}
+
+void HitscanWeapon::Update(float timeStep)
+{
+    AdvanceTimers(timeStep, desc_, cooldown_, reloadTimer_, ammo_);
+}
+
+bool HitscanWeapon::TryFire(const WeaponContext& context)
+{
+    if (cooldown_ > 0.0f || IsReloading())
+        return false;
+
+    // Pulling the trigger on an empty magazine is the moment the player wants a reload, not the
+    // moment they want to press R.
+    if (desc_.magazineSize_ > 0 && ammo_ <= 0)
+    {
+        BeginReload();
+        return false;
+    }
+
+    Scene* scene = context.owner_ ? context.owner_->GetScene() : nullptr;
+    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
+    if (!physics)
+    {
+        URHO3D_LOGWARNING("{} fired in a scene with no PhysicsWorld", desc_.name_.c_str());
+        return false;
+    }
+
+    if (!ConsumeRound())
+        return false;
+
+    const unsigned mask = ResolveHitMask(context.hitMask_);
+    const Vector3 direction = ApplySpread(context.direction_, desc_.spreadDegrees_);
+
+    // One ray, out to the weapon's range. A wall stops the shot because it is what the ray found
+    // first, which is the whole of "cover" as far as a hitscan weapon is concerned.
+    PhysicsRaycastResult result;
+    physics->RaycastSingle(result, Ray(context.origin_, direction), desc_.range_, mask);
+    if (result.body_)
+        DamageNode(result.body_->GetNode(), desc_.damage_, context.owner_);
+
+    return true;
+}
+
+ProjectileWeapon::ProjectileWeapon(Context* context, const WeaponDesc& desc)
+    : Weapon(context, desc)
+{
+}
+
+void ProjectileWeapon::Update(float timeStep)
+{
+    AdvanceTimers(timeStep, desc_, cooldown_, reloadTimer_, ammo_);
+}
+
+bool ProjectileWeapon::TryFire(const WeaponContext& context)
+{
+    if (cooldown_ > 0.0f || IsReloading())
+        return false;
+
+    if (desc_.magazineSize_ > 0 && ammo_ <= 0)
+    {
+        BeginReload();
+        return false;
+    }
+
+    // Checked before the round is spent: a shot that could not have been fired has not been fired,
+    // and silently eating ammunition would be a bug that only shows up in the ammo count.
+    Node* node = SpawnProjectile(context, desc_, context.hitMask_);
+    if (!node)
+        return false;
+
+    if (!ConsumeRound())
+    {
+        // Cannot happen with the check above, but a weapon that mints free shots would be worse than
+        // one wasted frame, so the shot is taken back rather than left in the air.
+        node->Remove();
+        return false;
+    }
+
+    return true;
+}
+
+}

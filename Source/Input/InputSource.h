@@ -28,6 +28,13 @@ struct InputState
     bool ski_{};
     bool jetpack_{};
     bool jump_{};
+
+    /// Combat. fire_ is a hold; the other three are actions, so whoever reads them edge-detects.
+    bool fire_{};
+    bool reload_{};
+    bool weaponSwitch_{};
+    /// Use whatever is under the player's feet: a loadout station, later a door or a terminal.
+    bool use_{};
 };
 
 /// Produces an InputState every fixed step.
@@ -39,10 +46,26 @@ public:
     explicit InputSource(Context* context) : Object(context) {}
 
     /// Called once per fixed step. May return an empty state when nothing is pressed.
-    virtual InputState Sample(float timeStep) = 0;
+    InputState Sample(float timeStep);
+
+    /// The state handed out by the most recent Sample(), for systems that need intent without being
+    /// the one that samples it. Movement owns sampling — it runs on the fixed step, where the look
+    /// deltas belong — and combat reads this rather than sampling a second time: a mouse delta can
+    /// only be consumed once, so a second sampler would silently steal every other frame of aim.
+    const InputState& GetLastState() const { return lastState_; }
 
     /// Return to the initial state (used between maneuvers).
     virtual void Reset() {}
+
+protected:
+    /// The actual sampling, implemented by each concrete source.
+    virtual InputState SampleImpl(float timeStep) = 0;
+
+    /// Drop the cached state, so that a reader cannot see intent from before a reset.
+    void ClearLastState() { lastState_ = InputState{}; }
+
+private:
+    InputState lastState_;
 };
 
 /// Keyboard and mouse.
@@ -53,7 +76,7 @@ class LocalInputSource : public InputSource
 public:
     explicit LocalInputSource(Context* context);
 
-    InputState Sample(float timeStep) override;
+    InputState SampleImpl(float timeStep) override;
     void Reset() override;
 
 private:
@@ -91,7 +114,7 @@ public:
     void SetPhases(const ea::vector<InputPhase>& phases);
     void Reset() override;
 
-    InputState Sample(float timeStep) override;
+    InputState SampleImpl(float timeStep) override;
 
     /// True once every phase has been consumed.
     bool IsFinished() const;

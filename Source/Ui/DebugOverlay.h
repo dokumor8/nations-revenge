@@ -18,6 +18,8 @@ namespace Nr
 using namespace Urho3D;
 
 class PlayerController;
+class WeaponHolder;
+class Health;
 
 class DebugOverlay : public Object
 {
@@ -33,8 +35,10 @@ public:
     void SetVisible(bool visible);
     bool IsVisible() const { return visible_; }
 
-    /// Refresh the readout. Called once per frame.
-    void Refresh(const PlayerController& player, const ea::string& title, float timeStep);
+    /// Refresh the readout. Called once per frame. The combat half is optional so that a movement-only
+    /// run (the metrics harness) can ask for the same overlay without inventing a holder.
+    void Refresh(const PlayerController& player, const ea::string& title, float timeStep,
+        const WeaponHolder* holder = nullptr, const Health* health = nullptr);
 
 private:
     SharedPtr<UIElement> panel_;

@@ -1,0 +1,77 @@
+{
+  "name": "Combat Range",
+  "description": "Development-only shooting range. A flat lane with cover at close, mid and long range, a raised platform on the left, and a loadout station pair at the firing line. Small on purpose: everything here is within one spinfusor flight of the spawn. Not one of the game's three levels.",
+
+  "spawn": { "position": [0, 1.2, -34], "yaw": 0 },
+
+  "sun": { "direction": [0.30, -0.90, 0.30], "brightness": 1.30, "shadows": true },
+  "ambient": [0.38, 0.42, 0.50],
+  "fog": { "color": [0.60, 0.68, 0.80], "start": 260, "end": 1100 },
+
+  "tracks": [
+    {
+      "name": "RangeFloor",
+      "axis": "z",
+      "offset": [0, 0, 0],
+      "width": 90,
+      "thickness": 4,
+      "profile": [
+        [-46, 0],
+        [190, 0]
+      ]
+    }
+  ],
+
+  "boxes": [
+    { "name": "Backstop", "material": "tower", "position": [0, 7, 188], "size": [90, 14, 3] },
+    { "name": "BermLeft", "material": "structure", "position": [-44, 3, 70], "size": [3, 6, 230] },
+    { "name": "BermRight", "material": "structure", "position": [44, 3, 70], "size": [3, 6, 230] },
+
+    { "name": "Mark25", "material": "accent", "position": [0, 0.25, -9], "size": [88, 0.5, 1.5], "solid": false },
+    { "name": "Mark50", "material": "accent", "position": [0, 0.25, 16], "size": [88, 0.5, 1.5], "solid": false },
+    { "name": "Mark75", "material": "accent", "position": [0, 0.25, 41], "size": [88, 0.5, 1.5], "solid": false },
+    { "name": "Mark100", "material": "goal", "position": [0, 0.25, 66], "size": [88, 0.5, 1.5], "solid": false },
+
+    { "name": "FiringLine", "material": "goal", "position": [0, 0.25, -30], "size": [88, 0.5, 1.5], "solid": false },
+
+    { "name": "CrateA", "material": "structure", "position": [-15, 0.75, -22], "size": [3, 1.5, 3] },
+    { "name": "CrateB", "material": "structure", "position": [-12, 0.75, -20], "size": [3, 1.5, 3] },
+    { "name": "CrateC", "material": "structure", "position": [-15, 2.25, -20], "size": [3, 1.5, 3] },
+    { "name": "CrateD", "material": "structure", "position": [18, 0.75, -14], "size": [3, 1.5, 3] },
+
+    { "name": "CoverWallLeft", "material": "tower", "position": [-25, 1.2, -4], "size": [14, 2.4, 1.2] },
+    { "name": "CoverWallRight", "material": "tower", "position": [26, 1.2, 2], "size": [14, 2.4, 1.2] },
+    { "name": "CoverWallMid", "material": "tower", "position": [4, 1.6, 30], "size": [18, 3.2, 1.5] },
+    { "name": "CoverWallLong", "material": "structure", "position": [-18, 1.6, 58], "size": [12, 3.2, 1.5] },
+
+    { "name": "Platform", "material": "tower", "position": [-22, 3, 95], "size": [22, 6, 16] },
+    { "name": "PlatformRamp", "material": "ramp", "position": [-22, 3, 83], "size": [10, 0.6, 10.2], "rotation": [-36.87, 0, 0] },
+    { "name": "PlatformRail", "material": "accent", "position": [-22, 6.3, 87.2], "size": [22, 0.5, 0.4] }
+  ],
+
+  "cylinders": [
+    { "name": "PillarLeft", "material": "tower", "position": [-30, 5, 112], "radius": 2, "height": 10 },
+    { "name": "PillarRight", "material": "tower", "position": [30, 5, 112], "radius": 2, "height": 10 }
+  ],
+
+  "targets": [
+    { "name": "DummyClose", "position": [0, 1.1, -18], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 },
+    { "name": "DummyCloseLeft", "position": [-9, 1.1, -12], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 },
+    { "name": "DummyCloseRight", "position": [10, 1.1, -12], "size": [2.2, 2.2, 2.2], "health": 60, "material": "goal", "yaw": 180 },
+
+    { "name": "DummyMid", "position": [0, 1.1, 8], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 },
+    { "name": "DummyMidWide", "position": [22, 1.1, 20], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 },
+
+    { "name": "DummyLong", "position": [0, 1.1, 70], "size": [2.2, 2.2, 2.2], "health": 150, "material": "goal", "yaw": 180 },
+    { "name": "DummyLongWide", "position": [-26, 1.1, 76], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 },
+
+    { "name": "DummyPlatformLeft", "position": [-27, 7.1, 95], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 },
+    { "name": "DummyPlatformRight", "position": [-17, 7.1, 95], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 }
+  ],
+
+  "stations": [
+    { "name": "StationLight", "preset": "light-raider", "position": [-6, 0, -33], "radius": 3.0 },
+    { "name": "StationHeavy", "preset": "heavy-assault", "position": [6, 0, -33], "radius": 3.0 },
+    { "name": "StationArmory", "preset": "medium-marksman", "position": [-25, 0, 72], "radius": 3.0, "locked": true }
+  ]
+}

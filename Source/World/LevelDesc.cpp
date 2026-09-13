@@ -13,8 +13,11 @@
 #include <Urho3D/Resource/ResourceCache.h>
 #include <Urho3D/Scene/Scene.h>
 
+#include "Combat/Health.h"
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
+#include "Loadout/Loadout.h"
+#include "World/TargetDummy.h"
 
 namespace Nr
 {
@@ -150,6 +153,42 @@ void BuildTrack(Scene* scene, const TrackDesc& track, Material* material)
     }
 }
 
+/// A station is a pad with a post on it. Physical on purpose: the player has to stand somewhere to
+/// change loadout, and the pad's size is the radius they have to be inside, so it shows its own rule.
+Node* CreateLoadoutStationNode(Scene* scene, const StationDesc& desc, MaterialLibrary& materials)
+{
+    auto* cache = scene->GetContext()->GetSubsystem<ResourceCache>();
+
+    Node* node = scene->CreateChild(desc.name_.empty() ? "LoadoutStation" : desc.name_);
+    node->SetPosition(desc.position_);
+
+    auto* station = node->CreateComponent<LoadoutStation>();
+    station->SetPresetName(desc.preset_);
+    station->SetRadius(desc.radius_);
+    station->SetLocked(desc.locked_);
+
+    // Locked reads as the unfriendly colour before the player walks over, which is the point of
+    // showing it in the world at all.
+    Material* material = materials.Get(desc.locked_ ? "goal" : "accent");
+
+    const auto addPiece = [&](const ea::string& pieceName, const Vector3& centre, const Vector3& size)
+    {
+        Node* piece = node->CreateChild(pieceName);
+        piece->SetPosition(centre);
+        piece->SetScale(size);
+        auto* model = piece->CreateComponent<StaticModel>();
+        model->SetModel(cache->GetResource<Model>("Models/Box.mdl"));
+        model->SetMaterial(material);
+        return piece;
+    };
+
+    // Decoration only: a station the player can trip over would be worse than one they can see.
+    addPiece("Pad", Vector3(0.0f, 0.06f, 0.0f), Vector3(desc.radius_ * 2.0f, 0.12f, desc.radius_ * 2.0f));
+    addPiece("Post", Vector3(0.0f, 1.2f, 0.0f), Vector3(0.25f, 2.4f, 0.25f));
+
+    return node;
+}
+
 void BuildEnvironment(Scene* scene, const LevelDesc& desc)
 {
     Node* sunNode = scene->CreateChild("Sun");
@@ -274,13 +313,53 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
         }
     }
 
+    const JSONValue& targets = root.Get("targets");
+    if (targets.IsArray())
+    {
+        for (unsigned i = 0; i < targets.Size(); ++i)
+        {
+            const JSONValue& entry = targets[i];
+            TargetDesc target;
+            target.name_ = ReadString(entry.Get("name"), "Target");
+            target.material_ = ReadString(entry.Get("material"), "goal");
+            target.position_ = ReadVector3(entry.Get("position"), Vector3::ZERO);
+            target.size_ = ReadVector3(entry.Get("size"), Vector3(2.0f, 2.0f, 2.0f));
+            target.health_ = entry.Get("health").GetFloat(100.0f);
+            target.yaw_ = entry.Get("yaw").GetFloat(0.0f);
+            targets_.push_back(target);
+        }
+    }
+
+    const JSONValue& stations = root.Get("stations");
+    if (stations.IsArray())
+    {
+        for (unsigned i = 0; i < stations.Size(); ++i)
+        {
+            const JSONValue& entry = stations[i];
+            StationDesc station;
+            station.name_ = ReadString(entry.Get("name"), "LoadoutStation");
+            station.preset_ = ReadString(entry.Get("preset"), "");
+            station.position_ = ReadVector3(entry.Get("position"), Vector3::ZERO);
+            station.radius_ = entry.Get("radius").GetFloat(3.5f);
+            station.locked_ = entry.Get("locked").GetBool(false);
+
+            // A station with no preset can never be used, and the symptom (a key that does nothing)
+            // is nowhere near the cause, so say so at load time.
+            if (station.preset_.empty())
+                URHO3D_LOGWARNING("Station '{}' names no loadout preset and cannot be used",
+                    station.name_.c_str());
+
+            stations_.push_back(station);
+        }
+    }
+
     // A level with no ground at all is almost always a format mistake rather than an intention,
     // and the symptom (everything falls forever) is far from the cause. Say so loudly.
     if (tracks_.empty())
         URHO3D_LOGERROR("Level '{}' defines no terrain profiles — the player will fall forever", name_);
 
-    URHO3D_LOGINFO("Level '{}' loaded: {} terrain profiles, {} boxes, {} cylinders", name_,
-        tracks_.size(), boxes_.size(), cylinders_.size());
+    URHO3D_LOGINFO("Level '{}' loaded: {} terrain profiles, {} boxes, {} cylinders, {} targets, {} stations",
+        name_, tracks_.size(), boxes_.size(), cylinders_.size(), targets_.size(), stations_.size());
     return true;
 }
 
@@ -324,6 +403,8 @@ float LevelDesc::GetMinHeight() const
             value = Min(value, point.y_);
     for (const BoxDesc& box : boxes_)
         value = Min(value, box.position_.y_ - box.size_.y_ * 0.5f);
+    for (const TargetDesc& target : targets_)
+        value = Min(value, target.position_.y_ - target.size_.y_ * 0.5f);
     return value;
 }
 
@@ -335,6 +416,8 @@ float LevelDesc::GetMaxHeight() const
             value = Max(value, point.y_);
     for (const BoxDesc& box : boxes_)
         value = Max(value, box.position_.y_ + box.size_.y_ * 0.5f);
+    for (const TargetDesc& target : targets_)
+        value = Max(value, target.position_.y_ + target.size_.y_ * 0.5f);
     return value;
 }
 
@@ -355,6 +438,8 @@ float LevelDesc::GetMinZ() const
     }
     for (const BoxDesc& box : boxes_)
         value = Min(value, box.position_.z_ - box.size_.z_ * 0.5f);
+    for (const TargetDesc& target : targets_)
+        value = Min(value, target.position_.z_ - target.size_.z_ * 0.5f);
     return value;
 }
 
@@ -375,11 +460,28 @@ float LevelDesc::GetMaxZ() const
     }
     for (const BoxDesc& box : boxes_)
         value = Max(value, box.position_.z_ + box.size_.z_ * 0.5f);
+    for (const TargetDesc& target : targets_)
+        value = Max(value, target.position_.z_ + target.size_.z_ * 0.5f);
     return value;
+}
+
+/// Scene components must be in the context's factory before a node can create one, or
+/// CreateComponent logs "unknown component type" and hands back null. Guarded by IsReflected
+/// because registering the same type twice is an error in the engine's own log.
+void EnsureComponentsRegistered(Context* context)
+{
+    if (!context->IsReflected<Health>())
+        Health::RegisterObject(context);
+    if (!context->IsReflected<TargetDummy>())
+        TargetDummy::RegisterObject(context);
+    if (!context->IsReflected<LoadoutStation>())
+        LoadoutStation::RegisterObject(context);
 }
 
 void BuildLevel(Context* context, Scene* scene, const LevelDesc& desc, MaterialLibrary& materials)
 {
+    EnsureComponentsRegistered(context);
+
     BuildEnvironment(scene, desc);
 
     for (const TrackDesc& track : desc.tracks_)
@@ -393,6 +495,15 @@ void BuildLevel(Context* context, Scene* scene, const LevelDesc& desc, MaterialL
 
     for (const CylinderDesc& cylinder : desc.cylinders_)
         CreateStaticCylinder(scene, cylinder, materials.Get(cylinder.material_));
+
+    for (const TargetDesc& target : desc.targets_)
+    {
+        CreateTargetDummy(scene, target.name_, target.position_, target.size_, target.health_,
+            materials.Get(target.material_), target.yaw_);
+    }
+
+    for (const StationDesc& station : desc.stations_)
+        CreateLoadoutStationNode(scene, station, materials);
 }
 
 }

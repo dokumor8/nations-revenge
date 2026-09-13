@@ -10,10 +10,29 @@
 #include <cstdarg>
 #include <cstdio>
 
+#include "Combat/Health.h"
+#include "Combat/Weapon.h"
 #include "Movement/PlayerController.h"
 
 namespace Nr
 {
+
+namespace
+{
+
+/// A ten-cell bar. At a glance while moving, a bar is read faster than a number, and both are shown
+/// anyway because the number is what gets tuned and the bar is what gets played.
+ea::string Bar(float fraction)
+{
+    const int filled = Clamp(static_cast<int>(fraction * 10.0f + 0.5f), 0, 10);
+
+    ea::string bar;
+    for (int i = 0; i < 10; ++i)
+        bar += i < filled ? "#" : "-";
+    return bar;
+}
+
+}
 
 ea::string Format(const char* format, ...)
 {
@@ -61,7 +80,8 @@ void DebugOverlay::SetVisible(bool visible)
         panel_->SetVisible(visible);
 }
 
-void DebugOverlay::Refresh(const PlayerController& player, const ea::string& title, float timeStep)
+void DebugOverlay::Refresh(const PlayerController& player, const ea::string& title, float timeStep,
+    const WeaponHolder* holder, const Health* health)
 {
     if (!text_ || !visible_)
         return;
@@ -87,7 +107,37 @@ void DebugOverlay::Refresh(const PlayerController& player, const ea::string& tit
         player.GetEnergy() / Tuning::JetpackDrainPerSecond,
         player.IsThrusting() ? "  (burning)" : "  (refilling)");
     output += Format("peak   %6.1f m\n", player.GetPeakHeight());
-    output += Format("RMB jet   SPACE ski   WASD move   LCTRL jump   R reset   F1 hud\n");
+
+    // Combat, under the movement block: the movement readout is tuned every session and must not
+    // move around the screen.
+    if (health)
+    {
+        output += Format("hp     %5.0f / %-5.0f %s\n", health->GetCurrent(), health->GetMax(),
+            Bar(health->GetFraction()).c_str());
+    }
+
+    if (holder)
+    {
+        const unsigned slot = holder->GetActiveSlot();
+        const Weapon* weapon = holder->GetWeapon(slot);
+        if (!weapon)
+            output += Format("gun    %s slot empty\n", slot == 0 ? "primary" : "secondary");
+        else
+        {
+            const WeaponDesc& desc = weapon->GetDesc();
+            output += Format("gun    %-16s %-9s %s\n", desc.name_.c_str(),
+                slot == 0 ? "(primary)" : "(secondary)",
+                weapon->IsReloading() ? "RELOADING" : "");
+
+            if (desc.magazineSize_ > 0)
+                output += Format("ammo   %3d / %3d   %s\n", weapon->GetAmmo(), desc.magazineSize_,
+                    weapon->IsReloading() ? Bar(weapon->GetReloadFraction()).c_str() : "");
+            else
+                output += Format("ammo   unlimited\n");
+        }
+    }
+
+    output += Format("LMB fire   R reload   Q swap   E use   SPACE ski   RMB jet   BACKSPACE respawn\n");
     output += Format("jetpack: %s\n",
         player.GetJetpackModel() == JetpackModel::ViewDirected ? "view-directed" : "vertical");
 

@@ -21,11 +21,13 @@ namespace Nr
 using namespace Urho3D;
 
 class DebugOverlay;
+class Health;
 class InputSource;
 class MaterialLibrary;
 class MetricsRunner;
 class PlayerController;
 class ScriptedInputSource;
+class WeaponHolder;
 
 /// How this run of the game should behave. Filled in from the command line.
 struct GameOptions
@@ -63,6 +65,13 @@ private:
     void CreateViewport();
     void CreateOverlay();
 
+    /// What the player starts with, before any station is visited.
+    void InstallStartingLoadout();
+    /// Aim, trigger and the one-shot combat keys, once per frame.
+    void UpdateCombat();
+    /// Take the loadout of whatever station the player is standing in, on the use key.
+    void UseLoadoutStation();
+
     void HandleUpdate(StringHash eventType, VariantMap& eventData);
     void HandlePhysicsPreStep(StringHash eventType, VariantMap& eventData);
     void HandleKeyDown(StringHash eventType, VariantMap& eventData);
@@ -81,8 +90,14 @@ private:
     SharedPtr<MetricsRunner> metrics_;
 
     PlayerController* player_{};
+    Health* health_{};
+    WeaponHolder* holder_{};
     LevelDesc level_;
     ea::string title_;
+
+    /// Edge detection for the action keys: holding swap or use is one action, not one per frame.
+    bool previousWeaponSwitch_{};
+    bool previousUse_{};
 
     bool viewportCreated_{};
     bool overlayCreated_{};

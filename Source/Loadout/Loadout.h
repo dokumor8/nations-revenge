@@ -91,6 +91,13 @@ public:
     bool ApplyTo(WeaponHolder* holder, Node* playerNode) const;
 
     void Update(float timeStep) override;
+
+private:
+    ea::string presetName_;
+    bool locked_{};
+    float radius_{3.5f};
+    /// Set by Update() from the radius test against the player.
+    bool playerInRange_{};
 };
 
 }

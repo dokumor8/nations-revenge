@@ -6,6 +6,14 @@
 namespace Nr
 {
 
+InputState InputSource::Sample(float timeStep)
+{
+    // Cached so that everything which is not the movement controller can read the same frame of
+    // intent without sampling again.
+    lastState_ = SampleImpl(timeStep);
+    return lastState_;
+}
+
 LocalInputSource::LocalInputSource(Context* context)
     : InputSource(context)
 {
@@ -27,7 +35,7 @@ void LocalInputSource::HandleMouseMove(StringHash eventType, VariantMap& eventDa
     }
 }
 
-InputState LocalInputSource::Sample(float timeStep)
+InputState LocalInputSource::SampleImpl(float timeStep)
 {
     InputState state;
 
@@ -59,6 +67,13 @@ InputState LocalInputSource::Sample(float timeStep)
     state.ski_ = input->GetKeyDown(KEY_SPACE);
     state.jetpack_ = input->GetMouseButtonDown(MOUSEB_RIGHT);
     state.jump_ = input->GetKeyDown(KEY_LCTRL) || input->GetKeyDown(KEY_RCTRL);
+
+    // Combat. Left mouse fires because the right one is the jetpack and cannot be both. R used to
+    // reset to spawn and is now reload; BACKSPACE took over the reset (see Game::HandleKeyDown).
+    state.fire_ = input->GetMouseButtonDown(MOUSEB_LEFT);
+    state.reload_ = input->GetKeyDown(KEY_R);
+    state.weaponSwitch_ = input->GetKeyDown(KEY_Q);
+    state.use_ = input->GetKeyDown(KEY_E);
     return state;
 }
 
@@ -66,6 +81,9 @@ void LocalInputSource::Reset()
 {
     pendingYaw_ = 0.0f;
     pendingPitch_ = 0.0f;
+    // Keys are polled rather than latched, so nothing else needs clearing here; the cached state is
+    // dropped so that a reader cannot act on intent from before the reset.
+    ClearLastState();
 }
 
 void ScriptedInputSource::SetPhases(const ea::vector<InputPhase>& phases)
@@ -78,6 +96,7 @@ void ScriptedInputSource::Reset()
 {
     phaseIndex_ = 0;
     phaseTime_ = 0.0f;
+    ClearLastState();
 }
 
 bool ScriptedInputSource::IsFinished() const
@@ -93,7 +112,7 @@ float ScriptedInputSource::GetTotalDuration() const
     return total;
 }
 
-InputState ScriptedInputSource::Sample(float timeStep)
+InputState ScriptedInputSource::SampleImpl(float timeStep)
 {
     if (IsFinished())
         return InputState{};

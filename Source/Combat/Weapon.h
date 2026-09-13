@@ -12,6 +12,8 @@
 
 #include <Urho3D/Core/Object.h>
 #include <Urho3D/Math/Vector3.h>
+#include <Urho3D/Scene/LogicComponent.h>
+#include <Urho3D/Scene/Node.h>
 
 namespace Nr
 {

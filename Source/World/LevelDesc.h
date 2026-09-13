@@ -49,6 +49,32 @@ struct CylinderDesc
     float height_{};
 };
 
+/// A shootable target: hit points on a box assembly. Data only, because a range is a layout and a
+/// layout belongs in the level file.
+struct TargetDesc
+{
+    ea::string name_;
+    ea::string material_{"goal"};
+    /// Centre of the target, as with a box.
+    Vector3 position_;
+    Vector3 size_{2.0f, 2.0f, 2.0f};
+    float health_{100.0f};
+    /// Facing in degrees. A range can be arranged to look at the shooter without moving anything.
+    float yaw_{};
+};
+
+/// A place to change loadout, standing on the ground.
+struct StationDesc
+{
+    ea::string name_;
+    /// The preset name (see Loadout::FromPreset).
+    ea::string preset_;
+    Vector3 position_;
+    /// How close the player has to stand, in metres.
+    float radius_{3.5f};
+    bool locked_{};
+};
+
 /// A piece of skiable ground, as a polyline extruded across the other horizontal axis.
 ///
 /// A profile rather than a heightmap or a pile of hand-placed boxes, because the thing this game is
@@ -96,6 +122,8 @@ struct LevelDesc
     ea::vector<TrackDesc> tracks_;
     ea::vector<BoxDesc> boxes_;
     ea::vector<CylinderDesc> cylinders_;
+    ea::vector<TargetDesc> targets_;
+    ea::vector<StationDesc> stations_;
 
     /// Load a level from a JSON file in the resource cache (for example
     /// "Levels/_dev_sandbox.json"). Logs what went wrong and returns false on failure.

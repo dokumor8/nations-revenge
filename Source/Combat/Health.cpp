@@ -1,0 +1,70 @@
+#include "Combat/Health.h"
+
+#include <Urho3D/Core/Context.h>
+#include <Urho3D/Scene/Node.h>
+
+namespace Nr
+{
+
+Health::Health(Context* context)
+    : LogicComponent(context)
+{
+    // Hit points need no per-frame work: they change when something hits them, not with time.
+    SetUpdateEventMask(USE_NO_EVENT);
+}
+
+void Health::RegisterObject(Context* context)
+{
+    context->AddFactoryReflection<Health>("Component/Nr/Health");
+}
+
+void Health::SetMax(float maximum, bool refill)
+{
+    maximum_ = Max(maximum, 0.0f);
+    // Raising the ceiling above a wounded thing should not heal it, which is why refill is separate
+    // from the value: a loadout station refills, a debuff does not.
+    current_ = refill ? maximum_ : Min(current_, maximum_);
+}
+
+bool Health::ApplyDamage(float amount, Node* source)
+{
+    // Two things are deliberate here. Damage that is already dead does nothing at all, so a corpse
+    // cannot be killed twice and a splash that catches it is a no-op. And the killing blow is the
+    // only path to current_ == 0, so the event and the callback below can only ever run once.
+    if (!IsAlive() || amount <= 0.0f)
+        return false;
+
+    current_ = Max(0.0f, current_ - amount);
+    if (current_ > 0.0f)
+        return false;
+
+    Node* node = GetNode();
+    const ea::function<void(Node*, Node*)> callback = onDeath_;
+
+    using namespace HealthDestroyed;
+    VariantMap& eventData = GetEventDataMap();
+    eventData[P_NODE] = node;
+    eventData[P_KILLER] = source;
+    SendEvent(E_HEALTH_DESTROYED, eventData);
+
+    // The event is allowed to delete the node (an enemy that despawns on death, a wreck cleaned up
+    // on the spot), so the callback only runs if the node outlived it. A weak pointer is what makes
+    // that check possible without guessing at what a subscriber did.
+    WeakPtr<Node> guard(node);
+    if (callback && guard)
+        callback(guard, source);
+
+    return true;
+}
+
+void Health::Heal(float amount)
+{
+    // Healing a corpse is not resurrection: dead is dead, and a station that repaired a dead player
+    // would be a bug wearing a feature's clothes.
+    if (!IsAlive() || amount <= 0.0f)
+        return;
+
+    current_ = Min(maximum_, current_ + amount);
+}
+
+}
