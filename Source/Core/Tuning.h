@@ -35,7 +35,6 @@ inline constexpr float Gravity = 14.0f;
 inline constexpr float PlayerHeight = 1.8f;
 inline constexpr float PlayerDiameter = 0.7f;
 inline constexpr float PlayerEyeHeight = 1.62f;
-inline constexpr float PlayerSpawnClearance = 0.3f;
 /// @}
 
 /// Walking. ///
@@ -92,6 +91,11 @@ inline constexpr JetpackModel DefaultJetpackModel = JetpackModel::VerticalThrust
 /// a rocket; the cost is that the same tank has to cancel that velocity on the way back down, so
 /// arresting a long fall takes most of it. That asymmetry is the point of the whole thing: altitude
 /// is a commitment rather than something you can simply switch off.
+///
+/// NOTE: this is GROSS thrust. The character controller applies gravity itself, so what you actually
+/// feel is (JetpackAscentAccel - Gravity). With the default gravity of 14: anything at or below 14
+/// cannot lift off at all, 26 gives a net 12 m/s^2, and 40 would feel markedly lighter. This is the
+/// single most important number for how the jetpack feels.
 inline constexpr float JetpackAscentAccel = 26.0f;
 /// Terminal climb rate, so thrust cannot accelerate forever. Rarely reached: the tank usually runs
 /// out first.
@@ -126,9 +130,17 @@ inline constexpr float MouseSensitivity = 0.11f;
 inline constexpr float MaxPitchDegrees = 89.0f;
 /// @}
 
-/// Terminal conditions, for the metrics harness. ///
+/// Landing hard.
+///
+/// These were declared from the start and used by nothing: landing damage was a feel target with no
+/// implementation, which is worse than no target at all. Landing on a slope while skiing redirects
+/// the fall instead of absorbing it, so that path stays free — this is for slamming into something
+/// flat.
 /// @{
+/// Impact speed below which a landing is free, in m/s. A jetpack climb of ~21 m arrives at ~24 m/s,
+/// so ordinary flight does not hurt.
 inline constexpr float FallDamageSpeed = 34.0f;
+/// Damage per m/s above that threshold. Terminal velocity (55 m/s) lands for about 34 damage.
 inline constexpr float FallDamageScale = 1.6f;
 /// @}
 

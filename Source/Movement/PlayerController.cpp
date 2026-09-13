@@ -6,6 +6,7 @@
 #include <Urho3D/Physics/PhysicsWorld.h>
 #include <Urho3D/Scene/Scene.h>
 
+#include "Combat/Health.h"
 #include "Core/CollisionLayers.h"
 
 namespace Nr
@@ -192,13 +193,16 @@ void PlayerController::FixedUpdate(float timeStep)
         skiing_ = input.ski_;
         if (skiing_)
         {
-            // The frame we touch down is the one that decides whether the fall was wasted.
-            if (!wasOnGround_)
-                ApplyLandingProjection(fallSpeed_);
+            // The frame we touch down decides whether the fall was wasted, and whether it cost
+            // anything: a redirected landing is free, a flat one is not.
+            if (!wasOnGround_ && !ApplyLandingProjection(fallSpeed_))
+                ApplyLandingDamage(fallSpeed_);
             ApplySkiing(timeStep, wishDirection);
         }
         else
         {
+            if (!wasOnGround_)
+                ApplyLandingDamage(fallSpeed_);
             ApplyWalking(timeStep, wishDirection);
         }
         fallSpeed_ = 0.0f;
@@ -280,14 +284,14 @@ void PlayerController::ApplyWalking(float dt, const Vector3& wishDirection)
         horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::WalkFriction * dt);
 }
 
-void PlayerController::ApplyLandingProjection(float fallSpeed)
+bool PlayerController::ApplyLandingProjection(float fallSpeed)
 {
     if (fallSpeed <= 0.0f || !groundNormalValid_)
-        return;
+        return false;
 
     const float slopeDegrees = acosf(Clamp(groundNormal_.DotProduct(Vector3::UP), -1.0f, 1.0f)) / M_DEGTORAD;
     if (slopeDegrees < Tuning::LandingMinimumSlopeDegrees)
-        return;
+        return false;
 
     // Project the impact velocity onto the surface. What the ground takes away is the component
     // into the slope; what it gives back is everything along it, which on a steep face is most of
@@ -299,6 +303,21 @@ void PlayerController::ApplyLandingProjection(float fallSpeed)
     // will follow the slope down by itself. Keeping the horizontal component of a surface velocity
     // is exactly what makes the resulting ground speed match the surface speed.
     horizontalVelocity_ = Vector3(projected.x_, 0.0f, projected.z_) * Tuning::LandingMomentumRetention;
+    return true;
+}
+
+void PlayerController::ApplyLandingDamage(float fallSpeed)
+{
+    if (fallSpeed <= Tuning::FallDamageSpeed)
+        return;
+
+    // The player is damageable only because combat gave them a Health component. Movement does not
+    // depend on combat, so a missing component simply means there is nothing to hurt.
+    Health* health = node_->GetComponent<Health>();
+    if (!health)
+        return;
+
+    health->ApplyDamage((fallSpeed - Tuning::FallDamageSpeed) * Tuning::FallDamageScale);
 }
 
 void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)

@@ -95,6 +95,6 @@
   "targets": [
     { "name": "DummyStraightA", "position": [12, 1.1, -232], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 },
     { "name": "DummyStraightB", "position": [-12, 1.1, -216], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 },
-    { "name": "DummyStraightC", "position": [0, 1.1, -196], "size": [2.2, 2.2, 2.2], "health": 150, "material": "goal", "yaw": 180 }
+    { "name": "DummyStraightC", "position": [14, 1.1, -196], "size": [2.2, 2.2, 2.2], "health": 150, "material": "goal", "yaw": 180 }
   ]
 }

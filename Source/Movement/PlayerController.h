@@ -106,8 +106,11 @@ private:
     void ApplyAirborne(float dt, const Vector3& wishDirection);
     /// Steering force towards a direction, capped along that direction rather than in total.
     void ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed);
-    /// Redirect a fall into the slope under the player. See Tuning::LandingMomentumRetention.
-    void ApplyLandingProjection(float fallSpeed);
+    /// Redirect a fall into the slope under the player. Returns true if it actually redirected,
+    /// which is also what decides whether the landing is allowed to hurt.
+    bool ApplyLandingProjection(float fallSpeed);
+    /// Charge health for a hard landing that was not redirected. See Tuning::FallDamageSpeed.
+    void ApplyLandingDamage(float fallSpeed);
     void ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input);
 
     /// Set the controller's internal vertical velocity outright.
