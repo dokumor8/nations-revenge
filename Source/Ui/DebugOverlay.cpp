@@ -82,10 +82,10 @@ void DebugOverlay::Refresh(const PlayerController& player, const ea::string& tit
         player.GetMeasuredSpeed(), player.GetMeasuredHorizontalSpeed(),
         player.GetMeasuredVelocity().y_);
     output += Format("slope  %6.1f deg\n", player.GetSlopeDegrees());
-    output += Format("FUEL   %5.1f %%   %4.1f s of thrust left%s\n",
+    output += Format("FUEL   %5.1f %%   %4.1f s of thrust%s\n",
         player.GetEnergyFraction() * 100.0f,
         player.GetEnergy() / Tuning::JetpackDrainPerSecond,
-        player.IsOnGround() ? "  (refuelling)" : "  (ground only)");
+        player.IsThrusting() ? "  (burning)" : "  (refilling)");
     output += Format("peak   %6.1f m\n", player.GetPeakHeight());
     output += Format("RMB jet   SPACE ski   WASD move   LCTRL jump   R reset   F1 hud\n");
     output += Format("jetpack: %s\n",

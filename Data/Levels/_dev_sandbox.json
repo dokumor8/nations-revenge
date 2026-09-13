@@ -1,6 +1,6 @@
 {
   "name": "Movement Sandbox",
-  "description": "Development-only tuning laboratory. A long flat straight for top speed, a downhill into a valley, a kicker ramp with a landing zone, an instrumented jetpack pad with height markers, and a basin for testing speed-pumping. Not one of the game's three levels.",
+  "description": "Development-only tuning laboratory. A long flat straight for top speed, a downhill into a valley, a kicker ramp with a landing zone, an instrumented jetpack pad with height markers, a wide basin and a narrow half-pipe for testing speed-pumping. Not one of the game's three levels.",
 
   "spawn": { "position": [0, 1.2, -250], "yaw": 0 },
 
@@ -39,11 +39,30 @@
         [225, 0],
         [245, 10]
       ]
+    },
+    {
+      "name": "HalfPipe",
+      "axis": "x",
+      "offset": [0, 0, -60],
+      "width": 40,
+      "thickness": 4,
+      "profile": [
+        [45, 0],
+        [49, -6],
+        [57, -13],
+        [69, -19],
+        [79, -22],
+        [99, -22],
+        [109, -19],
+        [121, -13],
+        [129, -6],
+        [133, 0]
+      ]
     }
   ],
 
   "boxes": [
-    { "name": "JetpackPad", "material": "ground", "position": [-80, -1, -160], "size": [80, 2, 140] },
+    { "name": "JetpackPad", "material": "ground", "position": [-82, -1.05, -160], "size": [76, 2, 140] },
 
     { "name": "HeightPole", "material": "structure", "position": [-105, 16, -160], "size": [0.6, 32, 0.6] },
     { "name": "Height5", "material": "accent", "position": [-105, 5, -160], "size": [14, 0.35, 0.6] },

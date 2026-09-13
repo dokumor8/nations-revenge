@@ -100,6 +100,15 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         // measurement of falling.
         5.6f, 1.0f, Vector3(25.0f, 0.0f, 0.0f), 0.2f });
 
+    // The half-pipe: narrower, steeper and more curved than the basin, so the transition matters
+    // more than the slope.
+    maneuvers.push_back(Maneuver{
+        "pipe_traverse",
+        "Drop into the half-pipe at 20 m/s and climb the far wall: retention through a steep pipe",
+        Vector3(46.0f, 1.0f, -60.0f), 90.0f,
+        { InputPhase{ 5.0f, Intent(1.0f, 0.0f, true) } },
+        5.0f, 1.0f, Vector3(20.0f, 0.0f, 0.0f), 0.2f });
+
     // A plain jump, for comparison with the jetpack's ascent.
     maneuvers.push_back(Maneuver{
         "jump_still",

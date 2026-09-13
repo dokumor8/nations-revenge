@@ -361,10 +361,9 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
     }
     else
     {
-        // Refuelling happens with your feet on the ground. This is the real limiter on how much
-        // speed airborne WASD can build, so it is deliberately not a full refill in mid-air.
-        const float scale = onGround_ ? 1.0f : Tuning::JetpackAirRegenScale;
-        energy_ = Min(Tuning::JetpackMaxEnergy, energy_ + Tuning::JetpackRegenPerSecond * scale * dt);
+        // Fuel comes back whenever the jetpack is not firing, after a short cooldown — in the air
+        // just as much as on the ground.
+        energy_ = Min(Tuning::JetpackMaxEnergy, energy_ + Tuning::JetpackRegenPerSecond * dt);
     }
 }
 

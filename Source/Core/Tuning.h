@@ -94,9 +94,6 @@ inline constexpr float JetpackMaxEnergy = 100.0f;
 inline constexpr float JetpackDrainPerSecond = 40.0f;
 inline constexpr float JetpackRegenPerSecond = 22.0f;
 inline constexpr float JetpackRegenDelay = 0.55f;
-/// How much of the normal refuel rate applies while airborne. Zero means the tank only refills with
-/// your feet on the ground, which is what makes fuel the limiter on airborne speed building.
-inline constexpr float JetpackAirRegenScale = 0.0f;
 /// @}
 
 /// Jump. ///
