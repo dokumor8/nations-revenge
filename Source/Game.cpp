@@ -151,6 +151,18 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     using namespace Update;
     const float timeStep = eventData[P_TIMESTEP].GetFloat();
 
+    // Replay the metrics maneuvers as fast as the machine allows. The engine's own physics update
+    // still runs each frame with the real timestep, so this only adds steps; every fixed step is
+    // still 1/60 s, which is what keeps recorded numbers comparable between fast and slow runs.
+    if (options_.fastForward_ > 0 && metrics_ && !metrics_->IsFinished())
+    {
+        if (auto* physics = scene_->GetComponent<PhysicsWorld>())
+        {
+            for (int i = 0; i < options_.fastForward_ && !metrics_->IsFinished(); ++i)
+                physics->Update(1.0f / 60.0f);
+        }
+    }
+
     if (options_.headless_)
         return;
 

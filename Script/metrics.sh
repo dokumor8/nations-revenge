@@ -21,4 +21,4 @@ fi
 
 cd "$PROJECT_DIR"
 mkdir -p "$PROJECT_DIR/Cache"
-exec "$BINARY" --headless --level Levels/_dev_sandbox.json --metrics "$OUT" --jetpack "$MODEL"
+exec "$BINARY" --headless --level Levels/_dev_sandbox.json --metrics "$OUT" --jetpack "$MODEL" --fast-forward 40

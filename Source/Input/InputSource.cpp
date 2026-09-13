@@ -54,9 +54,11 @@ InputState LocalInputSource::Sample(float timeStep)
     pendingYaw_ = 0.0f;
     pendingPitch_ = 0.0f;
 
-    state.ski_ = input->GetKeyDown(KEY_SHIFT);
-    state.jetpack_ = input->GetKeyDown(KEY_SPACE);
-    state.jump_ = input->GetKeyPress(KEY_SPACE) || input->GetKeyDown(KEY_CTRL);
+    // Tribes-like bindings: the jetpack is the right mouse button and skiing is the space bar.
+    // Jump moves off the space bar, which now belongs to skiing.
+    state.ski_ = input->GetKeyDown(KEY_SPACE);
+    state.jetpack_ = input->GetMouseButtonDown(MOUSEB_RIGHT);
+    state.jump_ = input->GetKeyDown(KEY_LCTRL) || input->GetKeyDown(KEY_RCTRL);
     return state;
 }
 

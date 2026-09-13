@@ -71,6 +71,15 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         { InputPhase{ 3.0f, Intent(1.0f, 0.0f, false, true) }, InputPhase{ 5.0f, Intent(1.0f) } },
         8.0f });
 
+    // Land at speed while skiing. This is the reported feel bug: reaching the ground must not
+    // throw away the momentum the whole run was spent building.
+    maneuvers.push_back(Maneuver{
+        "land_skiing",
+        "Drop onto flat ground at 25 m/s with ski held: how much speed survives the landing",
+        Vector3(0.0f, 40.0f, -250.0f), 0.0f,
+        { InputPhase{ 5.0f, Intent(1.0f, 0.0f, true) } },
+        5.0f, 0.6f, Vector3(0.0f, 0.0f, 25.0f), 0.1f });
+
     // A plain jump, for comparison with the jetpack's ascent.
     maneuvers.push_back(Maneuver{
         "jump_still",

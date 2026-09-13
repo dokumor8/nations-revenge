@@ -56,6 +56,10 @@ public:
     /// metrics harness before every maneuver.
     void WarpTo(const Vector3& position, float yaw);
 
+    /// Give the player a velocity outright. Only the metrics harness uses this, to start a maneuver
+    /// already moving (for example to test what a landing does to speed).
+    void SetTestVelocity(const Vector3& velocity);
+
     // ---- reading it ---------------------------------------------------------------
 
     /// Velocity measured from actual position deltas over the last fixed step: this is the truth
@@ -97,6 +101,8 @@ private:
     void ApplyWalking(float dt, const Vector3& wishDirection);
     void ApplySkiing(float dt, const Vector3& wishDirection);
     void ApplyAirborne(float dt, const Vector3& wishDirection);
+    /// Steering force towards a direction, capped along that direction rather than in total.
+    void ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed);
     void ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input);
 
     /// Set the controller's internal vertical velocity outright.

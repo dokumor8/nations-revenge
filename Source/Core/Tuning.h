@@ -58,16 +58,21 @@ inline constexpr float SkiSlopeFactor = 1.0f;
 inline constexpr float SkiMaxSlopeDegrees = 60.0f;
 /// @}
 
-/// Airborne. ///
+/// Airborne.
+///
+/// Air control is a steering force, not a speed cap: it accelerates you towards the wish direction
+/// up to AirControlMaxSpeed *along that direction*, and never decelerates you. That means it still
+/// bites at 30 m/s of momentum (you can carve a line in the air) while never being a way to
+/// accelerate past what the terrain gives you.
 /// @{
-inline constexpr float AirControlAccel = 5.0f;
-inline constexpr float AirControlMaxSpeed = 9.0f;
+inline constexpr float AirControlAccel = 14.0f;
+inline constexpr float AirControlMaxSpeed = 12.0f;
 inline constexpr float AirDrag = 0.02f;
 /// @}
 
 /// Jetpack. ///
 /// @{
-inline constexpr JetpackModel DefaultJetpackModel = JetpackModel::ViewDirected;
+inline constexpr JetpackModel DefaultJetpackModel = JetpackModel::VerticalThrust;
 /// Steady climb rate while thrust is held. Together with the energy pool this sets how much height
 /// a full bar buys, which is the "can I clear that base wall" number.
 inline constexpr float JetpackAscentSpeed = 8.0f;
@@ -76,6 +81,12 @@ inline constexpr float JetpackHorizontalAccel = 14.0f;
 /// Ceiling on the speed that push can build up to. Without it the view-directed model accelerates
 /// forward without limit, which is absurd in play.
 inline constexpr float JetpackMaxHorizontalSpeed = 26.0f;
+/// Flying: while thrust is held, WASD gets more authority than a plain glide, which is what makes
+/// "hold jetpack and W" read as flying up and forwards rather than drifting.
+/// @{
+inline constexpr float JetpackFlyAccel = 20.0f;
+inline constexpr float JetpackFlyMaxSpeed = 18.0f;
+/// @}
 inline constexpr float JetpackMaxEnergy = 100.0f;
 inline constexpr float JetpackDrainPerSecond = 40.0f;
 inline constexpr float JetpackRegenPerSecond = 22.0f;

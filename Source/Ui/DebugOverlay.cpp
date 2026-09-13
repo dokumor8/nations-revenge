@@ -80,6 +80,7 @@ void DebugOverlay::Refresh(const PlayerController& player, const ea::string& tit
     output += Format("slope    %6.1f deg\n", player.GetSlopeDegrees());
     output += Format("energy   %6.1f %%\n", player.GetEnergyFraction() * 100.0f);
     output += Format("peak     %6.1f m\n", player.GetPeakHeight());
+    output += "RMB jet   SPACE ski   WASD move   LCTRL jump   R reset   F1 hud\n";
     output += Format("ski %s   jet %s   %s\n",
         player.IsSkiing() ? "ON " : "off",
         player.IsThrusting() ? "ON " : "off",

@@ -37,6 +37,9 @@ struct GameOptions
     /// When set, render a few frames, save a PNG here and quit.
     ea::string screenshotPath_;
     int screenshotFrames_{90};
+    /// Extra fixed physics steps per frame. Metrics runs use this to replay a minute of simulation
+    /// in a couple of seconds instead of a minute of wall clock.
+    int fastForward_{};
     JetpackModel jetpackModel_{Tuning::DefaultJetpackModel};
 };
 

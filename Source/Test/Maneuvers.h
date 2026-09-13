@@ -29,6 +29,11 @@ struct Maneuver
     /// measured. Without it every maneuver would be polluted by the teleport and by whatever
     /// fall state the previous maneuver left behind.
     float settleTime_{0.6f};
+    /// Horizontal plus vertical velocity handed to the player when the run starts. Lets a maneuver
+    /// begin already moving, which is the only way to test things like what a landing does to speed.
+    Vector3 startVelocity_;
+    /// Seconds between trace lines during the run. Lower it to look at a single moment closely.
+    float traceInterval_{0.5f};
 };
 
 /// The maneuvers for the development sandbox. Their start positions match that level's geometry.

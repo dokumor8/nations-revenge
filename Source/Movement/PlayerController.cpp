@@ -129,6 +129,12 @@ void PlayerController::WarpTo(const Vector3& position, float yaw)
         cameraNode_->SetRotation(Quaternion(pitch_, yaw_, 0.0f));
 }
 
+void PlayerController::SetTestVelocity(const Vector3& velocity)
+{
+    horizontalVelocity_ = Vector3(velocity.x_, 0.0f, velocity.z_);
+    SetVerticalVelocity(velocity.y_);
+}
+
 void PlayerController::ResetMeasurements()
 {
     peakHeight_ = 0.0f;
@@ -290,12 +296,25 @@ void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)
 
 void PlayerController::ApplyAirborne(float dt, const Vector3& wishDirection)
 {
-    // Just enough authority to adjust a landing, not enough to steer freely.
-    const float horizontalSpeed = Vector3(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_).Length();
-    if (wishDirection.LengthSquared() > 1e-6f && horizontalSpeed < Tuning::AirControlMaxSpeed)
-        horizontalVelocity_ += wishDirection * (Tuning::AirControlAccel * dt);
-
+    ApplyAirControl(dt, wishDirection, Tuning::AirControlAccel, Tuning::AirControlMaxSpeed);
     horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::AirDrag * dt);
+}
+
+void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed)
+{
+    // Steering, not a speed cap: the force accelerates you towards the wish direction only up to
+    // maxSpeed *along that direction*, so it still bites while you are moving far faster in some
+    // other direction. Capping the total speed instead (as this used to) meant air control switched
+    // itself off exactly when the player most wanted it.
+    if (wishDirection.LengthSquared() < 1e-6f)
+        return;
+
+    const float along = horizontalVelocity_.DotProduct(wishDirection);
+    if (along >= maxSpeed)
+        return;
+
+    const float added = Min(accel * dt, maxSpeed - along);
+    horizontalVelocity_ += wishDirection * added;
 }
 
 void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input)
@@ -325,9 +344,9 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
         }
         else
         {
-            // Thrust straight up; steering comes from air control.
-            if (wishDirection.LengthSquared() > 1e-6f)
-                horizontalVelocity_ += wishDirection * (Tuning::JetpackHorizontalAccel * 0.6f * dt);
+            // Thrust straight up. Steering comes from WASD, with more authority than a plain glide
+            // so that "hold jetpack and W" climbs and accelerates forwards.
+            ApplyAirControl(dt, wishDirection, Tuning::JetpackFlyAccel, Tuning::JetpackFlyMaxSpeed);
         }
     }
     else if (regenDelay_ > 0.0f)

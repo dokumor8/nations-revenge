@@ -80,6 +80,7 @@ void MetricsRunner::Step(float timeStep)
         topSpeed_ = 0.0f;
         traceTimer_ = 0.0f;
         player_->ResetMeasurements();
+        player_->SetTestVelocity(maneuver.startVelocity_);
         input_->SetPhases(maneuver.phases_);
         startPosition_ = player_->GetPosition();
         startEnergy_ = player_->GetEnergy();
@@ -92,7 +93,7 @@ void MetricsRunner::Step(float timeStep)
     traceTimer_ -= timeStep;
     if (traceTimer_ <= 0.0f)
     {
-        traceTimer_ = 0.5f;
+        traceTimer_ = maneuver.traceInterval_;
         const Vector3 position = player_->GetPosition();
         URHO3D_LOGINFO(
             "[trace] {:<14} t={:>5.1f} pos=({:>7.1f},{:>7.1f},{:>7.1f}) spd={:>6.1f} vy={:>6.1f} "

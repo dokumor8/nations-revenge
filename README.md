@@ -26,8 +26,11 @@ Script/run.sh --level Levels/_dev_sandbox.json
 Script/run.sh --headless --screenshot Cache/shot.png --frames 120
 ```
 
-Controls: `W A S D` move, `SHIFT` ski, `SPACE` jetpack (hold) and jump, mouse look,
-`ESC` release the cursor, `R` return to spawn, `F1` toggle the readout.
+Controls (Tribes-like): `W A S D` move, **`SPACE`** ski (hold), **right mouse** jetpack (hold),
+`LCTRL` jump, mouse look, `ESC` release the cursor, `R` return to spawn, `F1` toggle the readout.
+
+Note that `KEY_SHIFT` in this engine is `SDLK_LSHIFT`, so a right-shift binding silently does
+nothing — one reason the bindings avoid modifier keys.
 
 ## Movement metrics
 

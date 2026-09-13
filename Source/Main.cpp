@@ -49,6 +49,8 @@ public:
         parser.add_option("--screenshot", screenshotPath_, "Render some frames, save a PNG here, and quit");
         parser.add_option("--frames", frames_, "Frames to render before the screenshot");
         parser.add_option("--jetpack", jetpack_, "Jetpack model: ViewDirected or VerticalThrust");
+        parser.add_option("--fast-forward", fastForward_,
+            "Extra fixed physics steps per frame, to replay the metrics maneuvers faster than real time");
     }
 
     void Start() override
@@ -63,8 +65,14 @@ public:
             options.screenshotPath_ = ea::string(screenshotPath_.c_str());
         if (frames_ > 0)
             options.screenshotFrames_ = frames_;
-        options.jetpackModel_ = jetpack_ == "VerticalThrust" ? Nr::JetpackModel::VerticalThrust
-                                                             : Nr::JetpackModel::ViewDirected;
+        if (fastForward_ > 0)
+            options.fastForward_ = fastForward_;
+        // Left alone unless asked for, so the default lives in Tuning.h and nowhere else.
+        if (!jetpack_.empty())
+        {
+            options.jetpackModel_ = jetpack_ == "VerticalThrust" ? Nr::JetpackModel::VerticalThrust
+                                                                 : Nr::JetpackModel::ViewDirected;
+        }
 
         game_ = MakeShared<Nr::Game>(context_, options);
         game_->Start();
@@ -80,7 +88,8 @@ private:
     std::string metricsPath_;
     std::string screenshotPath_;
     int frames_{};
-    std::string jetpack_{"ViewDirected"};
+    int fastForward_{};
+    std::string jetpack_{};
     SharedPtr<Nr::Game> game_;
 };
 
