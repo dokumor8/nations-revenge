@@ -3,8 +3,12 @@
 //
 #pragma once
 
+#include <EASTL/vector.h>
+
 #include <Urho3D/Container/Ptr.h>
 #include <Urho3D/Core/Object.h>
+#include <Urho3D/Input/Input.h>
+#include <Urho3D/Math/Vector3.h>
 #include <Urho3D/Scene/Scene.h>
 
 #include "Core/Tuning.h"
@@ -27,7 +31,16 @@ class MaterialLibrary;
 class MetricsRunner;
 class PlayerController;
 class ScriptedInputSource;
+class StationMenu;
 class WeaponHolder;
+
+// Named but not included: Loadout.h needs LogicComponent in scope before it, and Game.h is included
+// before that (see the note on include order in Game.cpp), so the two types this header only passes
+// around are declared here and defined in Game.cpp.
+struct Loadout;
+struct StationCandidate;
+/// The armour classes. A scoped enum has a fixed underlying type, so this is a complete declaration.
+enum class ArmorClass;
 
 /// How this run of the game should behave. Filled in from the command line.
 struct GameOptions
@@ -46,6 +59,10 @@ struct GameOptions
     Vector3 spawnOverride_;
     float spawnYawOverride_{};
     bool hasSpawnOverride_{};
+    /// Open the station menu as soon as a station is in view, without needing a key press. Headless
+    /// runs cannot inject input and the menu is otherwise impossible to look at from a script, which
+    /// is how its layout shipped broken once already.
+    bool debugMenu_{};
     JetpackModel jetpackModel_{Tuning::DefaultJetpackModel};
 };
 
@@ -69,8 +86,14 @@ private:
     void InstallStartingLoadout();
     /// Aim, trigger and the one-shot combat keys, once per frame.
     void UpdateCombat();
-    /// Take the loadout of whatever station the player is standing in, on the use key.
-    void UseLoadoutStation();
+    /// The station prompt, the loadout menu, and the handover of input between the two of them.
+    void UpdateStationMenu();
+    /// Every station the player is standing in, as the menu wants them.
+    void CollectStationCandidates(ea::vector<StationCandidate>& candidates);
+    /// Where the player is looking from, and at what. The camera is the eye whenever it exists.
+    void GetEye(Vector3& position, Vector3& direction) const;
+    /// Put a loadout on the player. The one place weapons, armour and health are written together.
+    void ApplyLoadout(const Loadout& loadout);
 
     void HandleUpdate(StringHash eventType, VariantMap& eventData);
     void HandlePhysicsPreStep(StringHash eventType, VariantMap& eventData);
@@ -87,6 +110,7 @@ private:
     SharedPtr<InputSource> input_;
     SharedPtr<ScriptedInputSource> scriptedInput_;
     SharedPtr<DebugOverlay> overlay_;
+    SharedPtr<StationMenu> menu_;
     SharedPtr<MetricsRunner> metrics_;
 
     PlayerController* player_{};
@@ -95,12 +119,24 @@ private:
     LevelDesc level_;
     ea::string title_;
 
+    /// The armour class the player is wearing. Armour is not switchable yet, so it only travels with
+    /// the loadout and is shown by the menu.
+    ArmorClass armor_;
+
     /// Edge detection for the action keys: holding swap or use is one action, not one per frame.
     bool previousWeaponSwitch_{};
     bool previousUse_{};
+    /// Set by UpdateCombat on the frame the use key goes down, acted on by UpdateStationMenu.
+    bool usePressed_{};
+    /// True while the menu owns the mouse and the input source, so the switch happens exactly once.
+    bool menuOwnsInput_{};
+    /// The mouse mode the player had before the menu took the cursor, so that leaving the menu puts it
+    /// back the way it was rather than assuming the game always had it captured.
+    MouseMode mouseModeBeforeMenu_{MM_RELATIVE};
 
     bool viewportCreated_{};
     bool overlayCreated_{};
+    bool debugMenuOpened_{};
     bool metricsStarted_{};
     bool metricsReported_{};
     unsigned frameCount_{};

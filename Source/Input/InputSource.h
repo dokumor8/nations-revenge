@@ -54,6 +54,14 @@ public:
     /// only be consumed once, so a second sampler would silently steal every other frame of aim.
     const InputState& GetLastState() const { return lastState_; }
 
+    /// Switch the source off while something else owns the player, such as a menu.
+    ///
+    /// A disabled source hands out an empty state, so movement, the trigger, the jetpack and ski are
+    /// all neutral without every consumer having to know that a screen is up. Switched back on it
+    /// behaves exactly as before, which is the promise a menu has to keep.
+    void SetEnabled(bool enabled);
+    bool IsEnabled() const { return enabled_; }
+
     /// Return to the initial state (used between maneuvers).
     virtual void Reset() {}
 
@@ -63,6 +71,8 @@ protected:
 
     /// Drop the cached state, so that a reader cannot see intent from before a reset.
     void ClearLastState() { lastState_ = InputState{}; }
+
+    bool enabled_{true};
 
 private:
     InputState lastState_;
@@ -84,12 +94,6 @@ private:
 
     float pendingYaw_{};
     float pendingPitch_{};
-    bool enabled_{true};
-
-public:
-    /// Disable while a menu or the debug overlay owns the input.
-    void SetEnabled(bool enabled) { enabled_ = enabled; }
-    bool IsEnabled() const { return enabled_; }
 };
 
 /// One timed phase of a scripted maneuver.

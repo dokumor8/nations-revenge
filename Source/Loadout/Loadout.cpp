@@ -53,6 +53,16 @@ const PresetEntry presetTable[] = {
         &CombatTuning::GrenadeLauncher },
 };
 
+/// Every weapon in the game, in menu order. The one list of them: the roster is what a loadout menu
+/// iterates, so a weapon added to CombatTuning.h becomes a row on that screen by being added here,
+/// and every caller keeps working untouched.
+WeaponDesc (*const weaponRoster[])() = {
+    &CombatTuning::Spinfusor,
+    &CombatTuning::Chaingun,
+    &CombatTuning::GrenadeLauncher,
+    &CombatTuning::LaserRifle,
+};
+
 /// The player is whatever node carries a weapon holder: a station is level geometry and must not
 /// need a callback from whoever spawned the player.
 Node* FindPlayerNode(Scene* scene)
@@ -99,6 +109,20 @@ ea::vector<ea::string> Loadout::GetPresetNames()
     for (const PresetEntry& entry : presetTable)
         names.push_back(entry.name_);
     return names;
+}
+
+ea::vector<WeaponDesc> Loadout::GetAllWeapons()
+{
+    ea::vector<WeaponDesc> weapons;
+    weapons.reserve(sizeof(weaponRoster) / sizeof(weaponRoster[0]));
+
+    // Built by calling each weapon's factory rather than by copying static values: a WeaponDesc holds
+    // strings, and a static table of them is the initialisation order problem this file already
+    // avoids for the presets.
+    for (WeaponDesc (*factory)() : weaponRoster)
+        weapons.push_back(factory());
+
+    return weapons;
 }
 
 LoadoutStation::LoadoutStation(Context* context)

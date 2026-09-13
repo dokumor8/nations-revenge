@@ -52,6 +52,8 @@ public:
         parser.add_option("--frames", frames_, "Frames to render before the screenshot");
         parser.add_option("--jetpack", jetpack_, "Jetpack model: ViewDirected or VerticalThrust");
         parser.add_option("--spawn", spawn_, "Override the spawn point: x,y,z,yaw (for screenshots)");
+        parser.add_flag("--debug-menu", debugMenu_,
+            "Open the station menu as soon as a station is in view (for screenshots and UI work)");
         parser.add_option("--fast-forward", fastForward_,
             "Extra fixed physics steps per frame, to replay the metrics maneuvers faster than real time");
     }
@@ -70,6 +72,8 @@ public:
             options.screenshotFrames_ = frames_;
         if (fastForward_ > 0)
             options.fastForward_ = fastForward_;
+
+        options.debugMenu_ = debugMenu_;
 
         if (!spawn_.empty())
         {
@@ -108,6 +112,7 @@ private:
     int frames_{};
     int fastForward_{};
     std::string spawn_;
+    bool debugMenu_{};
     std::string jetpack_{};
     SharedPtr<Nr::Game> game_;
 };

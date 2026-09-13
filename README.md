@@ -29,7 +29,8 @@ Script/run.sh --headless --screenshot Cache/shot.png --frames 120
 Controls (Tribes-like): `W A S D` move, **`SPACE`** ski (hold), **right mouse** jetpack
 (hold), `LCTRL` jump, mouse look.
 
-Combat: **left mouse** fire, `R` reload, `Q` swap weapon, `E` use a loadout station.
+Combat: **left mouse** fire, `R` reload, `Q` swap weapon, `E` use a loadout station
+(which opens the loadout menu - pick exactly two weapons).
 
 `ESC` releases the cursor, `BACKSPACE` returns to spawn, `F1` toggles the readout.
 

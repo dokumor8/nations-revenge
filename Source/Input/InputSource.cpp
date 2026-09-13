@@ -8,10 +8,21 @@ namespace Nr
 
 InputState InputSource::Sample(float timeStep)
 {
-    // Cached so that everything which is not the movement controller can read the same frame of
-    // intent without sampling again.
-    lastState_ = SampleImpl(timeStep);
+    // A disabled source produces no intent at all, and caches that too: a reader asking for the last
+    // state while a menu is up must not see the frame of intent from before it opened.
+    lastState_ = enabled_ ? SampleImpl(timeStep) : InputState{};
     return lastState_;
+}
+
+void InputSource::SetEnabled(bool enabled)
+{
+    if (enabled_ == enabled)
+        return;
+
+    enabled_ = enabled;
+
+    // Whatever was sampled before the switch is not intent any more.
+    ClearLastState();
 }
 
 LocalInputSource::LocalInputSource(Context* context)
@@ -39,13 +50,8 @@ InputState LocalInputSource::SampleImpl(float timeStep)
 {
     InputState state;
 
-    if (!enabled_)
-    {
-        pendingYaw_ = 0.0f;
-        pendingPitch_ = 0.0f;
-        return state;
-    }
-
+    // Nothing here has to know about being disabled: InputSource::Sample() does not call this at all
+    // when the source is off, so the keys are simply not read.
     auto* input = GetSubsystem<Input>();
 
     if (input->GetKeyDown(KEY_W))

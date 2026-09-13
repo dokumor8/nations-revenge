@@ -4,6 +4,7 @@
 #pragma once
 
 #include <EASTL/string.h>
+#include <EASTL/vector.h>
 
 #include <Urho3D/Core/Object.h>
 #include <Urho3D/Scene/LogicComponent.h>
@@ -61,6 +62,13 @@ struct Loadout
     static bool FromPreset(const ea::string& name, Loadout& result);
     /// Names of every preset, for a menu or a debug listing.
     static ea::vector<ea::string> GetPresetNames();
+
+    /// Every weapon in the game, in the order a station menu should offer them.
+    ///
+    /// The game's weapon roster is one table in Loadout.cpp, next to the presets. This is what a menu
+    /// iterates, so a weapon added to CombatTuning.h is a row on the screen by being added to that
+    /// table and nowhere else: nothing that displays a weapon names one.
+    static ea::vector<WeaponDesc> GetAllWeapons();
 };
 
 /// A place in the level where a loadout can be taken. Physical by design: the player stands in it

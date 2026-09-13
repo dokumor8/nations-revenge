@@ -29,6 +29,7 @@
 #include "Test/Maneuvers.h"
 #include "Test/MetricsRunner.h"
 #include "Ui/DebugOverlay.h"
+#include "Ui/StationMenu.h"
 
 namespace Nr
 {
@@ -89,6 +90,14 @@ void Game::Start()
         input_ = MakeShared<LocalInputSource>(context_);
     }
     player_->SetInputSource(input_);
+
+    // The menu is one object in every mode, headless included: it is a state machine first and a
+    // screen second, and the screen is created with the rest of the HUD once there is a viewport.
+    menu_ = MakeShared<StationMenu>(context_);
+    // Built here rather than only alongside the HUD: UpdateStationMenu runs before CreateOverlay in
+    // the frame, so without this the very first frame could open a menu that had no panel to show.
+    if (menu_)
+        menu_->Start();
 
     if (!options_.metricsPath_.empty())
     {
@@ -168,15 +177,9 @@ void Game::InstallStartingLoadout()
     if (!Loadout::FromPreset(CombatTuning::DefaultLoadoutPreset, loadout))
         return;
 
-    // The same three lines a station applies. They are not shared through a helper because a station
-    // is the only other place a loadout is installed, and a level that names an unknown preset should
-    // leave the player holding what they spawned with rather than nothing.
-    holder_->SetWeapon(0, loadout.primary_);
-    holder_->SetWeapon(1, loadout.secondary_);
-    holder_->SelectSlot(0);
-
-    if (health_)
-        health_->SetMax(Loadout::GetArmorStats(loadout.armor_).maxHealth_, true);
+    // A level that names an unknown preset leaves the player holding what they spawned with rather
+    // than nothing, which is why this is the only place a failed preset is survivable.
+    ApplyLoadout(loadout);
 
     URHO3D_LOGINFO("Spawn loadout: {} ({})", CombatTuning::DefaultLoadoutPreset,
         loadout.primary_.name_.c_str());
@@ -188,19 +191,12 @@ void Game::UpdateCombat()
         return;
 
     // Aim through the camera rather than from the controller's yaw and pitch: the camera is what the
-    // player is looking through, and if the two ever disagree the shot must follow what they saw.
-    Node* cameraNode = player_->GetNode()->GetChild("Camera", false);
-    if (cameraNode)
-    {
-        holder_->SetAim(cameraNode->GetWorldPosition(),
-            cameraNode->GetWorldRotation() * Vector3::FORWARD);
-    }
-    else
-    {
-        // No camera node yet (the very first frames): the controller's own view is still well defined.
-        holder_->SetAim(player_->GetPosition() + Vector3(0.0f, Tuning::PlayerEyeHeight, 0.0f),
-            Quaternion(player_->GetPitch(), player_->GetYaw(), 0.0f) * Vector3::FORWARD);
-    }
+    // player is looking through, and if the two ever disagree the shot must follow what they saw. The
+    // station prompt uses the same eye for the same reason.
+    Vector3 eyePosition;
+    Vector3 eyeDirection;
+    GetEye(eyePosition, eyeDirection);
+    holder_->SetAim(eyePosition, eyeDirection);
 
     // The movement controller owns sampling (see InputSource::GetLastState), so combat reads the
     // frame of intent it produced instead of taking a second bite at the same mouse deltas.
@@ -213,35 +209,175 @@ void Game::UpdateCombat()
         holder_->SelectSlot(1u - holder_->GetActiveSlot());
     previousWeaponSwitch_ = input.weaponSwitch_;
 
-    if (input.use_ && !previousUse_)
-        UseLoadoutStation();
+    // Recorded rather than acted on: which station the use key applies to is the menu's question, and
+    // it is asked a few lines further down the same frame, with this frame's eye position.
+    usePressed_ = input.use_ && !previousUse_;
     previousUse_ = input.use_;
 }
 
-void Game::UseLoadoutStation()
+void Game::UpdateStationMenu()
 {
-    if (!holder_ || !player_)
+    if (!menu_ || !player_)
         return;
 
-    // Searched on the key press only, so a level full of stations costs nothing per frame. The
-    // station's own Update has already decided whether the player is standing in it.
+    if (menu_->IsOpen())
+    {
+        // Health is live, so the readout is refreshed every frame rather than stamped at the opening.
+        menu_->Refresh(holder_, health_, armor_);
+    }
+    else
+    {
+        // Recomputed every frame rather than cached on the key press: the prompt is what tells the
+        // player a station is there, and it has to go the moment they walk away or look elsewhere.
+        ea::vector<StationCandidate> candidates;
+        CollectStationCandidates(candidates);
+
+        Vector3 eyePosition;
+        Vector3 eyeDirection;
+        GetEye(eyePosition, eyeDirection);
+        menu_->RefreshPrompt(candidates, eyePosition, eyeDirection);
+
+        // Debug: open as soon as a station is in view. A headless run cannot inject a key press, so
+        // without this the menu can only be looked at by a human with a mouse - which is how its
+        // layout came to ship with overlapping text.
+        if (options_.debugMenu_ && !debugMenuOpened_)
+        {
+            if (const StationCandidate* prompted = menu_->GetPromptedStation())
+            {
+                if (menu_->Open(*prompted, holder_, armor_))
+                    menu_->Refresh(holder_, health_, armor_);
+                debugMenuOpened_ = true;
+            }
+        }
+
+        if (usePressed_)
+        {
+            const StationCandidate* station = menu_->GetPromptedStation();
+            // Opening is the whole of Game's part in the menu: everything from the list of weapons to
+            // the two-weapon rule is behind this call. The readout is filled in immediately rather
+            // than on the next frame, so the screen never opens on a blank health line.
+            if (station && menu_->Open(*station, holder_, armor_))
+                menu_->Refresh(holder_, health_, armor_);
+            else if (station)
+                URHO3D_LOGINFO("Station '{}' is offline", station->name_.c_str());
+        }
+    }
+
+    usePressed_ = false;
+
+    // One switch, wherever the change came from: the use key opening the menu, a row button
+    // confirming it, or ESC. Both directions are handled in one place so that the player's controls
+    // can never be left behind on the way out of a screen.
+    const bool menuOwnsInput = menu_->IsOpen();
+    if (menuOwnsInput == menuOwnsInput_)
+        return;
+
+    menuOwnsInput_ = menuOwnsInput;
+
+    // Movement, the trigger, the jetpack and ski all come from the input source, so switching it off
+    // is what makes the player stand still behind the menu. It goes back on unchanged.
+    if (input_)
+        input_->SetEnabled(!menuOwnsInput);
+
+    // MM_RELATIVE is how the game captures the mouse while playing; a menu whose rows are clicked
+    // needs the opposite, and the cursor back. What the player had before is remembered rather than
+    // assumed, so that an ESC-released cursor is not silently recaptured by the menu closing.
+    auto* engineInput = GetSubsystem<Input>();
+    if (engineInput && !options_.headless_)
+    {
+        if (menuOwnsInput)
+        {
+            mouseModeBeforeMenu_ = engineInput->GetMouseMode();
+            engineInput->SetMouseMode(MM_FREE);
+        }
+        else
+            engineInput->SetMouseMode(mouseModeBeforeMenu_);
+    }
+
+    if (menuOwnsInput)
+    {
+        URHO3D_LOGINFO("Station menu open at '{}'", menu_->GetStationName().c_str());
+        return;
+    }
+
+    // The key that confirmed is still being held and the input source is about to start reading it
+    // again. Treat it as used, or the same press would walk straight back into the menu it just left.
+    previousUse_ = true;
+
+    Loadout chosen;
+    if (menu_->TakeResult(chosen))
+        ApplyLoadout(chosen);
+    else
+        URHO3D_LOGINFO("Station menu closed without a change");
+}
+
+void Game::CollectStationCandidates(ea::vector<StationCandidate>& candidates)
+{
+    candidates.clear();
+
+    // Walked rather than cached: this only runs while the menu is shut, a scan of one scene's nodes is
+    // nothing next to a physics step, and a cached list would have to be invalidated with the level.
     ea::vector<Node*> stationNodes;
     scene_->GetChildrenWithComponent(stationNodes, LoadoutStation::GetTypeStatic(), true);
+
     for (Node* node : stationNodes)
     {
         auto* station = node->GetComponent<LoadoutStation>();
+        // The station's own Update has already decided who is standing in it, and the menu adds the
+        // other half of the rule — that the player is actually looking at it.
         if (!station || !station->IsPlayerInRange())
             continue;
 
-        if (station->ApplyTo(holder_, player_->GetNode()))
-        {
-            URHO3D_LOGINFO("Loadout '{}' taken at station '{}'", station->GetPresetName().c_str(),
-                node->GetName().c_str());
-            return;
-        }
-
-        URHO3D_LOGINFO("Station '{}' cannot be used", node->GetName().c_str());
+        StationCandidate candidate;
+        candidate.node_ = node;
+        candidate.name_ = node->GetName();
+        candidate.locked_ = station->IsLocked();
+        candidates.push_back(candidate);
     }
+}
+
+void Game::GetEye(Vector3& position, Vector3& direction) const
+{
+    if (!player_)
+    {
+        position = Vector3::ZERO;
+        direction = Vector3::FORWARD;
+        return;
+    }
+
+    // No camera node yet (the very first frames): the controller's own view is still well defined.
+    position = player_->GetPosition() + Vector3(0.0f, Tuning::PlayerEyeHeight, 0.0f);
+    direction = Quaternion(player_->GetPitch(), player_->GetYaw(), 0.0f) * Vector3::FORWARD;
+
+    Node* cameraNode = player_->GetNode()->GetChild("Camera", false);
+    if (!cameraNode)
+        return;
+
+    position = cameraNode->GetWorldPosition();
+    direction = cameraNode->GetWorldRotation() * Vector3::FORWARD;
+}
+
+void Game::ApplyLoadout(const Loadout& loadout)
+{
+    if (!holder_)
+        return;
+
+    // The same three lines wherever a loadout comes from, the spawn or a station: two slots, and the
+    // primary in hand.
+    holder_->SetWeapon(0, loadout.primary_);
+    holder_->SetWeapon(1, loadout.secondary_);
+    holder_->SelectSlot(0);
+
+    armor_ = loadout.armor_;
+
+    // Fresh weapons make a station a resupply as well as a choice: a new weapon starts with a full
+    // magazine, so standing in a station is never a downgrade.
+    if (health_)
+        health_->SetMax(Loadout::GetArmorStats(loadout.armor_).maxHealth_, true);
+
+    URHO3D_LOGINFO("Loadout applied: {} primary, {} secondary, {} armour",
+        loadout.primary_.name_.c_str(), loadout.secondary_.name_.c_str(),
+        Loadout::GetArmorStats(loadout.armor_).name_.c_str());
 }
 
 void Game::CreateViewport()
@@ -270,6 +406,12 @@ void Game::CreateOverlay()
 {
     overlay_ = MakeShared<DebugOverlay>(context_);
     overlay_->Start();
+
+    // The station menu is part of the HUD, so it is built here rather than before there is anything
+    // to draw on. It guards itself against a missing UI subsystem, which is the headless case.
+    if (menu_)
+        menu_->Start();
+
     overlayCreated_ = true;
 }
 
@@ -281,6 +423,10 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     // Combat runs in every mode, including headless: it is scene state, not presentation, and a
     // headless run that quietly did not fire would be a different game from the one being played.
     UpdateCombat();
+
+    // Directly after combat, because combat is what reads the use key: the menu and its prompt are
+    // then working from this frame's intent rather than the last one's.
+    UpdateStationMenu();
 
     // Replay the metrics maneuvers as fast as the machine allows. The engine's own physics update
     // still runs each frame with the real timestep, so this only adds steps; every fixed step is
@@ -349,6 +495,14 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
 
     const int key = eventData[P_KEY].GetInt();
     auto* input = GetSubsystem<Input>();
+
+    // The menu owns the keyboard while it is up, which is what lets ESC there mean "leave without
+    // changing anything" instead of the ESC that releases the cursor.
+    if (menu_ && menu_->IsOpen())
+    {
+        menu_->HandleKeyDown(key);
+        return;
+    }
 
     if (key == KEY_ESCAPE && input)
     {
