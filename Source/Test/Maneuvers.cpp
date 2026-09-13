@@ -1,0 +1,85 @@
+#include "Test/Maneuvers.h"
+
+namespace Nr
+{
+
+namespace
+{
+
+InputState Intent(float forward, float right = 0.0f, bool ski = false, bool jetpack = false, bool jump = false)
+{
+    InputState state;
+    state.moveForward_ = forward;
+    state.moveRight_ = right;
+    state.ski_ = ski;
+    state.jetpack_ = jetpack;
+    state.jump_ = jump;
+    return state;
+}
+
+}
+
+ea::vector<Maneuver> BuildSandboxManeuvers()
+{
+    ea::vector<Maneuver> maneuvers;
+
+    // Flat ground, walking: the baseline the whole model is scaled against.
+    maneuvers.push_back(Maneuver{
+        "walk_straight",
+        "Steady-state walking speed on flat ground",
+        Vector3(0.0f, 0.4f, -250.0f), 0.0f,
+        { InputPhase{ 6.0f, Intent(1.0f) } },
+        6.0f });
+
+    // Flat ground, skiing: must NOT be a speed source, or slopes stop mattering.
+    maneuvers.push_back(Maneuver{
+        "ski_straight",
+        "Flat-ground skiing: should settle near walking pace, not accelerate away",
+        Vector3(0.0f, 0.4f, -250.0f), 0.0f,
+        { InputPhase{ 8.0f, Intent(1.0f, 0.0f, true) } },
+        8.0f });
+
+    // The downhill into the valley and back out: the core of the movement pillar.
+    maneuvers.push_back(Maneuver{
+        "ski_downhill",
+        "Speed gained down the slope and whether the valley returns it",
+        Vector3(0.0f, 0.4f, -80.0f), 0.0f,
+        { InputPhase{ 10.0f, Intent(1.0f, 0.0f, true) } },
+        10.0f });
+
+    // Off the lip: momentum, launch angle and landing distance in one number.
+    maneuvers.push_back(Maneuver{
+        "launch",
+        "Downhill into the launch ramp: peak height and distance flown",
+        Vector3(0.0f, 0.4f, -80.0f), 0.0f,
+        { InputPhase{ 17.0f, Intent(1.0f, 0.0f, true) } },
+        17.0f });
+
+    // Straight up: how much height a full energy bar buys.
+    maneuvers.push_back(Maneuver{
+        "jetpack_climb",
+        "Vertical gain from a full energy bar, then the fall",
+        Vector3(-80.0f, 0.4f, -160.0f), 0.0f,
+        { InputPhase{ 4.0f, Intent(0.0f, 0.0f, false, true) }, InputPhase{ 4.0f, Intent(0.0f) } },
+        8.0f });
+
+    // The Tribes silhouette: thrust while moving, then glide.
+    maneuvers.push_back(Maneuver{
+        "jetpack_arc",
+        "Thrust while moving forward, then glide: distance covered and height reached",
+        Vector3(-80.0f, 0.4f, -220.0f), 0.0f,
+        { InputPhase{ 3.0f, Intent(1.0f, 0.0f, false, true) }, InputPhase{ 5.0f, Intent(1.0f) } },
+        8.0f });
+
+    // A plain jump, for comparison with the jetpack's ascent.
+    maneuvers.push_back(Maneuver{
+        "jump_still",
+        "Standing jump height",
+        Vector3(0.0f, 0.4f, -200.0f), 0.0f,
+        { InputPhase{ 0.15f, Intent(0.0f, 0.0f, false, false, true) }, InputPhase{ 2.5f, Intent(0.0f) } },
+        2.65f });
+
+    return maneuvers;
+}
+
+}

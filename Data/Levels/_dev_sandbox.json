@@ -1,0 +1,56 @@
+{
+  "name": "Movement Sandbox",
+  "description": "Development-only tuning laboratory. Long flat straight for top speed, a downhill into a valley that returns speed, a launch ramp with a landing zone, and an instrumented jetpack pad with height markers. Not one of the game's three levels.",
+
+  "spawn": { "position": [0, 1.2, -250], "yaw": 0 },
+
+  "sun": { "direction": [0.35, -0.85, 0.25], "brightness": 1.15, "shadows": true },
+  "ambient": [0.32, 0.35, 0.42],
+  "fog": { "color": [0.45, 0.52, 0.62], "start": 150, "end": 700 },
+
+  "track": {
+    "width": 90,
+    "thickness": 4,
+    "profile": [
+      [-260, 0],
+      [-60, 0],
+      [30, -30],
+      [200, -30],
+      [215, -24],
+      [222, -24],
+      [226, -60],
+      [600, -60]
+    ]
+  },
+
+  "boxes": [
+    { "name": "JetpackPad", "material": "ground", "position": [-80, -1, -160], "size": [80, 2, 140] },
+
+    { "name": "HeightPole", "material": "structure", "position": [-105, 16, -160], "size": [0.6, 32, 0.6] },
+    { "name": "Height5", "material": "accent", "position": [-105, 5, -160], "size": [14, 0.35, 0.6] },
+    { "name": "Height10", "material": "accent", "position": [-105, 10, -160], "size": [14, 0.35, 0.6] },
+    { "name": "Height15", "material": "accent", "position": [-105, 15, -160], "size": [14, 0.35, 0.6] },
+    { "name": "Height20", "material": "accent", "position": [-105, 20, -160], "size": [14, 0.35, 0.6] },
+    { "name": "Height25", "material": "accent", "position": [-105, 25, -160], "size": [14, 0.35, 0.6] },
+
+    { "name": "StartGateLeft", "material": "tower", "position": [-20, 4, -240], "size": [2, 8, 2] },
+    { "name": "StartGateRight", "material": "tower", "position": [20, 4, -240], "size": [2, 8, 2] },
+    { "name": "StartGateTop", "material": "tower", "position": [0, 8.5, -240], "size": [42, 1, 2] },
+
+    { "name": "CrateA", "material": "structure", "position": [30, 0.75, -235], "size": [3, 1.5, 3] },
+    { "name": "CrateB", "material": "structure", "position": [33, 0.75, -232], "size": [3, 1.5, 3] },
+    { "name": "CrateC", "material": "structure", "position": [30, 2.25, -232], "size": [3, 1.5, 3] },
+
+    { "name": "LipMarker", "material": "goal", "position": [0, -23, 224], "size": [90, 1, 1.5], "solid": false },
+    { "name": "LandingMarker", "material": "goal", "position": [0, -59.5, 340], "size": [90, 0.5, 2], "solid": false },
+    { "name": "LandingMarker2", "material": "accent", "position": [0, -59.5, 470], "size": [90, 0.5, 2], "solid": false },
+
+    { "name": "SideWallLeft", "material": "structure", "position": [-46, 2, -150], "size": [2, 4, 200] },
+    { "name": "SideWallRight", "material": "structure", "position": [46, 2, -150], "size": [2, 4, 200] }
+  ],
+
+  "cylinders": [
+    { "name": "Tower", "material": "tower", "position": [70, 12, -120], "radius": 4, "height": 24 },
+    { "name": "Tower2", "material": "tower", "position": [-70, -22, 120], "radius": 3, "height": 16 }
+  ]
+}

@@ -1,0 +1,135 @@
+//
+// The player: a kinematic character controller driven by a momentum-based ski/jetpack model.
+//
+// Split of responsibility with the engine's KinematicCharacterController
+// ---------------------------------------------------------------------
+// Bullet's kinematic controller is built for walking: it integrates the vertical axis itself
+// (gravity, a rise-speed clamp, a fall-speed clamp, step up and step down) and treats the vector
+// handed to setWalkDirection as a per-step *displacement*, not a velocity.
+//
+// So:
+//   * HORIZONTAL motion is ours. We own a velocity vector and integrate acceleration, friction and
+//     slope forces into it each fixed step, then hand the controller "velocity * dt".
+//   * VERTICAL motion is the controller's. Gravity and landing work, but the ascent rate is clamped
+//     internally and exposed only through jump(). Pinning that clamp is how the jetpack thrusts —
+//     see PinVerticalVelocity().
+//
+// This split is deliberate: it gives a real momentum model on the horizontal plane (which is where
+// skiing lives) while leaving step, slope and landing resolution to proven engine code.
+//
+#pragma once
+
+#include <Urho3D/Math/Vector3.h>
+#include <Urho3D/Physics/KinematicCharacterController.h>
+#include <Urho3D/Scene/LogicComponent.h>
+
+#include "Core/Tuning.h"
+#include "Input/InputSource.h"
+
+namespace Nr
+{
+
+using namespace Urho3D;
+
+class PlayerController : public LogicComponent
+{
+    URHO3D_OBJECT(PlayerController, LogicComponent);
+
+public:
+    explicit PlayerController(Context* context);
+    static void RegisterObject(Context* context);
+
+    void Start() override;
+    void Update(float timeStep) override;
+    void FixedUpdate(float timeStep) override;
+
+    /// True once the controller has found and configured its KinematicCharacterController.
+    bool IsInitialized() const { return controller_ != nullptr; }
+
+    // ---- driving it ----------------------------------------------------------------
+
+    void SetInputSource(InputSource* source);
+    void SetJetpackModel(JetpackModel model) { jetpackModel_ = model; }
+    JetpackModel GetJetpackModel() const { return jetpackModel_; }
+
+    /// Place the player and clear all movement state. Used for spawning, respawns and by the
+    /// metrics harness before every maneuver.
+    void WarpTo(const Vector3& position, float yaw);
+
+    // ---- reading it ---------------------------------------------------------------
+
+    /// Velocity measured from actual position deltas over the last fixed step: this is the truth
+    /// after collision resolution, which makes it the right number to tune against.
+    const Vector3& GetMeasuredVelocity() const { return measuredVelocity_; }
+    float GetMeasuredSpeed() const { return measuredVelocity_.Length(); }
+    /// The horizontal velocity the model is trying to produce, before collisions.
+    const Vector3& GetModelVelocity() const { return horizontalVelocity_; }
+    float GetModelSpeed() const { return Vector3(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_).Length(); }
+
+    /// The player's authoritative position. Read this rather than the node's transform.
+    Vector3 GetPosition() const;
+
+    bool IsOnGround() const { return onGround_; }
+    bool IsSkiing() const { return skiing_; }
+    bool IsThrusting() const { return thrusting_; }
+    float GetSlopeDegrees() const { return slopeDegrees_; }
+    float GetEnergy() const { return energy_; }
+    float GetEnergyFraction() const { return energy_ / Tuning::JetpackMaxEnergy; }
+    /// The controller's internal vertical velocity, in m/s. Diagnostic only.
+    float GetVerticalVelocity() const;
+
+    float GetYaw() const { return yaw_; }
+    float GetPitch() const { return pitch_; }
+
+    /// Peak height above the ground recorded since the last ResetMeasurements().
+    float GetPeakHeight() const { return peakHeight_; }
+    void ResetMeasurements();
+
+private:
+    /// One-time setup, driven from every entry point rather than trusting the engine's component
+    /// start order. Movement silently doing nothing is the worst possible failure mode here.
+    void EnsureInitialized();
+    /// The character controller rewrites the node transform from its own state every physics
+    /// post-update, so a teleport has to be re-asserted after that has happened.
+    void HandlePhysicsPostUpdate(StringHash eventType, VariantMap& eventData);
+    void UpdateGroundProbe();
+    void ApplyLook(const InputState& input);
+    void ApplyWalking(float dt, const Vector3& wishDirection);
+    void ApplySkiing(float dt, const Vector3& wishDirection);
+    void ApplyAirborne(float dt, const Vector3& wishDirection);
+    void ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input);
+
+    /// Set the controller's internal vertical velocity outright.
+    void SetVerticalVelocity(float speed);
+    void CreateCamera();
+
+    WeakPtr<KinematicCharacterController> controller_;
+    WeakPtr<Node> cameraNode_;
+    InputSource* input_{};
+
+    JetpackModel jetpackModel_{Tuning::DefaultJetpackModel};
+
+    Vector3 horizontalVelocity_;
+    Vector3 measuredVelocity_;
+    Vector3 previousPosition_;
+    Vector3 groundNormal_{Vector3::UP};
+    bool groundNormalValid_{};
+    bool onGround_{};
+    bool skiing_{};
+    bool thrusting_{};
+    float slopeDegrees_{};
+    float energy_{Tuning::JetpackMaxEnergy};
+    float regenDelay_{};
+    float jumpCooldown_{};
+    float yaw_{};
+    float pitch_{};
+    float peakHeight_{};
+    float groundHeight_{};
+    bool hasPreviousPosition_{};
+    /// Set by WarpTo so the step that follows a teleport is not mistaken for a huge velocity.
+    bool skipMeasurement_{};
+    bool hasPendingWarp_{};
+    Vector3 pendingWarpPosition_;
+};
+
+}

@@ -1,0 +1,3 @@
+# Cooked resources land here. build/bin/assetcook Data/Source/<asset>.glb Data writes
+# Models/<asset>.mdl and Materials/<asset>_*.xml relative to the Data resource root, which is
+# this directory. See tools/blender/README.md.

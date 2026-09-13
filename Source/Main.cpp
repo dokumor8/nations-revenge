@@ -1,0 +1,87 @@
+//
+// Entry point.
+//
+#include <CLI11/CLI11.hpp>
+
+#include <Urho3D/Engine/Application.h>
+#include <Urho3D/Engine/Engine.h>
+#include <Urho3D/Engine/EngineDefs.h>
+#include <Urho3D/IO/Log.h>
+
+#include "Game.h"
+
+using namespace Urho3D;
+
+/// Bootstraps the engine and runs the game.
+///
+/// The order matters: Setup() runs BEFORE the command line is parsed, so it may only *register*
+/// options. Their values are read in Start(), which runs after parsing. The engine also registers
+/// its own options (--headless among them) after Setup(), so nothing here may collide with an
+/// engine parameter name.
+class NationsRevengeApplication : public Application
+{
+    URHO3D_OBJECT(NationsRevengeApplication, Application);
+
+public:
+    explicit NationsRevengeApplication(Context* context)
+        : Application(context)
+    {
+    }
+
+    void Setup() override
+    {
+        engineParameters_[EP_APPLICATION_NAME] = "Nations Revenge";
+        engineParameters_[EP_ORGANIZATION_NAME] = "NationsRevenge";
+        engineParameters_[EP_WINDOW_TITLE] = "Nations Revenge";
+        engineParameters_[EP_WINDOW_WIDTH] = 1600;
+        engineParameters_[EP_WINDOW_HEIGHT] = 900;
+        engineParameters_[EP_FULL_SCREEN] = false;
+        engineParameters_[EP_VSYNC] = true;
+        engineParameters_[EP_MULTI_SAMPLE] = 4;
+        engineParameters_[EP_LOG_NAME] = "NationsRevenge.log";
+        // ResourceRoot.ini of the project root says where Data and CoreData live.
+        engineParameters_[EP_RESOURCE_PREFIX_PATHS] = NR_PROJECT_ROOT;
+
+        CLI::App& parser = GetCommandLineParser();
+        parser.add_option("--level", level_, "Level file, for example Levels/_dev_sandbox.json");
+        parser.add_option("--metrics", metricsPath_,
+            "Replay the movement maneuvers, write a JSON report here, and quit");
+        parser.add_option("--screenshot", screenshotPath_, "Render some frames, save a PNG here, and quit");
+        parser.add_option("--frames", frames_, "Frames to render before the screenshot");
+        parser.add_option("--jetpack", jetpack_, "Jetpack model: ViewDirected or VerticalThrust");
+    }
+
+    void Start() override
+    {
+        Nr::GameOptions options;
+        options.headless_ = engineParameters_[EP_HEADLESS].GetBool();
+        if (!level_.empty())
+            options.level_ = ea::string(level_.c_str());
+        if (!metricsPath_.empty())
+            options.metricsPath_ = ea::string(metricsPath_.c_str());
+        if (!screenshotPath_.empty())
+            options.screenshotPath_ = ea::string(screenshotPath_.c_str());
+        if (frames_ > 0)
+            options.screenshotFrames_ = frames_;
+        options.jetpackModel_ = jetpack_ == "VerticalThrust" ? Nr::JetpackModel::VerticalThrust
+                                                             : Nr::JetpackModel::ViewDirected;
+
+        game_ = MakeShared<Nr::Game>(context_, options);
+        game_->Start();
+    }
+
+    void Stop() override
+    {
+        game_.Reset();
+    }
+
+private:
+    std::string level_;
+    std::string metricsPath_;
+    std::string screenshotPath_;
+    int frames_{};
+    std::string jetpack_{"ViewDirected"};
+    SharedPtr<Nr::Game> game_;
+};
+
+URHO3D_DEFINE_APPLICATION_MAIN(NationsRevengeApplication)

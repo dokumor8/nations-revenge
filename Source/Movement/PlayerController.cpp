@@ -1,0 +1,366 @@
+#include "Movement/PlayerController.h"
+
+#include <Urho3D/Graphics/Camera.h>
+#include <Urho3D/IO/Log.h>
+#include <Urho3D/Physics/PhysicsEvents.h>
+#include <Urho3D/Physics/PhysicsWorld.h>
+#include <Urho3D/Scene/Scene.h>
+
+#include "Core/CollisionLayers.h"
+
+namespace Nr
+{
+
+PlayerController::PlayerController(Context* context)
+    : LogicComponent(context)
+{
+    SetUpdateEventMask(USE_UPDATE | USE_FIXEDUPDATE);
+}
+
+void PlayerController::RegisterObject(Context* context)
+{
+    context->AddFactoryReflection<PlayerController>("Component/Nr/PlayerController");
+}
+
+void PlayerController::Start()
+{
+    EnsureInitialized();
+}
+
+void PlayerController::EnsureInitialized()
+{
+    if (controller_)
+        return;
+
+    controller_ = node_->GetComponent<KinematicCharacterController>();
+    if (!controller_)
+    {
+        URHO3D_LOGERROR("PlayerController needs a KinematicCharacterController on the same node");
+        return;
+    }
+
+    controller_->SetGravity(Vector3(0.0f, -Tuning::Gravity, 0.0f));
+    // We do our own horizontal damping, so the controller must not add any of its own.
+    controller_->SetLinearDamping(0.0f);
+    controller_->SetAngularDamping(0.0f);
+    controller_->SetHeight(Tuning::PlayerHeight);
+    controller_->SetDiameter(Tuning::PlayerDiameter);
+    controller_->SetOffset(Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
+    controller_->SetStepHeight(0.5f);
+    controller_->SetMaxSlope(60.0f);
+    controller_->SetJumpSpeed(Tuning::JetpackAscentSpeed);
+    controller_->SetCollisionLayerAndMask(Layer::Player,
+        Layer::World | Layer::Enemy | Layer::Trigger);
+
+    // Bullet initialises its "jump axis" to +Z (its own Z-up convention) and setUp() does not
+    // correct it, while stepUp() applies the whole vertical offset along that axis. Left alone, the
+    // engine's vertical motion comes out as forward motion. A jump call with an explicit vector is
+    // the only way to set the axis; the upward velocity it also sets is cleared on the next line.
+    controller_->Jump(Vector3(0.0f, Tuning::JumpSpeed, 0.0f));
+    controller_->SetLinearVelocity(Vector3::ZERO);
+
+    // Subscribed after the character controller has subscribed to the same event, so this runs
+    // later and the teleport survives.
+    if (auto* physics = node_->GetScene()->GetComponent<PhysicsWorld>())
+        SubscribeToEvent(physics, E_PHYSICSPOSTUPDATE, URHO3D_HANDLER(PlayerController, HandlePhysicsPostUpdate));
+
+    CreateCamera();
+
+    previousPosition_ = node_->GetWorldPosition();
+    hasPreviousPosition_ = true;
+}
+
+void PlayerController::CreateCamera()
+{
+    cameraNode_ = node_->CreateChild("Camera");
+    cameraNode_->SetPosition(Vector3(0.0f, Tuning::PlayerEyeHeight - Tuning::PlayerHeight * 0.5f, 0.0f));
+    cameraNode_->CreateComponent<Camera>();
+}
+
+void PlayerController::HandlePhysicsPostUpdate(StringHash eventType, VariantMap& eventData)
+{
+    if (!hasPendingWarp_)
+        return;
+
+    node_->SetWorldPosition(pendingWarpPosition_);
+
+    // Keep re-asserting until the controller has actually taken the position, so this cannot be
+    // lost to handler ordering.
+    if (controller_ && (controller_->GetRawPosition() - pendingWarpPosition_).Length() < 0.5f)
+        hasPendingWarp_ = false;
+}
+
+void PlayerController::SetInputSource(InputSource* source)
+{
+    input_ = source;
+}
+
+void PlayerController::WarpTo(const Vector3& position, float yaw)
+{
+    node_->SetWorldPosition(position);
+    // Re-asserted every physics post-update until the controller agrees: see HandlePhysicsPostUpdate.
+    pendingWarpPosition_ = position;
+    hasPendingWarp_ = true;
+    yaw_ = yaw;
+    pitch_ = 0.0f;
+
+    horizontalVelocity_ = Vector3::ZERO;
+    measuredVelocity_ = Vector3::ZERO;
+    previousPosition_ = position;
+    hasPreviousPosition_ = true;
+    energy_ = Tuning::JetpackMaxEnergy;
+    regenDelay_ = 0.0f;
+    jumpCooldown_ = 0.0f;
+    peakHeight_ = 0.0f;
+    groundHeight_ = position.y_;
+
+    // The controller notices on its next physics pre-update that the node has moved and warps
+    // itself, so setting the position is enough (WarpKinematic is protected anyway). Clearing the
+    // linear velocity also clears its internal fall speed, which otherwise survives the teleport
+    // and drops the player straight through the floor.
+    if (controller_)
+    {
+        controller_->SetLinearVelocity(Vector3::ZERO);
+        controller_->SetWalkIncrement(Vector3::ZERO);
+    }
+    skipMeasurement_ = true;
+
+    if (cameraNode_)
+        cameraNode_->SetRotation(Quaternion(pitch_, yaw_, 0.0f));
+}
+
+void PlayerController::ResetMeasurements()
+{
+    peakHeight_ = 0.0f;
+    groundHeight_ = node_->GetWorldPosition().y_;
+}
+
+void PlayerController::Update(float timeStep)
+{
+    // Nothing to do per frame: movement is driven from FixedUpdate so that it is deterministic and
+    // frame-rate independent, which the metrics harness depends on.
+}
+
+void PlayerController::FixedUpdate(float timeStep)
+{
+    EnsureInitialized();
+    if (!controller_ || timeStep <= 0.0f)
+        return;
+
+    // Measure from the controller's RAW position. The node's transform is interpolated between
+    // physics steps for smooth rendering, and differentiating that yields nonsense.
+    const Vector3 position = GetPosition();
+    if (skipMeasurement_)
+    {
+        measuredVelocity_ = Vector3::ZERO;
+        skipMeasurement_ = false;
+    }
+    else if (hasPreviousPosition_ && timeStep > 0.0f)
+    {
+        measuredVelocity_ = (position - previousPosition_) / timeStep;
+    }
+    previousPosition_ = position;
+    hasPreviousPosition_ = true;
+
+    UpdateGroundProbe();
+
+    const InputState input = input_ ? input_->Sample(timeStep) : InputState{};
+
+    ApplyLook(input);
+
+    Vector3 localDirection(input.moveRight_, 0.0f, input.moveForward_);
+    if (localDirection.LengthSquared() > 1e-6f)
+        localDirection.Normalize();
+    const Vector3 wishDirection = Quaternion(yaw_, Vector3::UP) * localDirection;
+
+    if (onGround_)
+    {
+        skiing_ = input.ski_;
+        if (skiing_)
+            ApplySkiing(timeStep, wishDirection);
+        else
+            ApplyWalking(timeStep, wishDirection);
+    }
+    else
+    {
+        skiing_ = false;
+        ApplyAirborne(timeStep, wishDirection);
+    }
+
+    ApplyJetpack(timeStep, wishDirection, input);
+
+    jumpCooldown_ -= timeStep;
+    if (input.jump_ && onGround_ && jumpCooldown_ <= 0.0f)
+    {
+        SetVerticalVelocity(Tuning::JumpSpeed);
+        jumpCooldown_ = Tuning::JumpCooldown;
+    }
+
+    // The horizontal displacement of this step. The vertical axis belongs to the controller.
+    controller_->SetWalkIncrement(
+        Vector3(horizontalVelocity_.x_ * timeStep, 0.0f, horizontalVelocity_.z_ * timeStep));
+
+    // Track how high above the ground the player has been, which is what the jetpack feel targets
+    // are measured in.
+    const float height = position.y_;
+    if (onGround_)
+        groundHeight_ = height;
+    peakHeight_ = Max(peakHeight_, height - groundHeight_);
+}
+
+void PlayerController::ApplyLook(const InputState& input)
+{
+    yaw_ = fmodf(yaw_ + input.lookYaw_ * Tuning::MouseSensitivity, 360.0f);
+    pitch_ = Clamp(pitch_ + input.lookPitch_ * Tuning::MouseSensitivity,
+        -Tuning::MaxPitchDegrees, Tuning::MaxPitchDegrees);
+
+    if (cameraNode_)
+        cameraNode_->SetRotation(Quaternion(pitch_, yaw_, 0.0f));
+}
+
+void PlayerController::UpdateGroundProbe()
+{
+    onGround_ = controller_->OnGround();
+    groundNormalValid_ = false;
+    slopeDegrees_ = 0.0f;
+
+    auto* physics = node_->GetScene() ? node_->GetScene()->GetComponent<PhysicsWorld>() : nullptr;
+    if (!physics)
+        return;
+
+    // Probe from just above the capsule's feet, so the hit is the surface actually being stood on.
+    const Vector3 origin = node_->GetWorldPosition() + Vector3(0.0f, 0.3f, 0.0f);
+    PhysicsRaycastResult result;
+    physics->RaycastSingle(result, Ray(origin, Vector3::DOWN), 2.0f, Layer::World);
+    if (!result.body_)
+        return;
+
+    groundNormal_ = result.normal_;
+    groundNormalValid_ = true;
+    slopeDegrees_ = acosf(Clamp(groundNormal_.DotProduct(Vector3::UP), -1.0f, 1.0f)) / M_DEGTORAD;
+}
+
+void PlayerController::ApplyWalking(float dt, const Vector3& wishDirection)
+{
+    const Vector3 target(wishDirection.x_ * Tuning::WalkSpeed, 0.0f, wishDirection.z_ * Tuning::WalkSpeed);
+    const Vector3 delta = target - horizontalVelocity_;
+    const float maxDelta = Tuning::WalkAccel * dt;
+
+    if (delta.LengthSquared() <= maxDelta * maxDelta)
+        horizontalVelocity_ = target;
+    else
+        horizontalVelocity_ += delta.Normalized() * maxDelta;
+
+    // Stopping is expressed as friction rather than as part of the acceleration above, so that a
+    // player who releases the keys while moving fast slows down instead of stopping dead.
+    if (wishDirection.LengthSquared() < 1e-6f)
+        horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::WalkFriction * dt);
+}
+
+void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)
+{
+    // The whole trick of skiing: friction collapses, so the only thing left that can change your
+    // velocity is the slope under you. Gravity's component along the surface is what accumulates
+    // into speed, and because momentum is preserved through the next airborne phase it is also what
+    // makes a good launch possible.
+    if (groundNormalValid_ && slopeDegrees_ <= Tuning::SkiMaxSlopeDegrees)
+    {
+        const Vector3 gravity(0.0f, -Tuning::Gravity, 0.0f);
+        Vector3 tangent = gravity - groundNormal_ * gravity.DotProduct(groundNormal_);
+        // Only the horizontal part matters: the controller owns the vertical axis.
+        tangent.y_ = 0.0f;
+        horizontalVelocity_ += tangent * (Tuning::SkiSlopeFactor * dt);
+    }
+
+    // Steering is deliberately NOT a speed source: it accelerates towards the wish direction only
+    // up to SkiSteerMaxSpeed, and never decelerates. Without the cap, flat-ground skiing would
+    // accelerate forever at SkiSteerAccel and slopes would stop mattering.
+    if (wishDirection.LengthSquared() > 1e-6f)
+    {
+        const float along = horizontalVelocity_.DotProduct(wishDirection);
+        if (along < Tuning::SkiSteerMaxSpeed)
+        {
+            const float added = Min(Tuning::SkiSteerAccel * dt, Tuning::SkiSteerMaxSpeed - along);
+            horizontalVelocity_ += wishDirection * added;
+        }
+    }
+
+    horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::SkiFriction * dt);
+}
+
+void PlayerController::ApplyAirborne(float dt, const Vector3& wishDirection)
+{
+    // Just enough authority to adjust a landing, not enough to steer freely.
+    const float horizontalSpeed = Vector3(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_).Length();
+    if (wishDirection.LengthSquared() > 1e-6f && horizontalSpeed < Tuning::AirControlMaxSpeed)
+        horizontalVelocity_ += wishDirection * (Tuning::AirControlAccel * dt);
+
+    horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::AirDrag * dt);
+}
+
+void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input)
+{
+    thrusting_ = false;
+
+    if (input.jetpack_ && energy_ > 0.0f)
+    {
+        thrusting_ = true;
+        energy_ = Max(0.0f, energy_ - Tuning::JetpackDrainPerSecond * dt);
+        regenDelay_ = Tuning::JetpackRegenDelay;
+
+        SetVerticalVelocity(Tuning::JetpackAscentSpeed);
+
+        if (jetpackModel_ == JetpackModel::ViewDirected)
+        {
+            // Thrust where you look. The vertical part of the thrust is applied above (constant, so
+            // that the jetpack always lifts); the horizontal part of the view direction drives you
+            // forward, up to a ceiling so that this cannot accelerate without limit.
+            const Vector3 viewDirection = Quaternion(pitch_, yaw_, 0.0f) * Vector3::FORWARD;
+            Vector3 flat(viewDirection.x_, 0.0f, viewDirection.z_);
+            const float horizontalSpeed = Vector3(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_).Length();
+            if (flat.LengthSquared() > 1e-4f && horizontalSpeed < Tuning::JetpackMaxHorizontalSpeed)
+            {
+                horizontalVelocity_ += flat.Normalized() * (Tuning::JetpackHorizontalAccel * dt);
+            }
+        }
+        else
+        {
+            // Thrust straight up; steering comes from air control.
+            if (wishDirection.LengthSquared() > 1e-6f)
+                horizontalVelocity_ += wishDirection * (Tuning::JetpackHorizontalAccel * 0.6f * dt);
+        }
+    }
+    else if (regenDelay_ > 0.0f)
+    {
+        regenDelay_ -= dt;
+    }
+    else
+    {
+        energy_ = Min(Tuning::JetpackMaxEnergy, energy_ + Tuning::JetpackRegenPerSecond * dt);
+    }
+}
+
+void PlayerController::SetVerticalVelocity(float speed)
+{
+    // setLinearVelocity() splits its argument: the horizontal part becomes the walk direction and
+    // the vertical part becomes the controller's internal vertical velocity. A purely vertical
+    // vector therefore sets the ascent rate outright, which is all a jetpack needs. Because it is
+    // re-applied every step while thrust is held, the climb stays at a steady rate instead of
+    // accumulating without limit.
+    if (controller_)
+        controller_->SetLinearVelocity(Vector3(0.0f, speed, 0.0f));
+}
+
+float PlayerController::GetVerticalVelocity() const
+{
+    return controller_ ? controller_->GetLinearVelocity().y_ : 0.0f;
+}
+
+Vector3 PlayerController::GetPosition() const
+{
+    if (controller_)
+        return controller_->GetRawPosition();
+    return node_->GetWorldPosition();
+}
+
+}

@@ -1,0 +1,6 @@
+# The generated .glb files are the source of truth for the cooked resources in Data/Models,
+# and they are deliberately checked in: each one is a few kilobytes, and regenerating them
+# would otherwise require Blender on every machine that builds the game.
+#
+# This rule restates that, so a broad "*.glb" ignore added elsewhere can never drop them.
+!*.glb

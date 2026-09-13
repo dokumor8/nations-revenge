@@ -1,0 +1,48 @@
+//
+// On-screen readout of exactly the numbers the movement model is tuned against.
+//
+#pragma once
+
+#include <Urho3D/Container/Ptr.h>
+#include <Urho3D/Core/Object.h>
+
+namespace Urho3D
+{
+class Text;
+class UIElement;
+}
+
+namespace Nr
+{
+
+using namespace Urho3D;
+
+class PlayerController;
+
+class DebugOverlay : public Object
+{
+    URHO3D_OBJECT(DebugOverlay, Object);
+
+public:
+    explicit DebugOverlay(Context* context);
+
+    /// Create the UI elements. Must not be called in headless mode.
+    void Start();
+
+    void Toggle();
+    void SetVisible(bool visible);
+    bool IsVisible() const { return visible_; }
+
+    /// Refresh the readout. Called once per frame.
+    void Refresh(const PlayerController& player, const ea::string& title, float timeStep);
+
+private:
+    SharedPtr<UIElement> panel_;
+    SharedPtr<Text> text_;
+    bool visible_{true};
+};
+
+/// printf-style formatting into an ea::string. Cheaper to read than a pile of ToString calls.
+ea::string Format(const char* format, ...);
+
+}

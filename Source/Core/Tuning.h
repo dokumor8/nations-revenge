@@ -1,0 +1,105 @@
+//
+// Every movement number of the game, in one place.
+//
+// The whole point of the M1 sandbox is to tune these quickly: change a value, rebuild, run
+// the metrics harness, compare the table. Keep it that way — do not scatter constants.
+//
+#pragma once
+
+namespace Nr
+{
+
+/// Which jetpack thrust model is in use. Both are implemented; M1 decides by playing.
+enum class JetpackModel
+{
+    /// Thrust straight up. Steering comes from a weaker air-control force. Forgiving, and the
+    /// model the AI can imitate most easily.
+    VerticalThrust,
+    /// Thrust along the view direction, so looking down while flying pushes you forward. The
+    /// Tribes answer: more expressive, harder to aim while flying.
+    ViewDirected,
+};
+
+namespace Tuning
+{
+
+/// World. ///
+/// @{
+/// Must match the gravity given to the character controller, since the controller integrates the
+/// vertical axis internally (see Movement/PlayerController.cpp for the split of responsibility).
+inline constexpr float Gravity = 14.0f;
+/// @}
+
+/// Player body. ///
+/// @{
+inline constexpr float PlayerHeight = 1.8f;
+inline constexpr float PlayerDiameter = 0.7f;
+inline constexpr float PlayerEyeHeight = 1.62f;
+inline constexpr float PlayerSpawnClearance = 0.3f;
+/// @}
+
+/// Walking. ///
+/// @{
+inline constexpr float WalkSpeed = 7.0f;
+inline constexpr float WalkAccel = 55.0f;
+inline constexpr float WalkFriction = 9.0f;
+/// @}
+
+/// Skiing. Friction collapses, so slopes become the engine and input authority nearly vanishes.
+///
+/// Note that steering is deliberately *not* a speed source: it accelerates you towards the wish
+/// direction only up to SkiSteerMaxSpeed, and never decelerates you. That is what keeps flat-ground
+/// skiing at walking pace while leaving slopes as the only way to go genuinely fast.
+/// @{
+inline constexpr float SkiFriction = 0.02f;
+inline constexpr float SkiSteerAccel = 6.0f;
+inline constexpr float SkiSteerMaxSpeed = 8.0f;
+inline constexpr float SkiSlopeFactor = 1.0f;
+inline constexpr float SkiMaxSlopeDegrees = 60.0f;
+/// @}
+
+/// Airborne. ///
+/// @{
+inline constexpr float AirControlAccel = 5.0f;
+inline constexpr float AirControlMaxSpeed = 9.0f;
+inline constexpr float AirDrag = 0.02f;
+/// @}
+
+/// Jetpack. ///
+/// @{
+inline constexpr JetpackModel DefaultJetpackModel = JetpackModel::ViewDirected;
+/// Steady climb rate while thrust is held. Together with the energy pool this sets how much height
+/// a full bar buys, which is the "can I clear that base wall" number.
+inline constexpr float JetpackAscentSpeed = 8.0f;
+/// How hard the view-directed model pushes you along the horizontal part of your view direction.
+inline constexpr float JetpackHorizontalAccel = 14.0f;
+/// Ceiling on the speed that push can build up to. Without it the view-directed model accelerates
+/// forward without limit, which is absurd in play.
+inline constexpr float JetpackMaxHorizontalSpeed = 26.0f;
+inline constexpr float JetpackMaxEnergy = 100.0f;
+inline constexpr float JetpackDrainPerSecond = 40.0f;
+inline constexpr float JetpackRegenPerSecond = 22.0f;
+inline constexpr float JetpackRegenDelay = 0.55f;
+/// @}
+
+/// Jump. ///
+/// @{
+inline constexpr float JumpSpeed = 8.5f;
+inline constexpr float JumpCooldown = 0.30f;
+/// @}
+
+/// Camera and input. ///
+/// @{
+inline constexpr float MouseSensitivity = 0.11f;
+inline constexpr float MaxPitchDegrees = 89.0f;
+/// @}
+
+/// Terminal conditions, for the metrics harness. ///
+/// @{
+inline constexpr float FallDamageSpeed = 34.0f;
+inline constexpr float FallDamageScale = 1.6f;
+/// @}
+
+}
+
+}
