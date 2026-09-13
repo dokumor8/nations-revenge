@@ -66,6 +66,24 @@ void DebugOverlay::Start()
     text_->SetTextEffect(TE_SHADOW);
     text_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.7f));
     text_->SetPosition(0, 0);
+
+    // Aiming reference. Drawn as text so it needs no texture and cannot fail to load, and kept out
+    // of the debug panel so F1 does not take it away.
+    crosshair_ = ui->GetRoot()->CreateChild<Text>();
+    crosshair_->SetFont(cache->GetResource<Font>("Fonts/Anonymous Pro.ttf"), 16);
+    crosshair_->SetAlignment(HA_CENTER, VA_CENTER);
+    crosshair_->SetTextAlignment(HA_CENTER);
+    crosshair_->SetText("  |\n--+--\n  |");
+    crosshair_->SetColor(Color(0.95f, 0.98f, 1.0f, 0.85f));
+    crosshair_->SetTextEffect(TE_SHADOW);
+    crosshair_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.85f));
+}
+
+void DebugOverlay::SetCrosshairVisible(bool visible)
+{
+    crosshairVisible_ = visible;
+    if (crosshair_)
+        crosshair_->SetVisible(visible);
 }
 
 void DebugOverlay::Toggle()

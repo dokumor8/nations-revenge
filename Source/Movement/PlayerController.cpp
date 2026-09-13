@@ -48,15 +48,17 @@ void PlayerController::EnsureInitialized()
     controller_->SetOffset(Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
     controller_->SetStepHeight(0.5f);
     controller_->SetMaxSlope(60.0f);
-    controller_->SetJumpSpeed(Tuning::JetpackAscentSpeed);
+    controller_->SetJumpSpeed(Tuning::JetpackMaxAscentSpeed);
     controller_->SetCollisionLayerAndMask(Layer::Player,
         Layer::World | Layer::Enemy | Layer::Trigger);
 
     // Bullet initialises its "jump axis" to +Z (its own Z-up convention) and setUp() does not
     // correct it, while stepUp() applies the whole vertical offset along that axis. Left alone, the
     // engine's vertical motion comes out as forward motion. A jump call with an explicit vector is
-    // the only way to set the axis; the upward velocity it also sets is cleared on the next line.
+    // the only way to set the axis. It also overwrites the rise clamp with the jump's own speed, so
+    // the clamp is set again after it, and the velocity it applied is cleared.
     controller_->Jump(Vector3(0.0f, Tuning::JumpSpeed, 0.0f));
+    controller_->SetJumpSpeed(Tuning::JetpackMaxAscentSpeed);
     controller_->SetLinearVelocity(Vector3::ZERO);
 
     // Subscribed after the character controller has subscribed to the same event, so this runs
@@ -367,7 +369,14 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
         energy_ = Max(0.0f, energy_ - Tuning::JetpackDrainPerSecond * dt);
         regenDelay_ = Tuning::JetpackRegenDelay;
 
-        SetVerticalVelocity(Tuning::JetpackAscentSpeed);
+        // Accelerate, do not pin. The controller integrates gravity for us, so this is the gross
+        // thrust and the net climb is (JetpackAscentAccel - gravity).
+        if (controller_)
+        {
+            const float verticalVelocity = controller_->GetLinearVelocity().y_;
+            SetVerticalVelocity(
+                Min(verticalVelocity + Tuning::JetpackAscentAccel * dt, Tuning::JetpackMaxAscentSpeed));
+        }
 
         if (jetpackModel_ == JetpackModel::ViewDirected)
         {

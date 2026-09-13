@@ -329,9 +329,13 @@ Node* SpawnProjectile(const WeaponContext& context, const WeaponDesc& desc, unsi
 
     auto* body = node->CreateComponent<RigidBody>();
     body->SetMass(1.0f);
-    // The override is always set, even at gravityScale_ 0: that is what makes "flies straight" a
-    // choice of the weapon rather than a special case in the movement code here.
-    body->SetGravityOverride(physics->GetGravity() * desc.gravityScale_);
+    // SetGravityOverride treats ZERO as "no override, use the world's gravity" — it is a sentinel,
+    // not a value. So a weapon that flies straight has to switch gravity off rather than ask for
+    // zero of it; asking for zero is precisely what made the spinfusor disc drop.
+    if (desc.gravityScale_ <= 0.0f)
+        body->SetUseGravity(false);
+    else
+        body->SetGravityOverride(physics->GetGravity() * desc.gravityScale_);
     body->SetLinearVelocity(context.direction_ * desc.projectileSpeed_);
     body->SetAngularFactor(Vector3::ZERO);
     body->SetCollisionLayerAndMask(Layer::Projectile, Layer::World | Layer::Enemy);

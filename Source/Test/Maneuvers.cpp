@@ -118,6 +118,16 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         { InputPhase{ 5.0f, Intent(1.0f, 0.0f, true) } },
         5.0f, 1.0f, Vector3(20.0f, 0.0f, 0.0f), 0.2f });
 
+    // The cost of altitude: free-fall, then burn the whole tank trying to stop. With acceleration
+    // based thrust this should only just arrest the fall, which is the intended asymmetry.
+    maneuvers.push_back(Maneuver{
+        "jetpack_arrest",
+        "Free-fall for 1.9 s, then hold the jetpack: how much of the fall one tank can cancel",
+        Vector3(-80.0f, 60.0f, -160.0f), 0.0f,
+        { InputPhase{ 1.9f, Intent(0.0f) },
+          InputPhase{ 4.0f, Intent(0.0f, 0.0f, false, true) } },
+        6.0f, 0.2f, Vector3::ZERO, 0.2f });
+
     // A plain jump, for comparison with the jetpack's ascent.
     maneuvers.push_back(Maneuver{
         "jump_still",

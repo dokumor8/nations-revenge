@@ -35,6 +35,11 @@ public:
     void SetVisible(bool visible);
     bool IsVisible() const { return visible_; }
 
+    /// The aiming reference is independent of the debug panel: turning the numbers off should not
+    /// leave the player without a crosshair.
+    void SetCrosshairVisible(bool visible);
+    bool IsCrosshairVisible() const { return crosshairVisible_; }
+
     /// Refresh the readout. Called once per frame. The combat half is optional so that a movement-only
     /// run (the metrics harness) can ask for the same overlay without inventing a holder.
     void Refresh(const PlayerController& player, const ea::string& title, float timeStep,
@@ -43,7 +48,9 @@ public:
 private:
     SharedPtr<UIElement> panel_;
     SharedPtr<Text> text_;
+    SharedPtr<Text> crosshair_;
     bool visible_{true};
+    bool crosshairVisible_{true};
 };
 
 /// printf-style formatting into an ea::string. Cheaper to read than a pile of ToString calls.

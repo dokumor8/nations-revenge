@@ -53,7 +53,7 @@ inline constexpr float WalkFriction = 9.0f;
 /// @{
 inline constexpr float SkiFriction = 0.02f;
 inline constexpr float SkiSteerAccel = 6.0f;
-inline constexpr float SkiSteerMaxSpeed = 8.0f;
+inline constexpr float SkiSteerMaxSpeed = 1.0f;
 inline constexpr float SkiSlopeFactor = 1.0f;
 inline constexpr float SkiMaxSlopeDegrees = 60.0f;
 /// @}
@@ -78,7 +78,7 @@ inline constexpr float LandingMinimumSlopeDegrees = 8.0f;
 /// bites at 30 m/s of momentum (you can carve a line in the air) while never being a way to
 /// accelerate past what the terrain gives you.
 /// @{
-inline constexpr float AirControlAccel = 8.0f;
+inline constexpr float AirControlAccel = 10.0f;
 /// Zero means uncapped. Airborne WASD is meant to be able to build serious speed; what limits the
 /// player is how long they can stay in the air and how much fuel they have, not a ceiling here.
 inline constexpr float AirControlMaxSpeed = 0.0f;
@@ -88,9 +88,14 @@ inline constexpr float AirDrag = 0.02f;
 /// Jetpack. ///
 /// @{
 inline constexpr JetpackModel DefaultJetpackModel = JetpackModel::VerticalThrust;
-/// Steady climb rate while thrust is held. Together with the energy pool this sets how much height
-/// a full bar buys, which is the "can I clear that base wall" number.
-inline constexpr float JetpackAscentSpeed = 8.0f;
+/// Thrust is a constant *acceleration*, not a constant speed. Held, it builds upward velocity like
+/// a rocket; the cost is that the same tank has to cancel that velocity on the way back down, so
+/// arresting a long fall takes most of it. That asymmetry is the point of the whole thing: altitude
+/// is a commitment rather than something you can simply switch off.
+inline constexpr float JetpackAscentAccel = 26.0f;
+/// Terminal climb rate, so thrust cannot accelerate forever. Rarely reached: the tank usually runs
+/// out first.
+inline constexpr float JetpackMaxAscentSpeed = 40.0f;
 /// How hard the view-directed model pushes you along the horizontal part of your view direction.
 inline constexpr float JetpackHorizontalAccel = 14.0f;
 /// Ceiling on the speed that push can build up to. Without it the view-directed model accelerates
