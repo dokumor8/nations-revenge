@@ -100,6 +100,15 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         // measurement of falling.
         5.6f, 1.0f, Vector3(25.0f, 0.0f, 0.0f), 0.2f });
 
+    // The reported feel bug, as a test: fall straight down onto a steep face with ski held and no
+    // input at all, so the only possible source of speed is the slope redirecting the fall.
+    maneuvers.push_back(Maneuver{
+        "slope_landing",
+        "Fall 38 m straight onto a steep pipe wall, ski held, no input: the fall must become speed",
+        Vector3(51.0f, 30.0f, -60.0f), 90.0f,
+        { InputPhase{ 4.0f, Intent(0.0f, 0.0f, true) } },
+        4.0f, 0.2f, Vector3::ZERO, 0.1f });
+
     // The half-pipe: narrower, steeper and more curved than the basin, so the transition matters
     // more than the slope.
     maneuvers.push_back(Maneuver{

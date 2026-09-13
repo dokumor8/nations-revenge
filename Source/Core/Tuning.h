@@ -58,6 +58,19 @@ inline constexpr float SkiSlopeFactor = 1.0f;
 inline constexpr float SkiMaxSlopeDegrees = 60.0f;
 /// @}
 
+/// Landing on a slope.
+///
+/// A fall is not absorbed by the ground, it is redirected along it: the impact velocity is projected
+/// onto the surface, so dropping onto a steep face converts the whole fall into speed down the face.
+/// This is the single most important thing that makes skiing feel like Tribes rather than like
+/// walking downhill — the slope you land on is a resource, not a floor.
+/// @{
+/// Fraction of the redirected speed that survives the impact. 1.0 is pure redirection.
+inline constexpr float LandingMomentumRetention = 1.0f;
+/// Below this slope angle there is nothing to redirect, so the projection is skipped.
+inline constexpr float LandingMinimumSlopeDegrees = 8.0f;
+/// @}
+
 /// Airborne.
 ///
 /// Air control is a steering force, not a speed cap: it accelerates you towards the wish direction

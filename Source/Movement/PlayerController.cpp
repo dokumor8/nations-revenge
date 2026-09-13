@@ -170,6 +170,12 @@ void PlayerController::FixedUpdate(float timeStep)
 
     UpdateGroundProbe();
 
+    // Remember how fast we are falling. By the time the controller reports us grounded it has
+    // already thrown its own vertical velocity away, so the impact speed cannot be read after the
+    // fact — only accumulated before it.
+    if (!onGround_ && controller_)
+        fallSpeed_ = Max(fallSpeed_, -controller_->GetLinearVelocity().y_);
+
     const InputState input = input_ ? input_->Sample(timeStep) : InputState{};
 
     ApplyLook(input);
@@ -183,15 +189,24 @@ void PlayerController::FixedUpdate(float timeStep)
     {
         skiing_ = input.ski_;
         if (skiing_)
+        {
+            // The frame we touch down is the one that decides whether the fall was wasted.
+            if (!wasOnGround_)
+                ApplyLandingProjection(fallSpeed_);
             ApplySkiing(timeStep, wishDirection);
+        }
         else
+        {
             ApplyWalking(timeStep, wishDirection);
+        }
+        fallSpeed_ = 0.0f;
     }
     else
     {
         skiing_ = false;
         ApplyAirborne(timeStep, wishDirection);
     }
+    wasOnGround_ = onGround_;
 
     ApplyJetpack(timeStep, wishDirection, input);
 
@@ -261,6 +276,27 @@ void PlayerController::ApplyWalking(float dt, const Vector3& wishDirection)
     // player who releases the keys while moving fast slows down instead of stopping dead.
     if (wishDirection.LengthSquared() < 1e-6f)
         horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::WalkFriction * dt);
+}
+
+void PlayerController::ApplyLandingProjection(float fallSpeed)
+{
+    if (fallSpeed <= 0.0f || !groundNormalValid_)
+        return;
+
+    const float slopeDegrees = acosf(Clamp(groundNormal_.DotProduct(Vector3::UP), -1.0f, 1.0f)) / M_DEGTORAD;
+    if (slopeDegrees < Tuning::LandingMinimumSlopeDegrees)
+        return;
+
+    // Project the impact velocity onto the surface. What the ground takes away is the component
+    // into the slope; what it gives back is everything along it, which on a steep face is most of
+    // the fall.
+    const Vector3 impact(horizontalVelocity_.x_, -fallSpeed, horizontalVelocity_.z_);
+    const Vector3 projected = impact - groundNormal_ * impact.DotProduct(groundNormal_);
+
+    // Only the horizontal part is handed back to the controller, which owns the vertical axis and
+    // will follow the slope down by itself. Keeping the horizontal component of a surface velocity
+    // is exactly what makes the resulting ground speed match the surface speed.
+    horizontalVelocity_ = Vector3(projected.x_, 0.0f, projected.z_) * Tuning::LandingMomentumRetention;
 }
 
 void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)

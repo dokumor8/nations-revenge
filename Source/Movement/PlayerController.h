@@ -106,6 +106,8 @@ private:
     void ApplyAirborne(float dt, const Vector3& wishDirection);
     /// Steering force towards a direction, capped along that direction rather than in total.
     void ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed);
+    /// Redirect a fall into the slope under the player. See Tuning::LandingMomentumRetention.
+    void ApplyLandingProjection(float fallSpeed);
     void ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input);
 
     /// Set the controller's internal vertical velocity outright.
@@ -135,6 +137,10 @@ private:
     float peakHeight_{};
     float groundHeight_{};
     bool hasPreviousPosition_{};
+    /// Fastest fall since leaving the ground. The controller zeroes its own vertical velocity the
+    /// moment it touches down, so the impact speed has to be remembered from the step before.
+    float fallSpeed_{};
+    bool wasOnGround_{};
     /// Set by WarpTo so the step that follows a teleport is not mistaken for a huge velocity.
     bool skipMeasurement_{};
     bool hasPendingWarp_{};
