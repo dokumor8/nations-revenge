@@ -9,17 +9,6 @@
 namespace Nr
 {
 
-/// Which jetpack thrust model is in use. Both are implemented; M1 decides by playing.
-enum class JetpackModel
-{
-    /// Thrust straight up. Steering comes from a weaker air-control force. Forgiving, and the
-    /// model the AI can imitate most easily.
-    VerticalThrust,
-    /// Thrust along the view direction, so looking down while flying pushes you forward. The
-    /// Tribes answer: more expressive, harder to aim while flying.
-    ViewDirected,
-};
-
 namespace Tuning
 {
 
@@ -101,25 +90,20 @@ inline constexpr float AirDrag = 0.02f;
 
 /// Jetpack. ///
 /// @{
-inline constexpr JetpackModel DefaultJetpackModel = JetpackModel::VerticalThrust;
+
 /// Thrust is a constant *acceleration*, not a constant speed. Held, it builds upward velocity like
 /// a rocket; the cost is that the same tank has to cancel that velocity on the way back down, so
 /// arresting a long fall takes most of it. That asymmetry is the point of the whole thing: altitude
 /// is a commitment rather than something you can simply switch off.
 ///
 /// NOTE: this is GROSS thrust. The character controller applies gravity itself, so what you actually
-/// feel is (JetpackAscentAccel - Gravity). With the default gravity of 14: anything at or below 14
-/// cannot lift off at all, 26 gives a net 12 m/s^2, and 40 would feel markedly lighter. This is the
-/// single most important number for how the jetpack feels.
+/// feel is (JetpackAscentAccel - Gravity). Anything at or below Gravity cannot lift off at all, so
+/// check that constant before tuning this one. This is the single most important number for how the
+/// jetpack feels.
 inline constexpr float JetpackAscentAccel = 35.0f;
 /// Terminal climb rate, so thrust cannot accelerate forever. Rarely reached: the tank usually runs
 /// out first.
 inline constexpr float JetpackMaxAscentSpeed = 1000.0f;
-/// How hard the view-directed model pushes you along the horizontal part of your view direction.
-inline constexpr float JetpackHorizontalAccel = 14.0f;
-/// Ceiling on the speed that push can build up to. Without it the view-directed model accelerates
-/// forward without limit, which is absurd in play.
-inline constexpr float JetpackMaxHorizontalSpeed = 0.0f;
 /// Flying: while thrust is held, WASD gets more authority than a plain glide, which is what makes
 /// "hold jetpack and W" read as flying up and forwards rather than drifting.
 /// @{

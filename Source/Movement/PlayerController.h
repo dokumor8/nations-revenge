@@ -49,8 +49,6 @@ public:
     // ---- driving it ----------------------------------------------------------------
 
     void SetInputSource(InputSource* source);
-    void SetJetpackModel(JetpackModel model) { jetpackModel_ = model; }
-    JetpackModel GetJetpackModel() const { return jetpackModel_; }
 
     /// Place the player and clear all movement state. Used for spawning, respawns and by the
     /// metrics harness before every maneuver.
@@ -131,8 +129,6 @@ private:
     WeakPtr<Node> cameraNode_;
     InputSource* input_{};
 
-    JetpackModel jetpackModel_{Tuning::DefaultJetpackModel};
-
     Vector3 horizontalVelocity_;
     Vector3 measuredVelocity_;
     Vector3 previousPosition_;
@@ -161,6 +157,9 @@ private:
     /// Distance to the surface the ground probe found, and whether skiing was held this step.
     float groundDistance_{};
     bool skiHeld_{};
+    /// The direction the player asked to move last step. The ground probe falls back to it when the
+    /// character is standing still against a face, where there is no velocity to point a ray along.
+    Vector3 lastWishDirection_;
 };
 
 }

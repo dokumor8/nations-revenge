@@ -226,6 +226,7 @@ void PlayerController::FixedUpdate(float timeStep)
         ApplyAirborne(timeStep, wishDirection);
     }
     wasOnGround_ = onGround_;
+    lastWishDirection_ = wishDirection;
 
     ApplyJetpack(timeStep, wishDirection, input);
 
@@ -275,8 +276,28 @@ void PlayerController::UpdateGroundProbe()
     const Vector3 origin = node_->GetWorldPosition() + Vector3(0.0f, 0.3f, 0.0f);
     PhysicsRaycastResult result;
     physics->RaycastSingle(result, Ray(origin, Vector3::DOWN), 2.0f, Layer::World);
+
     if (!result.body_)
-        return;
+    {
+        // A near-vertical face is invisible to a ray pointing straight down, because the face recedes
+        // as the ray falls: a character standing against one looks like it is standing on nothing.
+        // The walking limit reads this probe, so on such a face it silently never applied and the
+        // character could walk up a wall. Probing along the direction of travel finds the face.
+        if (!onGround_)
+            return;
+
+        // Along the direction of travel, or the direction the player is asking for when they are
+        // not moving yet - which is exactly the case when they walk up to a wall from a standstill.
+        Vector3 direction(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_);
+        if (direction.LengthSquared() < 0.25f)
+            direction = lastWishDirection_;
+        if (direction.LengthSquared() < 0.25f)
+            return;
+
+        physics->RaycastSingle(result, Ray(origin, direction.Normalized()), 2.0f, Layer::World);
+        if (!result.body_)
+            return;
+    }
 
     groundNormal_ = result.normal_;
     groundDistance_ = result.distance_;
@@ -516,27 +537,9 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
                 Min(verticalVelocity + Tuning::JetpackAscentAccel * dt, Tuning::JetpackMaxAscentSpeed));
         }
 
-        if (jetpackModel_ == JetpackModel::ViewDirected)
-        {
-            // Thrust where you look. The vertical part of the thrust is applied above (constant, so
-            // that the jetpack always lifts); the horizontal part of the view direction drives you
-            // forward, up to a ceiling so that this cannot accelerate without limit.
-            const Vector3 viewDirection = Quaternion(pitch_, yaw_, 0.0f) * Vector3::FORWARD;
-            Vector3 flat(viewDirection.x_, 0.0f, viewDirection.z_);
-            const float horizontalSpeed = Vector3(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_).Length();
-            const bool underCeiling = Tuning::JetpackMaxHorizontalSpeed <= 0.0f
-                || horizontalSpeed < Tuning::JetpackMaxHorizontalSpeed;
-            if (flat.LengthSquared() > 1e-4f && underCeiling)
-            {
-                horizontalVelocity_ += flat.Normalized() * (Tuning::JetpackHorizontalAccel * dt);
-            }
-        }
-        else
-        {
-            // Thrust straight up. Steering comes from WASD, with more authority than a plain glide
-            // so that "hold jetpack and W" climbs and accelerates forwards.
-            ApplyAirControl(dt, wishDirection, Tuning::JetpackFlyAccel, Tuning::JetpackFlyMaxSpeed);
-        }
+        // Thrust straight up. Steering comes from WASD, with more authority than a plain glide so
+        // that "hold jetpack and W" climbs and accelerates forwards.
+        ApplyAirControl(dt, wishDirection, Tuning::JetpackFlyAccel, Tuning::JetpackFlyMaxSpeed);
     }
     else if (regenDelay_ > 0.0f)
     {

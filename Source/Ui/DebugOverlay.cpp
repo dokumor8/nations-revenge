@@ -156,8 +156,6 @@ void DebugOverlay::Refresh(const PlayerController& player, const ea::string& tit
     }
 
     output += Format("LMB fire   R reload   Q swap   E use   SPACE ski   RMB jet   BACKSPACE respawn\n");
-    output += Format("jetpack: %s\n",
-        player.GetJetpackModel() == JetpackModel::ViewDirected ? "view-directed" : "vertical");
 
     text_->SetText(output);
 }

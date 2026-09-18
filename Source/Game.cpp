@@ -103,9 +103,7 @@ void Game::Start()
     if (!options_.metricsPath_.empty())
     {
         metrics_ = MakeShared<MetricsRunner>(context_);
-        const ea::string header = Format("%s | jetpack %s | level %s", level_.name_.c_str(),
-            options_.jetpackModel_ == JetpackModel::ViewDirected ? "ViewDirected" : "VerticalThrust",
-            options_.level_.c_str());
+        const ea::string header = Format("%s | level %s", level_.name_.c_str(), options_.level_.c_str());
         metrics_->Setup(player_, scriptedInput_, BuildSandboxManeuvers(), options_.metricsPath_, header);
         URHO3D_LOGINFO("Metrics mode: {} maneuvers will be replayed", BuildSandboxManeuvers().size());
     }
@@ -156,7 +154,6 @@ void Game::CreatePlayer()
     // not something to rely on.
     node->CreateComponent<KinematicCharacterController>();
     player_ = node->CreateComponent<PlayerController>();
-    player_->SetJetpackModel(options_.jetpackModel_);
     if (options_.hasSpawnOverride_)
         player_->WarpTo(spawn, spawnYaw);
 
@@ -460,9 +457,7 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
 
     if (overlay_ && player_)
     {
-        const ea::string header = Format("%s  [%s]", title_.c_str(),
-            player_->GetJetpackModel() == JetpackModel::ViewDirected ? "view-directed" : "vertical");
-        overlay_->Refresh(*player_, header, timeStep, holder_, health_);
+        overlay_->Refresh(*player_, title_, timeStep, holder_, health_);
     }
 }
 

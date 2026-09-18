@@ -52,7 +52,6 @@ public:
             "Replay the movement maneuvers, write a JSON report here, and quit");
         parser.add_option("--screenshot", screenshotPath_, "Render some frames, save a PNG here, and quit");
         parser.add_option("--frames", frames_, "Frames to render before the screenshot");
-        parser.add_option("--jetpack", jetpack_, "Jetpack model: ViewDirected or VerticalThrust");
         parser.add_option("--spawn", spawn_, "Override the spawn point: x,y,z,yaw (for screenshots)");
         parser.add_option("--telemetry", telemetry_, "Record per-frame movement telemetry to this CSV");
         parser.add_option("--telemetry-seconds", telemetrySeconds_, "Stop recording after this long");
@@ -109,13 +108,6 @@ public:
                 URHO3D_LOGERROR("--spawn expects x,y,z,yaw");
             }
         }
-        // Left alone unless asked for, so the default lives in Tuning.h and nowhere else.
-        if (!jetpack_.empty())
-        {
-            options.jetpackModel_ = jetpack_ == "VerticalThrust" ? Nr::JetpackModel::VerticalThrust
-                                                                 : Nr::JetpackModel::ViewDirected;
-        }
-
         game_ = MakeShared<Nr::Game>(context_, options);
         game_->Start();
     }
@@ -135,7 +127,7 @@ private:
     bool debugMenu_{};
     std::string telemetry_;
     float telemetrySeconds_{};
-    std::string jetpack_{};
+
     SharedPtr<Nr::Game> game_;
 };
 

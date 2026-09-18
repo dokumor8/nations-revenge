@@ -150,6 +150,14 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
           InputPhase{ 3.0f, Intent(0.0f, 0.0f, true) } },
         8.0f, 0.4f, Vector3::ZERO, 0.05f, 4.0f });
 
+    // Walk into the pipe's near-vertical end. The walking limit has to apply here too.
+    maneuvers.push_back(Maneuver{
+        "walk_steep",
+        "Walk into the pipe's near-vertical end: does the walking limit hold?",
+        Vector3(124.2f, -5.0f, -60.0f), 90.0f,
+        { InputPhase{ 3.0f, Intent(1.0f) } },
+        3.0f, 0.4f, Vector3::ZERO, 0.1f });
+
     // Fly against the pipe's near-vertical end with the jetpack held: does the speed stay real?
     maneuvers.push_back(Maneuver{
         "wall_fly",

@@ -67,7 +67,7 @@ struct GameOptions
     ea::string telemetryPath_;
     /// Stop recording after this many seconds. Zero records until the game exits.
     float telemetrySeconds_{};
-    JetpackModel jetpackModel_{Tuning::DefaultJetpackModel};
+
 };
 
 class Game : public Object

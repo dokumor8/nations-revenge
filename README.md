@@ -43,8 +43,7 @@ The tuning harness for the movement pillar. It replays fixed maneuvers headlessl
 numbers the design documents specify as feel targets.
 
 ```bash
-Script/metrics.sh                  # vertical thrust (the default)
-Script/metrics.sh ViewDirected     # the other jetpack model
+Script/metrics.sh
 ```
 
 It replays fixed maneuvers — including two in the basin, which exist to answer whether a bowl returns
