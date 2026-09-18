@@ -196,6 +196,8 @@ void PlayerController::FixedUpdate(float timeStep)
         localDirection.Normalize();
     const Vector3 wishDirection = Quaternion(yaw_, Vector3::UP) * localDirection;
 
+    skiHeld_ = input.ski_;
+
     if (onGround_)
     {
         skiing_ = input.ski_;
@@ -271,12 +273,26 @@ void PlayerController::UpdateGroundProbe()
         return;
 
     groundNormal_ = result.normal_;
+    groundDistance_ = result.distance_;
     groundNormalValid_ = true;
     slopeDegrees_ = acosf(Clamp(groundNormal_.DotProduct(Vector3::UP), -1.0f, 1.0f)) / M_DEGTORAD;
 }
 
 void PlayerController::ApplyWalking(float dt, const Vector3& wishDirection)
 {
+    // Walking is limited by steepness even though skiing is not: past this angle the character
+    // cannot push themselves up the slope and slides back down instead. Without it they could walk
+    // up anything, which is what letting the controller accept near-vertical ground also allowed.
+    if (groundNormalValid_ && slopeDegrees_ > Tuning::WalkMaxSlopeDegrees)
+    {
+        const Vector3 gravity(0.0f, -Tuning::Gravity, 0.0f);
+        Vector3 tangent = gravity - groundNormal_ * gravity.DotProduct(groundNormal_);
+        tangent.y_ = 0.0f;
+        horizontalVelocity_ += tangent * dt;
+        horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::WalkFriction * dt);
+        return;
+    }
+
     const Vector3 target(wishDirection.x_ * Tuning::WalkSpeed, 0.0f, wishDirection.z_ * Tuning::WalkSpeed);
     const Vector3 delta = target - horizontalVelocity_;
     const float maxDelta = Tuning::WalkAccel * dt;
@@ -307,10 +323,14 @@ bool PlayerController::ApplyLandingProjection(float fallSpeed)
     const Vector3 impact(horizontalVelocity_.x_, -fallSpeed, horizontalVelocity_.z_);
     const Vector3 projected = impact - groundNormal_ * impact.DotProduct(groundNormal_);
 
-    // Only the horizontal part is handed back to the controller, which owns the vertical axis and
-    // will follow the slope down by itself. Keeping the horizontal component of a surface velocity
-    // is exactly what makes the resulting ground speed match the surface speed.
+    // Both components have to be handed over. Keeping only the horizontal part and trusting the
+    // controller to follow the slope looks fine on a gentle face and fails on a steep one: the
+    // controller drops about one step height per step, which on a 70 degree face at speed is far
+    // less than the surface falls away, so the character leaves the ground carrying the sideways
+    // component alone - the bounce. The vertical part of the projected velocity is the descent
+    // along the surface, and giving it to the controller is what keeps the character on the slope.
     horizontalVelocity_ = Vector3(projected.x_, 0.0f, projected.z_) * Tuning::LandingMomentumRetention;
+    SetVerticalVelocity(projected.y_ * Tuning::SlopeFollowMargin);
     return true;
 }
 
@@ -377,9 +397,9 @@ void PlayerController::ApplySlopeFollow(float dt)
     if (!groundNormalValid_ || !controller_)
         return;
 
-    // The frame a landing was redirected is already handled; projecting again would take a second
-    // bite out of the speed that redirect just produced.
-    if (!wasOnGround_)
+    // Nothing to project on ground that is already flat, and running the projection there fights
+    // the controller's own handling of it.
+    if (slopeDegrees_ < 2.0f)
         return;
 
     const Vector3 velocity(horizontalVelocity_.x_, controller_->GetLinearVelocity().y_,
@@ -392,13 +412,22 @@ void PlayerController::ApplySlopeFollow(float dt)
 
     const Vector3 along = velocity - groundNormal_ * velocity.DotProduct(groundNormal_);
     horizontalVelocity_ = Vector3(along.x_, 0.0f, along.z_);
-    SetVerticalVelocity(along.y_);
+    SetVerticalVelocity(along.y_ * Tuning::SlopeFollowMargin);
 }
 
 void PlayerController::ApplyAirborne(float dt, const Vector3& wishDirection)
 {
     ApplyAirControl(dt, wishDirection, Tuning::AirControlAccel, Tuning::AirControlMaxSpeed);
     horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::AirDrag * dt);
+
+    // Skiing sticks to a surface that is right underneath, even when the controller has decided the
+    // character is in the air. A steep face at speed only needs the step-down to miss once, and
+    // without this that single miss would end the follow and throw the character off the slope.
+    if (skiHeld_ && groundNormalValid_ && controller_ && groundDistance_ <= Tuning::SkiStickDistance
+        && controller_->GetLinearVelocity().y_ <= 0.0f)
+    {
+        ApplySlopeFollow(dt);
+    }
 }
 
 void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed)

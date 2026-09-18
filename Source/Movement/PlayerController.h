@@ -78,6 +78,8 @@ public:
 
     bool IsOnGround() const { return onGround_; }
     bool IsSkiing() const { return skiing_; }
+    /// Whether the ground probe found a surface this step, and the angle it reported. Diagnostic.
+    bool HasGroundNormal() const { return groundNormalValid_; }
     bool IsThrusting() const { return thrusting_; }
     float GetSlopeDegrees() const { return slopeDegrees_; }
     float GetEnergy() const { return energy_; }
@@ -150,6 +152,9 @@ private:
     bool skipMeasurement_{};
     bool hasPendingWarp_{};
     Vector3 pendingWarpPosition_;
+    /// Distance to the surface the ground probe found, and whether skiing was held this step.
+    float groundDistance_{};
+    bool skiHeld_{};
 };
 
 }

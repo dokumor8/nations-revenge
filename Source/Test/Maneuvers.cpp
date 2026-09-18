@@ -138,6 +138,15 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
           InputPhase{ 4.0f, Intent(0.0f, 0.0f, false, true) } },
         6.0f, 0.2f, Vector3::ZERO, 0.2f });
 
+    // Land on the half-pipe's steepest skiable section (about 69 degrees) and see whether the
+    // character follows the face or is thrown off it. Traced every frame around the impact.
+    maneuvers.push_back(Maneuver{
+        "land_steep",
+        "Drop 56 m onto a 69-degree face: follow it, or bounce off it?",
+        Vector3(121.0f, 40.0f, -60.0f), 90.0f,
+        { InputPhase{ 3.5f, Intent(0.0f, 0.0f, true) } },
+        3.5f, 0.2f, Vector3::ZERO, 0.0167f, 1.8f });
+
     // Ski into the half-pipe's steep wall: climb it and launch, or stick to it.
     maneuvers.push_back(Maneuver{
         "wall_grind",

@@ -39,6 +39,9 @@ inline constexpr float PlayerEyeHeight = 1.62f;
 
 /// Walking. ///
 /// @{
+/// Steepest slope the character can walk up. Skiing has no such limit: everything short of a wall
+/// is skiable, even where doing so makes little sense.
+inline constexpr float WalkMaxSlopeDegrees = 45.0f;
 inline constexpr float WalkSpeed = 7.0f;
 inline constexpr float WalkAccel = 55.0f;
 inline constexpr float WalkFriction = 9.0f;
@@ -56,6 +59,17 @@ inline constexpr float SkiFriction = 0.02f;
 inline constexpr float SkiSteerAccel = 0.0f;
 inline constexpr float SkiSteerMaxSpeed = 1.0f;
 inline constexpr float SkiSlopeFactor = 1.0f;
+/// Multiplier on how hard the character is driven down a surface it is following.
+///
+/// This MUST stay at 1. It is tempting to over-drive the descent so the step-down always reaches the
+/// surface, but the vertical velocity is fed back next frame and re-projected, so any margin above 1
+/// adds to the along-slope speed every single step and the character accelerates without bound.
+/// Missed contacts are recovered by SkiStickDistance instead, which cannot compound.
+inline constexpr float SlopeFollowMargin = 1.0f;
+/// While skiing, the surface is followed even when the controller does not consider the character
+/// grounded, as long as it is this close. Without it a single missed step-down ends the follow and
+/// the character flies off a slope instead of down it.
+inline constexpr float SkiStickDistance = 1.5f;
 /// @}
 
 /// Landing on a slope.
