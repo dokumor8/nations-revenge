@@ -129,7 +129,7 @@ Node* CreateStaticCylinder(Scene* scene, const CylinderDesc& desc, Material* mat
 ///
 /// The slab's local long axis is rotated onto each segment's direction, and the slab is pushed down
 /// along the segment normal by half its thickness so that its top face lies on the profile.
-void BuildTrack(Scene* scene, const TrackDesc& track, Material* material)
+void BuildTrack(Scene* scene, const TrackDesc& track, MaterialLibrary& materials)
 {
     if (track.profile_.size() < 2)
         return;
@@ -157,6 +157,9 @@ void BuildTrack(Scene* scene, const TrackDesc& track, Material* material)
             const Vector3 position(track.offset_.x_, middle.y_ - heightDrop, middle.x_ - alongDrop);
             // Rotation about x by -atan2(dy, dz) takes the slab's local +z onto the segment.
             const float pitch = -atan2f(direction.y_, direction.x_) / M_DEGTORAD;
+            // The top face spans (width, length) in local x/z, which is what the ground pattern is
+            // tiled across: a fixed number of metres per tile whatever size the slab is.
+            SharedPtr<Material> material = materials.CreateTiled(materials.track_.Get(), Vector2(track.width_, length));
             CreateStaticBox(scene, "Track", position,
                 Vector3(track.width_, track.thickness_, length), Vector3(pitch, 0.0f, 0.0f), material);
         }
@@ -165,6 +168,8 @@ void BuildTrack(Scene* scene, const TrackDesc& track, Material* material)
             const Vector3 position(middle.x_ - alongDrop, middle.y_ - heightDrop, track.offset_.z_);
             // Rotation about z by atan2(dy, dx) takes the slab's local +x onto the segment.
             const float roll = atan2f(direction.y_, direction.x_) / M_DEGTORAD;
+            // Here the top face spans (length, width) in local x/z.
+            SharedPtr<Material> material = materials.CreateTiled(materials.track_.Get(), Vector2(length, track.width_));
             CreateStaticBox(scene, "Track", position,
                 Vector3(length, track.thickness_, track.width_), Vector3(0.0f, 0.0f, roll), material);
         }
@@ -443,7 +448,7 @@ float LevelDesc::GetMinHeight() const
     for (const TargetDesc& target : targets_)
         value = Min(value, target.position_.y_ - target.size_.y_ * 0.5f);
     for (const TerrainDesc& terrain : terrains_)
-        value = Min(value, terrain.position_.y_ - terrain.amplitude_ * 0.5f);
+        value = Min(value, terrain.position_.y_);
     return value;
 }
 
@@ -458,7 +463,7 @@ float LevelDesc::GetMaxHeight() const
     for (const TargetDesc& target : targets_)
         value = Max(value, target.position_.y_ + target.size_.y_ * 0.5f);
     for (const TerrainDesc& terrain : terrains_)
-        value = Max(value, terrain.position_.y_ + terrain.amplitude_ * 0.5f);
+        value = Max(value, terrain.position_.y_ + terrain.amplitude_);
     return value;
 }
 
@@ -574,17 +579,32 @@ void BuildLevel(Context* context, Scene* scene, const LevelDesc& desc, MaterialL
     BuildEnvironment(scene, desc);
 
     for (const TrackDesc& track : desc.tracks_)
-        BuildTrack(scene, track, materials.track_.Get());
+        BuildTrack(scene, track, materials);
 
     // Heightmap terrain is real ground: both the drawn hills and the collision under them. It is kept
-    // separate from the profiles because the profiles are cross-sections and this is a field.
+    // separate from the profiles because the profiles are cross-sections and this is a field. The
+    // material is cloned and tiled to the terrain's size so the ground pattern keeps its world scale.
     for (const TerrainDesc& terrain : desc.terrains_)
-        BuildTerrain(context, scene, terrain, materials.Get(terrain.material_));
+    {
+        const float span = (float)terrain.size_ * terrain.spacing_;
+        SharedPtr<Material> material =
+            materials.CreateTiled(materials.Get(terrain.material_), Vector2(span, span));
+        BuildTerrain(context, scene, terrain, material);
+    }
 
     for (const BoxDesc& box : desc.boxes_)
     {
-        CreateStaticBox(scene, box.name_, box.position_, box.size_, box.rotation_,
-            materials.Get(box.material_), box.solid_);
+        // A solid skiable box (the flat jetpack pad, say) is a surface too, so it gets the pattern at
+        // the same world scale. Props keep their own flat materials. The clone is held in a local so
+        // it outlives the call: SetMaterial copies it, but the raw pointer must stay valid across it.
+        SharedPtr<Material> tiled;
+        Material* material = materials.Get(box.material_);
+        if (box.solid_ && box.material_ == "ground")
+        {
+            tiled = materials.CreateTiled(material, Vector2(box.size_.x_, box.size_.z_));
+            material = tiled.Get();
+        }
+        CreateStaticBox(scene, box.name_, box.position_, box.size_, box.rotation_, material, box.solid_);
     }
 
     for (const CylinderDesc& cylinder : desc.cylinders_)

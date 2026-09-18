@@ -1,5 +1,6 @@
 #include "World/TerrainBuilder.h"
 
+#include <Urho3D/Graphics/Graphics.h>
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Terrain.h>
 #include <Urho3D/IO/Log.h>
@@ -117,6 +118,31 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
     node->SetPosition(
         Vector3(desc.position_.x_ + span * 0.5f, desc.position_.y_, desc.position_.z_ + span * 0.5f));
 
+    // Sample the fractal once. Raw value noise never quite reaches its extremes (the octaves average
+    // towards the middle), so the samples are rescaled to the full requested amplitude afterwards:
+    // "peak-to-trough" then means what a level author reads it as rather than a number the noise
+    // happens to land near. The rescale is a pure function of the samples, so it stays deterministic.
+    ea::vector<float> heights((unsigned)(vertices * vertices));
+    float lowest = 0.0f;
+    float highest = 0.0f;
+    for (int z = 0; z < vertices; ++z)
+    {
+        for (int x = 0; x < vertices; ++x)
+        {
+            const float height = TerrainHeightAt(desc, x, z);
+            const unsigned index = (unsigned)(z * vertices + x);
+            heights[index] = height;
+            if (index == 0)
+                lowest = highest = height;
+            else
+            {
+                lowest = Min(lowest, height);
+                highest = Max(highest, height);
+            }
+        }
+    }
+    const float spread = Max(highest - lowest, M_EPSILON);
+
     // 16-bit samples: one byte over a 70 m amplitude is 0.27 m per step, which shows up as terracing
     // on a shallow ski slope. Red carries the high byte and green the low, as Terrain expects.
     auto* image = new Image(context);
@@ -127,11 +153,11 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
     {
         for (int x = 0; x < vertices; ++x)
         {
-            const float height = TerrainHeightAt(desc, x, z);
+            // 0 at the description's y datum, 1 at amplitude above it.
+            const float unit = (heights[(unsigned)(z * vertices + x)] - lowest) / spread;
             // Image row 0 is the north edge and Terrain flips the rows on load; writing the grid
             // bottom-up here keeps vertex (x, 0) at the description's own corner.
             const int row = vertices - 1 - z;
-            const float unit = height / desc.amplitude_ + 0.5f;
             const unsigned sample = (unsigned)Clamp(unit * 65535.0f + 0.5f, 0.0f, 65535.0f);
             unsigned char* pixel = pixels + (row * vertices + x) * 2;
             pixel[0] = (unsigned char)(sample >> 8);
@@ -155,8 +181,28 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
     auto* shape = node->CreateComponent<CollisionShape>();
     shape->SetTerrain();
 
-    URHO3D_LOGINFO("Terrain '{}': {}x{} samples, {:.0f} m across, amplitude {:.0f} m, seed {}, {} octaves",
-        node->GetName().c_str(), vertices, vertices, span, desc.amplitude_, desc.seed_, desc.octaves_);
+    // Report the collision and the realized height range explicitly. On a headless run the log is the
+    // only evidence that the ground underfoot is real and not flat: the visual Terrain is built, but
+    // nothing ever draws it.
+    float minHeight = 0.0f;
+    float maxHeight = 0.0f;
+    if (const auto data = terrain->GetHeightData())
+    {
+        const unsigned count = (unsigned)(vertices * vertices);
+        minHeight = maxHeight = data[0];
+        for (unsigned i = 1; i < count; ++i)
+        {
+            minHeight = Min(minHeight, data[i]);
+            maxHeight = Max(maxHeight, data[i]);
+        }
+    }
+    const bool hasGraphics = context->GetSubsystem<Graphics>() != nullptr;
+    URHO3D_LOGINFO(
+        "Terrain '{}': {}x{} samples, {:.0f} m across, height {:.1f}..{:.1f} m (amplitude {:.0f} m), "
+        "seed {}, {} octaves, collision {}, graphics {}",
+        node->GetName().c_str(), vertices, vertices, span, minHeight, maxHeight, desc.amplitude_,
+        desc.seed_, desc.octaves_, shape->GetCollisionShape() ? "active" : "MISSING",
+        hasGraphics ? "on" : "off");
     return node;
 }
 

@@ -83,15 +83,16 @@ struct StationDesc
 struct TerrainDesc
 {
     ea::string name_{"Terrain"};
-    /// World position of the terrain's minimum corner (min x, min z). y is the height datum the
-    /// amplitude is centred on.
+    /// World position of the terrain's minimum corner: min x and min z are the corner, and y is the
+    /// base the heightmap rises from. The tallest sample lands at y + amplitude.
     Vector3 position_;
     /// Quads per side. The heightmap gets size+1 samples so the far edge lands exactly size*spacing
     /// from the corner, matching the arithmetic a level author writes down.
     int size_{256};
     /// Metres between neighbouring vertices.
     float spacing_{4.0f};
-    /// Peak-to-trough height in metres, centred on position_.y_.
+    /// Peak-to-trough height in metres: the lowest sample sits at position_.y_ and the highest
+    /// amplitude above it. The generated field is rescaled to use the whole range.
     float amplitude_{70.0f};
     int octaves_{4};
     unsigned seed_{1};

@@ -3,6 +3,8 @@
 //
 #include <CLI11/CLI11.hpp>
 
+#include <Urho3D/Graphics/Graphics.h>
+
 #include <cstdio>
 
 #include <Urho3D/Engine/Application.h>
@@ -61,7 +63,11 @@ public:
     void Start() override
     {
         Nr::GameOptions options;
-        options.headless_ = engineParameters_[EP_HEADLESS].GetBool();
+        // Not read from engineParameters_[EP_HEADLESS]: the engine merges command-line parameters
+        // into its own map and never writes them back, so that entry always says false and every
+        // headless run reported "headless false". What the game actually cares about is whether
+        // there is a device to draw on, which is the condition the rest of the code branches on.
+        options.headless_ = engineParameters_[EP_HEADLESS].GetBool() || !GetSubsystem<Graphics>();
         if (!level_.empty())
             options.level_ = ea::string(level_.c_str());
         if (!metricsPath_.empty())

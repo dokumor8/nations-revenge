@@ -1,6 +1,6 @@
 {
   "name": "Movement Sandbox",
-  "description": "Development-only tuning laboratory. A long flat straight for top speed, a downhill into a valley, a kicker ramp with a landing zone, an instrumented jetpack pad with height markers, a wide basin and a narrow half-pipe for testing speed-pumping. Not one of the game's three levels.",
+  "description": "Development-only tuning laboratory. A long flat straight for top speed, a downhill into a valley, a kicker ramp with a landing zone, an instrumented jetpack pad with height markers, a wide basin, a true 180-degree half-pipe for testing speed-pumping, and a heightmap hill field to the east for launching off. Not one of the game's three levels.",
 
   "spawn": { "position": [0, 1.2, -250], "yaw": 0 },
 
@@ -48,18 +48,33 @@
       "thickness": 4,
       "profile": [
         [45, 0],
-        [49, -6],
-        [57, -13],
-        [69, -19],
-        [79, -22],
-        [99, -22],
-        [109, -19],
-        [121, -13],
-        [129, -6],
-        [133, 0]
+        [46.36, -10.35],
+        [50.36, -20],
+        [56.72, -28.28],
+        [65, -34.64],
+        [74.65, -38.64],
+        [85, -40],
+        [95.35, -38.64],
+        [105, -34.64],
+        [113.28, -28.28],
+        [119.64, -20],
+        [123.64, -10.35],
+        [125, 0]
       ]
     }
   ],
+
+  "terrain": {
+    "name": "EastHills",
+    "position": [400, -20, -400],
+    "size": 256,
+    "spacing": 4,
+    "amplitude": 70,
+    "octaves": 4,
+    "seed": 1,
+    "frequency": 1.5,
+    "material": "terrain"
+  },
 
   "boxes": [
     { "name": "JetpackPad", "material": "ground", "position": [-82, -1.05, -160], "size": [76, 2, 140] },

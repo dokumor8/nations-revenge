@@ -31,7 +31,8 @@ using namespace Urho3D;
 /// metrics harness relies on.
 float TerrainNoise(float x, float z, unsigned seed, int octaves, float frequency);
 
-/// Height in metres for one grid sample. x and z are integer vertex indices, not world metres.
+/// Raw height in metres for one grid sample, before BuildTerrain rescales the field to the full
+/// requested amplitude. x and z are integer vertex indices, not world metres.
 float TerrainHeightAt(const TerrainDesc& desc, int x, int z);
 
 /// Build a terrain into the scene: the Terrain component, its patches and a static heightfield

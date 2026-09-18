@@ -11,6 +11,12 @@
 #include <Urho3D/Container/Ptr.h>
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Math/Color.h>
+#include <Urho3D/Math/Vector2.h>
+
+namespace Urho3D
+{
+class Texture2D;
+}
 
 namespace Nr
 {
@@ -32,6 +38,15 @@ public:
     static SharedPtr<Material> CreateSolid(Context* context, const Color& color, float roughness,
         float metallic = 0.0f, const Color& emissive = Color::BLACK);
 
+    /// The world size one tile of the in-code ground pattern covers on a skiable surface. Every such
+    /// surface tiles at this scale, so a metre of ground looks the same on a crate and on a hillside.
+    static constexpr float GroundTileSize = 8.0f;
+
+    /// Clone p base and tile the shared ground pattern over a surface p surfaceSize metres across.
+    /// Returns a plain clone when there is no graphics device (headless), so a caller can assign the
+    /// result unconditionally without a texture ever being created. Returns null for a null base.
+    SharedPtr<Material> CreateTiled(Material* base, const Vector2& surfaceSize) const;
+
     SharedPtr<Material> ground_;
     SharedPtr<Material> terrain_;
     SharedPtr<Material> track_;
@@ -42,6 +57,8 @@ public:
     SharedPtr<Material> goal_;
 
 private:
+    /// The shared in-code ground pattern, or null headless.
+    SharedPtr<Texture2D> groundTexture_;
     ea::unordered_map<ea::string, SharedPtr<Material>> materials_;
 };
 
