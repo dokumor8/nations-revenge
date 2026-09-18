@@ -54,7 +54,7 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         "Downhill into the launch ramp: peak height and distance flown",
         Vector3(0.0f, 0.4f, -80.0f), 0.0f,
         { InputPhase{ 17.0f, Intent(1.0f, 0.0f, true) } },
-        17.0f, 0.6f, Vector3(0.0f, 0.0f, 7.0f), 0.5f });
+        17.0f, 0.6f, Vector3(0.0f, 0.0f, 7.0f), 0.05f, 11.0f });
 
     // Straight up: how much height a full energy bar buys.
     maneuvers.push_back(Maneuver{
@@ -117,8 +117,8 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         "pipe_traverse",
         "Drop into the half-pipe at 20 m/s and climb the far wall: retention through a steep pipe",
         Vector3(46.0f, 1.0f, -60.0f), 90.0f,
-        { InputPhase{ 5.0f, Intent(1.0f, 0.0f, true) } },
-        5.0f, 1.0f, Vector3(20.0f, 0.0f, 0.0f), 0.2f });
+        { InputPhase{ 6.0f, Intent(1.0f, 0.0f, true) } },
+        6.0f, 1.0f, Vector3(20.0f, 0.0f, 0.0f), 0.0167f });
 
     // The cost of altitude: free-fall, then burn the whole tank trying to stop. With acceleration
     // based thrust this should only just arrest the fall, which is the intended asymmetry.

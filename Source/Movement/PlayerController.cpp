@@ -264,45 +264,64 @@ void PlayerController::ApplyLook(const InputState& input)
 
 void PlayerController::UpdateGroundProbe()
 {
-    onGround_ = controller_->OnGround();
     groundNormalValid_ = false;
+    groundDistance_ = M_LARGE_VALUE;
     slopeDegrees_ = 0.0f;
 
     auto* physics = node_->GetScene() ? node_->GetScene()->GetComponent<PhysicsWorld>() : nullptr;
     if (!physics)
+    {
+        onGround_ = controller_->OnGround();
         return;
+    }
 
     // Probe from just above the capsule's feet, so the hit is the surface actually being stood on.
     const Vector3 origin = node_->GetWorldPosition() + Vector3(0.0f, 0.3f, 0.0f);
     PhysicsRaycastResult result;
     physics->RaycastSingle(result, Ray(origin, Vector3::DOWN), 2.0f, Layer::World);
 
-    if (!result.body_)
+    if (!result.body_ && onGround_)
     {
         // A near-vertical face is invisible to a ray pointing straight down, because the face recedes
         // as the ray falls: a character standing against one looks like it is standing on nothing.
         // The walking limit reads this probe, so on such a face it silently never applied and the
         // character could walk up a wall. Probing along the direction of travel finds the face.
-        if (!onGround_)
-            return;
-
-        // Along the direction of travel, or the direction the player is asking for when they are
-        // not moving yet - which is exactly the case when they walk up to a wall from a standstill.
         Vector3 direction(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_);
         if (direction.LengthSquared() < 0.25f)
             direction = lastWishDirection_;
-        if (direction.LengthSquared() < 0.25f)
-            return;
 
-        physics->RaycastSingle(result, Ray(origin, direction.Normalized()), 2.0f, Layer::World);
-        if (!result.body_)
-            return;
+        if (direction.LengthSquared() >= 0.25f)
+            physics->RaycastSingle(result, Ray(origin, direction.Normalized()), 2.0f, Layer::World);
     }
 
-    groundNormal_ = result.normal_;
-    groundDistance_ = result.distance_;
-    groundNormalValid_ = true;
-    slopeDegrees_ = acosf(Clamp(groundNormal_.DotProduct(Vector3::UP), -1.0f, 1.0f)) / M_DEGTORAD;
+    if (result.body_)
+    {
+        groundNormal_ = result.normal_;
+        groundDistance_ = result.distance_;
+        groundNormalValid_ = true;
+        slopeDegrees_ = acosf(Clamp(groundNormal_.DotProduct(Vector3::UP), -1.0f, 1.0f)) / M_DEGTORAD;
+    }
+
+    // The controller's step-down drops by at most one step height per step, so on a steep face at
+    // speed it misses the surface and reports the character as airborne. It plainly is not: the probe
+    // can see the face right underneath. Trusting the controller alone meant that skiing down a steep
+    // face read as a fall - no slope force, the character floating off the surface, and the readout
+    // saying AIR while visibly sliding.
+    //
+    // Three conditions keep this narrow. It applies only while skiing, so walking keeps the
+    // controller's answer and stepping off a ledge still falls. It needs the probe to be inside
+    // SkiStickDistance. And the character must be moving into or along the surface: moving away from
+    // it is a launch off a lip, and treating that as grounded would project the velocity back onto the
+    // ramp and discard the jump.
+    bool probeSaysGrounded = false;
+    if (skiHeld_ && groundNormalValid_ && groundDistance_ <= Tuning::SkiStickDistance && controller_)
+    {
+        const Vector3 velocity(horizontalVelocity_.x_, controller_->GetLinearVelocity().y_,
+            horizontalVelocity_.z_);
+        probeSaysGrounded = velocity.DotProduct(groundNormal_) <= 0.0f;
+    }
+
+    onGround_ = controller_->OnGround() || probeSaysGrounded;
 }
 
 void PlayerController::ApplyWalking(float dt, const Vector3& wishDirection)
@@ -487,14 +506,7 @@ void PlayerController::ApplyAirborne(float dt, const Vector3& wishDirection)
     ApplyAirControl(dt, wishDirection, Tuning::AirControlAccel, Tuning::AirControlMaxSpeed);
     horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::AirDrag * dt);
 
-    // Skiing sticks to a surface that is right underneath, even when the controller has decided the
-    // character is in the air. A steep face at speed only needs the step-down to miss once, and
-    // without this that single miss would end the follow and throw the character off the slope.
-    if (skiHeld_ && groundNormalValid_ && controller_ && groundDistance_ <= Tuning::SkiStickDistance
-        && controller_->GetLinearVelocity().y_ <= 0.0f)
-    {
-        ApplySlopeFollow(dt);
-    }
+
 }
 
 void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed)
