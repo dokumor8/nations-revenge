@@ -1,72 +1,189 @@
 {
   "name": "Movement Sandbox",
   "description": "Development-only tuning laboratory. A long flat straight for top speed, a downhill into a valley, a kicker ramp with a landing zone, an instrumented jetpack pad with height markers, a wide basin, a true 180-degree half-pipe for testing speed-pumping, and a heightmap hill field to the east for launching off. Not one of the game's three levels.",
-
-  "spawn": { "position": [0, 1.2, -250], "yaw": 0 },
-
-  "sun": { "direction": [0.35, -0.85, 0.25], "brightness": 1.35, "shadows": true },
-  "ambient": [0.36, 0.40, 0.48],
-  "fog": { "color": [0.58, 0.68, 0.82], "start": 450, "end": 1800 },
-
+  "spawn": {
+    "position": [
+      0,
+      1.2,
+      -250
+    ],
+    "yaw": 0
+  },
+  "sun": {
+    "direction": [
+      0.35,
+      -0.85,
+      0.25
+    ],
+    "brightness": 1.35,
+    "shadows": true
+  },
+  "ambient": [
+    0.36,
+    0.4,
+    0.48
+  ],
+  "fog": {
+    "color": [
+      0.58,
+      0.68,
+      0.82
+    ],
+    "start": 450,
+    "end": 1800
+  },
   "tracks": [
     {
       "name": "MainTrack",
       "axis": "z",
-      "offset": [0, 0, 0],
+      "offset": [
+        0,
+        0,
+        0
+      ],
       "width": 90,
       "thickness": 4,
       "profile": [
-        [-260, 0],
-        [-60, 0],
-        [30, -30],
-        [200, -30],
-        [215, -24],
-        [222, -24],
-        [226, -60],
-        [600, -60]
+        [
+          -260,
+          0
+        ],
+        [
+          -60,
+          0
+        ],
+        [
+          30,
+          -30
+        ],
+        [
+          200,
+          -30
+        ],
+        [
+          215,
+          -24
+        ],
+        [
+          222,
+          -24
+        ],
+        [
+          226,
+          -60
+        ],
+        [
+          600,
+          -60
+        ]
       ]
     },
     {
       "name": "Basin",
       "axis": "x",
-      "offset": [0, 0, -150],
+      "offset": [
+        0,
+        0,
+        -150
+      ],
       "width": 100,
       "thickness": 4,
       "profile": [
-        [45, 0],
-        [120, -34],
-        [150, -34],
-        [225, 0],
-        [245, 10]
+        [
+          45,
+          0
+        ],
+        [
+          120,
+          -34
+        ],
+        [
+          150,
+          -34
+        ],
+        [
+          225,
+          0
+        ],
+        [
+          245,
+          10
+        ]
       ]
     },
     {
       "name": "HalfPipe",
       "axis": "x",
-      "offset": [0, 0, -60],
+      "offset": [
+        0,
+        0,
+        -60
+      ],
       "width": 40,
       "thickness": 4,
       "profile": [
-        [45, 0],
-        [46.36, -10.35],
-        [50.36, -20],
-        [56.72, -28.28],
-        [65, -34.64],
-        [74.65, -38.64],
-        [85, -40],
-        [95.35, -38.64],
-        [105, -34.64],
-        [113.28, -28.28],
-        [119.64, -20],
-        [123.64, -10.35],
-        [125, 0]
+        [
+          45,
+          0
+        ],
+        [
+          46.36,
+          -10.35
+        ],
+        [
+          50.36,
+          -20
+        ],
+        [
+          56.72,
+          -28.28
+        ],
+        [
+          65,
+          -34.64
+        ],
+        [
+          74.65,
+          -38.64
+        ],
+        [
+          85,
+          -40
+        ],
+        [
+          95.35,
+          -38.64
+        ],
+        [
+          105,
+          -34.64
+        ],
+        [
+          113.28,
+          -28.28
+        ],
+        [
+          119.64,
+          -20
+        ],
+        [
+          123.64,
+          -10.35
+        ],
+        [
+          125,
+          0
+        ]
       ]
     }
   ],
-
   "terrain": {
     "name": "EastHills",
-    "position": [400, -20, -400],
+    "position": [
+      250,
+      -20,
+      -400
+    ],
     "size": 256,
     "spacing": 4,
     "amplitude": 70,
@@ -75,41 +192,337 @@
     "frequency": 1.5,
     "material": "terrain"
   },
-
   "boxes": [
-    { "name": "JetpackPad", "material": "ground", "position": [-82, -1.05, -160], "size": [76, 2, 140] },
-
-    { "name": "HeightPole", "material": "structure", "position": [-105, 16, -160], "size": [0.6, 32, 0.6] },
-    { "name": "Height5", "material": "accent", "position": [-105, 5, -160], "size": [14, 0.35, 0.6] },
-    { "name": "Height10", "material": "accent", "position": [-105, 10, -160], "size": [14, 0.35, 0.6] },
-    { "name": "Height15", "material": "accent", "position": [-105, 15, -160], "size": [14, 0.35, 0.6] },
-    { "name": "Height20", "material": "accent", "position": [-105, 20, -160], "size": [14, 0.35, 0.6] },
-    { "name": "Height25", "material": "accent", "position": [-105, 25, -160], "size": [14, 0.35, 0.6] },
-
-    { "name": "StartGateLeft", "material": "tower", "position": [-20, 4, -240], "size": [2, 8, 2] },
-    { "name": "StartGateRight", "material": "tower", "position": [20, 4, -240], "size": [2, 8, 2] },
-    { "name": "StartGateTop", "material": "tower", "position": [0, 8.5, -240], "size": [42, 1, 2] },
-
-    { "name": "CrateA", "material": "structure", "position": [30, 0.75, -235], "size": [3, 1.5, 3] },
-    { "name": "CrateB", "material": "structure", "position": [33, 0.75, -232], "size": [3, 1.5, 3] },
-    { "name": "CrateC", "material": "structure", "position": [30, 2.25, -232], "size": [3, 1.5, 3] },
-
-    { "name": "LipMarker", "material": "goal", "position": [0, -23, 224], "size": [90, 1, 1.5], "solid": false },
-    { "name": "LandingMarker", "material": "goal", "position": [0, -59.5, 340], "size": [90, 0.5, 2], "solid": false },
-    { "name": "LandingMarker2", "material": "accent", "position": [0, -59.5, 470], "size": [90, 0.5, 2], "solid": false },
-
-    { "name": "BasinFloor", "material": "goal", "position": [135, -33.8, -150], "size": [30, 0.3, 100], "solid": false },
-    { "name": "BasinRimOuter", "material": "goal", "position": [235, 5, -150], "size": [20, 0.3, 100], "solid": false }
+    {
+      "name": "JetpackPad",
+      "material": "ground",
+      "position": [
+        -82,
+        -1.05,
+        -160
+      ],
+      "size": [
+        76,
+        2,
+        140
+      ]
+    },
+    {
+      "name": "HeightPole",
+      "material": "structure",
+      "position": [
+        -105,
+        16,
+        -160
+      ],
+      "size": [
+        0.6,
+        32,
+        0.6
+      ]
+    },
+    {
+      "name": "Height5",
+      "material": "accent",
+      "position": [
+        -105,
+        5,
+        -160
+      ],
+      "size": [
+        14,
+        0.35,
+        0.6
+      ]
+    },
+    {
+      "name": "Height10",
+      "material": "accent",
+      "position": [
+        -105,
+        10,
+        -160
+      ],
+      "size": [
+        14,
+        0.35,
+        0.6
+      ]
+    },
+    {
+      "name": "Height15",
+      "material": "accent",
+      "position": [
+        -105,
+        15,
+        -160
+      ],
+      "size": [
+        14,
+        0.35,
+        0.6
+      ]
+    },
+    {
+      "name": "Height20",
+      "material": "accent",
+      "position": [
+        -105,
+        20,
+        -160
+      ],
+      "size": [
+        14,
+        0.35,
+        0.6
+      ]
+    },
+    {
+      "name": "Height25",
+      "material": "accent",
+      "position": [
+        -105,
+        25,
+        -160
+      ],
+      "size": [
+        14,
+        0.35,
+        0.6
+      ]
+    },
+    {
+      "name": "StartGateLeft",
+      "material": "tower",
+      "position": [
+        -20,
+        4,
+        -240
+      ],
+      "size": [
+        2,
+        8,
+        2
+      ]
+    },
+    {
+      "name": "StartGateRight",
+      "material": "tower",
+      "position": [
+        20,
+        4,
+        -240
+      ],
+      "size": [
+        2,
+        8,
+        2
+      ]
+    },
+    {
+      "name": "StartGateTop",
+      "material": "tower",
+      "position": [
+        0,
+        8.5,
+        -240
+      ],
+      "size": [
+        42,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "CrateA",
+      "material": "structure",
+      "position": [
+        30,
+        0.75,
+        -235
+      ],
+      "size": [
+        3,
+        1.5,
+        3
+      ]
+    },
+    {
+      "name": "CrateB",
+      "material": "structure",
+      "position": [
+        33,
+        0.75,
+        -232
+      ],
+      "size": [
+        3,
+        1.5,
+        3
+      ]
+    },
+    {
+      "name": "CrateC",
+      "material": "structure",
+      "position": [
+        30,
+        2.25,
+        -232
+      ],
+      "size": [
+        3,
+        1.5,
+        3
+      ]
+    },
+    {
+      "name": "LipMarker",
+      "material": "goal",
+      "position": [
+        0,
+        -23,
+        224
+      ],
+      "size": [
+        90,
+        1,
+        1.5
+      ],
+      "solid": false
+    },
+    {
+      "name": "LandingMarker",
+      "material": "goal",
+      "position": [
+        0,
+        -59.5,
+        340
+      ],
+      "size": [
+        90,
+        0.5,
+        2
+      ],
+      "solid": false
+    },
+    {
+      "name": "LandingMarker2",
+      "material": "accent",
+      "position": [
+        0,
+        -59.5,
+        470
+      ],
+      "size": [
+        90,
+        0.5,
+        2
+      ],
+      "solid": false
+    },
+    {
+      "name": "BasinFloor",
+      "material": "goal",
+      "position": [
+        135,
+        -33.8,
+        -150
+      ],
+      "size": [
+        30,
+        0.3,
+        100
+      ],
+      "solid": false
+    },
+    {
+      "name": "BasinRimOuter",
+      "material": "goal",
+      "position": [
+        235,
+        5,
+        -150
+      ],
+      "size": [
+        20,
+        0.3,
+        100
+      ],
+      "solid": false
+    }
   ],
-
   "cylinders": [
-    { "name": "Tower", "material": "tower", "position": [-110, 12, -220], "radius": 4, "height": 24 },
-    { "name": "Tower2", "material": "tower", "position": [-110, 8, -110], "radius": 3, "height": 16 }
+    {
+      "name": "Tower",
+      "material": "tower",
+      "position": [
+        -110,
+        12,
+        -220
+      ],
+      "radius": 4,
+      "height": 24
+    },
+    {
+      "name": "Tower2",
+      "material": "tower",
+      "position": [
+        -110,
+        8,
+        -110
+      ],
+      "radius": 3,
+      "height": 16
+    }
   ],
-
   "targets": [
-    { "name": "DummyStraightA", "position": [12, 1.1, -232], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 },
-    { "name": "DummyStraightB", "position": [-12, 1.1, -216], "size": [2.2, 2.2, 2.2], "health": 100, "material": "goal", "yaw": 180 },
-    { "name": "DummyStraightC", "position": [14, 1.1, -196], "size": [2.2, 2.2, 2.2], "health": 150, "material": "goal", "yaw": 180 }
+    {
+      "name": "DummyStraightA",
+      "position": [
+        12,
+        1.1,
+        -232
+      ],
+      "size": [
+        2.2,
+        2.2,
+        2.2
+      ],
+      "health": 100,
+      "material": "goal",
+      "yaw": 180
+    },
+    {
+      "name": "DummyStraightB",
+      "position": [
+        -12,
+        1.1,
+        -216
+      ],
+      "size": [
+        2.2,
+        2.2,
+        2.2
+      ],
+      "health": 100,
+      "material": "goal",
+      "yaw": 180
+    },
+    {
+      "name": "DummyStraightC",
+      "position": [
+        14,
+        1.1,
+        -196
+      ],
+      "size": [
+        2.2,
+        2.2,
+        2.2
+      ],
+      "health": 150,
+      "material": "goal",
+      "yaw": 180
+    }
   ]
 }
