@@ -181,11 +181,14 @@ void PlayerController::FixedUpdate(float timeStep)
 
     UpdateGroundProbe();
 
-    // Remember how fast we are falling. By the time the controller reports us grounded it has
-    // already thrown its own vertical velocity away, so the impact speed cannot be read after the
-    // fact — only accumulated before it.
+    // Remember how fast we are falling, so the landing redirect has an impact speed to work with:
+    // by the time the controller reports us grounded it has already thrown its own vertical velocity
+    // away. This must be the CURRENT rate, not the fastest ever reached during the fall. A long drop
+    // that the jetpack later arrested was still remembered, and the redirect then fired with speed
+    // the character no longer had - which is what launched it down a slope the moment it touched
+    // down gently.
     if (!onGround_ && controller_)
-        fallSpeed_ = Max(fallSpeed_, -controller_->GetLinearVelocity().y_);
+        fallSpeed_ = Max(0.0f, -controller_->GetLinearVelocity().y_);
 
     const InputState input = input_ ? input_->Sample(timeStep) : InputState{};
 

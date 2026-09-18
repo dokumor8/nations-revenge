@@ -449,6 +449,162 @@
         100
       ],
       "solid": false
+    },
+    {
+      "name": "ScalePlayer",
+      "material": "goal",
+      "position": [
+        10,
+        0.9,
+        -245
+      ],
+      "size": [
+        0.7,
+        1.8,
+        0.7
+      ]
+    },
+    {
+      "name": "Scale10m",
+      "material": "tower",
+      "position": [
+        16,
+        5.0,
+        -245
+      ],
+      "size": [
+        0.7,
+        10.0,
+        0.7
+      ]
+    },
+    {
+      "name": "Scale50m",
+      "material": "accent",
+      "position": [
+        24,
+        0.05,
+        -200
+      ],
+      "size": [
+        1.0,
+        0.1,
+        50.0
+      ],
+      "solid": false
+    },
+    {
+      "name": "Scale100m",
+      "material": "accent",
+      "position": [
+        30,
+        0.05,
+        -150
+      ],
+      "size": [
+        1.0,
+        0.1,
+        100.0
+      ],
+      "solid": false
+    },
+    {
+      "name": "RangePost-250",
+      "material": "structure",
+      "position": [
+        8,
+        1.5,
+        -250
+      ],
+      "size": [
+        0.4,
+        3.0,
+        0.4
+      ]
+    },
+    {
+      "name": "RangePost-200",
+      "material": "structure",
+      "position": [
+        8,
+        1.5,
+        -200
+      ],
+      "size": [
+        0.4,
+        3.0,
+        0.4
+      ]
+    },
+    {
+      "name": "RangePost-150",
+      "material": "structure",
+      "position": [
+        8,
+        1.5,
+        -150
+      ],
+      "size": [
+        0.4,
+        3.0,
+        0.4
+      ]
+    },
+    {
+      "name": "RangePost-100",
+      "material": "structure",
+      "position": [
+        8,
+        1.5,
+        -100
+      ],
+      "size": [
+        0.4,
+        3.0,
+        0.4
+      ]
+    },
+    {
+      "name": "RangePost-50",
+      "material": "structure",
+      "position": [
+        8,
+        1.5,
+        -50
+      ],
+      "size": [
+        0.4,
+        3.0,
+        0.4
+      ]
+    },
+    {
+      "name": "RangePost0",
+      "material": "structure",
+      "position": [
+        8,
+        1.5,
+        0
+      ],
+      "size": [
+        0.4,
+        3.0,
+        0.4
+      ]
+    },
+    {
+      "name": "RangePost50",
+      "material": "structure",
+      "position": [
+        8,
+        1.5,
+        50
+      ],
+      "size": [
+        0.4,
+        3.0,
+        0.4
+      ]
     }
   ],
   "cylinders": [

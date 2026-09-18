@@ -82,6 +82,8 @@ public:
     bool HasGroundNormal() const { return groundNormalValid_; }
     /// Distance the ground probe found, for diagnostics.
     float GetGroundDistance() const { return groundDistance_; }
+    /// Impact speed the landing redirect would use right now, for diagnostics.
+    float GetFallSpeed() const { return fallSpeed_; }
     bool IsThrusting() const { return thrusting_; }
     float GetSlopeDegrees() const { return slopeDegrees_; }
     float GetEnergy() const { return energy_; }

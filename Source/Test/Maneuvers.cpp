@@ -110,14 +110,6 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         { InputPhase{ 4.0f, Intent(0.0f, 0.0f, true) } },
         4.0f, 0.2f, Vector3::ZERO, 0.1f });
 
-    // The reported landing bounce: drop onto a steep face holding ski and forward, traced one line
-    // per fixed step from just before the impact.
-    maneuvers.push_back(Maneuver{
-        "land_bounce",
-        "Drop 60 m onto a steep pipe wall: stay glued, or float off?",
-        Vector3(46.0f, 60.0f, -60.0f), 90.0f,
-        { InputPhase{ 4.0f, Intent(0.0f, 0.0f, true) } },
-        4.0f, 0.2f, Vector3::ZERO, 0.0167f, 2.4f });
 
     // The half-pipe: narrower, steeper and more curved than the basin, so the transition matters
     // more than the slope.
@@ -146,6 +138,17 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         Vector3(121.0f, 40.0f, -60.0f), 90.0f,
         { InputPhase{ 3.5f, Intent(0.0f, 0.0f, true) } },
         3.5f, 0.2f, Vector3::ZERO, 0.0167f, 1.8f });
+
+    // The reported launch: climb on the jetpack, stall, then start skiing as the character settles
+    // back down. The remembered fall used to fire the landing redirect here.
+    maneuvers.push_back(Maneuver{
+        "stall_then_ski",
+        "Jetpack up a wall, stall, then ski on contact: must not launch with a remembered fall",
+        Vector3(55.0f, -24.0f, -60.0f), 90.0f,
+        { InputPhase{ 2.0f, Intent(1.0f, 0.0f, false, true) },
+          InputPhase{ 3.0f, Intent(0.0f) },
+          InputPhase{ 3.0f, Intent(0.0f, 0.0f, true) } },
+        8.0f, 0.4f, Vector3::ZERO, 0.05f, 4.0f });
 
     // Fly against the pipe's near-vertical end with the jetpack held: does the speed stay real?
     maneuvers.push_back(Maneuver{

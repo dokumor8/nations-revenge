@@ -576,8 +576,8 @@ void Game::StartTelemetry(const ea::string& path, float seconds)
     telemetryElapsed_ = 0.0f;
     telemetryRows_.clear();
     telemetryRows_.push_back(
-        "t,x,y,z,modelVx,modelVz,measVx,measVy,measVz,controllerVy,onGround,skiing,thrusting,"
-        "slope,probe,probeDistance,energy");
+        "t,x,y,z,modelVx,modelVz,measVx,measVy,measVz,controllerVy,fallSpeed,onGround,skiing,"
+        "thrusting,slope,probe,probeDistance,energy");
 
     telemetryActive_ = true;
     // Only when the run exists to make the recording: a player pressing the record key keeps playing.
@@ -597,10 +597,10 @@ void Game::SampleTelemetry(float timeStep)
     const Vector3 model = player_->GetModelVelocity();
 
     telemetryRows_.push_back(Format(
-        "%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.1f,%d,%.3f,%.2f",
+        "%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.2f,%d,%d,%d,%.1f,%d,%.3f,%.2f",
         telemetryElapsed_, position.x_, position.y_, position.z_,
         model.x_, model.z_, measured.x_, measured.y_, measured.z_,
-        player_->GetVerticalVelocity(), player_->IsOnGround() ? 1 : 0,
+        player_->GetVerticalVelocity(), player_->GetFallSpeed(), player_->IsOnGround() ? 1 : 0,
         player_->IsSkiing() ? 1 : 0, player_->IsThrusting() ? 1 : 0,
         player_->GetSlopeDegrees(), player_->HasGroundNormal() ? 1 : 0,
         player_->GetGroundDistance(), player_->GetEnergy()));
