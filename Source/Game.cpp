@@ -8,6 +8,7 @@
 #include <Urho3D/Graphics/Renderer.h>
 #include <Urho3D/Input/Input.h>
 #include <Urho3D/Input/InputEvents.h>
+#include <Urho3D/IO/File.h>
 #include <Urho3D/IO/Log.h>
 #include <Urho3D/Physics/KinematicCharacterController.h>
 #include <Urho3D/Physics/PhysicsEvents.h>
@@ -113,6 +114,9 @@ void Game::Start()
     SubscribeToEvent(E_KEYDOWN, URHO3D_HANDLER(Game, HandleKeyDown));
     SubscribeToEvent(scene_->GetComponent<PhysicsWorld>(), E_PHYSICSPRESTEP,
         URHO3D_HANDLER(Game, HandlePhysicsPreStep));
+
+    if (!options_.telemetryPath_.empty())
+        StartTelemetry(options_.telemetryPath_, options_.telemetrySeconds_);
 
     if (!options_.screenshotPath_.empty())
         SubscribeToEvent(E_ENDFRAME, URHO3D_HANDLER(Game, HandleEndFrame));
@@ -431,6 +435,9 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     // Replay the metrics maneuvers as fast as the machine allows. The engine's own physics update
     // still runs each frame with the real timestep, so this only adds steps; every fixed step is
     // still 1/60 s, which is what keeps recorded numbers comparable between fast and slow runs.
+    if (telemetryActive_)
+        SampleTelemetry(eventData[P_TIMESTEP].GetFloat());
+
     if (options_.fastForward_ > 0 && metrics_ && !metrics_->IsFinished())
     {
         if (auto* physics = scene_->GetComponent<PhysicsWorld>())
@@ -515,6 +522,11 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
         // player makes once and remembers forever.
         ResetToSpawn();
     }
+    else if (key == KEY_F2)
+    {
+        // Five seconds to the default place, which is what a person can produce and hand over.
+        StartTelemetry("Cache/telemetry.csv", 5.0f);
+    }
     else if (key == KEY_F1 && overlay_)
     {
         overlay_->Toggle();
@@ -554,8 +566,83 @@ void Game::ResetToSpawn()
     URHO3D_LOGINFO("Reset to spawn");
 }
 
+void Game::StartTelemetry(const ea::string& path, float seconds)
+{
+    if (!player_ || telemetryActive_)
+        return;
+
+    telemetryPath_ = path;
+    telemetryLimit_ = seconds;
+    telemetryElapsed_ = 0.0f;
+    telemetryRows_.clear();
+    telemetryRows_.push_back(
+        "t,x,y,z,modelVx,modelVz,measVx,measVy,measVz,controllerVy,onGround,skiing,thrusting,"
+        "slope,probe,probeDistance,energy");
+
+    telemetryActive_ = true;
+    // Only when the run exists to make the recording: a player pressing the record key keeps playing.
+    telemetryQuitsWhenDone_ = options_.headless_ && options_.metricsPath_.empty();
+    URHO3D_LOGINFO("Telemetry: recording to '{}'", telemetryPath_.c_str());
+}
+
+void Game::SampleTelemetry(float timeStep)
+{
+    if (!telemetryActive_ || !player_)
+        return;
+
+    telemetryElapsed_ += timeStep;
+
+    const Vector3 position = player_->GetPosition();
+    const Vector3 measured = player_->GetMeasuredVelocity();
+    const Vector3 model = player_->GetModelVelocity();
+
+    telemetryRows_.push_back(Format(
+        "%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.1f,%d,%.3f,%.2f",
+        telemetryElapsed_, position.x_, position.y_, position.z_,
+        model.x_, model.z_, measured.x_, measured.y_, measured.z_,
+        player_->GetVerticalVelocity(), player_->IsOnGround() ? 1 : 0,
+        player_->IsSkiing() ? 1 : 0, player_->IsThrusting() ? 1 : 0,
+        player_->GetSlopeDegrees(), player_->HasGroundNormal() ? 1 : 0,
+        player_->GetGroundDistance(), player_->GetEnergy()));
+
+    // A run that is never stopped would grow without bound, so the end of the window is also the
+    // point at which it is written out.
+    if (telemetryLimit_ > 0.0f && telemetryElapsed_ >= telemetryLimit_)
+        StopTelemetry();
+}
+
+void Game::StopTelemetry()
+{
+    if (!telemetryActive_)
+        return;
+
+    telemetryActive_ = false;
+
+    File file(context_, telemetryPath_, FILE_WRITE);
+    if (!file.IsOpen())
+    {
+        URHO3D_LOGERROR("Telemetry: could not write '{}'", telemetryPath_.c_str());
+        return;
+    }
+
+    for (const ea::string& row : telemetryRows_)
+    {
+        file.Write(row.c_str(), row.length());
+        file.Write("\n", 1);
+    }
+
+    URHO3D_LOGINFO("Telemetry: wrote {} samples to '{}'", telemetryRows_.size() - 1,
+        telemetryPath_.c_str());
+
+    if (telemetryQuitsWhenDone_)
+        Quit();
+}
+
 void Game::Quit()
 {
+    // A recording that was still running when the game ended is still worth having.
+    StopTelemetry();
+
     auto* engine = GetSubsystem<Engine>();
     if (engine)
         engine->Exit();

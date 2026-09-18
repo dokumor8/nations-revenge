@@ -234,6 +234,9 @@ void PlayerController::FixedUpdate(float timeStep)
     }
 
     // The horizontal displacement of this step. The vertical axis belongs to the controller.
+    // Last, because it is a correction to whatever the rest of the model decided this step.
+    ApplyWallSlide(timeStep);
+
     controller_->SetWalkIncrement(
         Vector3(horizontalVelocity_.x_ * timeStep, 0.0f, horizontalVelocity_.z_ * timeStep));
 
@@ -413,6 +416,46 @@ void PlayerController::ApplySlopeFollow(float dt)
     const Vector3 along = velocity - groundNormal_ * velocity.DotProduct(groundNormal_);
     horizontalVelocity_ = Vector3(along.x_, 0.0f, along.z_);
     SetVerticalVelocity(along.y_ * Tuning::SlopeFollowMargin);
+}
+
+void PlayerController::ApplyWallSlide(float dt)
+{
+    // The controller refuses to move the character into a wall, but the model never hears about it:
+    // its velocity carries on growing while the character stands still, and the moment the wall is
+    // cleared all of that fires out at once. Flying against a wall is the clearest case, because
+    // thrust and air control both keep feeding it.
+    //
+    // Probing along the direction of travel and taking the into-wall component out as it appears
+    // means the model can only ever hold speed the character could actually be moving at. What is
+    // left over slides along the wall, which is what should happen.
+    auto* physics = node_->GetScene() ? node_->GetScene()->GetComponent<PhysicsWorld>() : nullptr;
+    if (!physics)
+        return;
+
+    const Vector3 horizontal(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_);
+    const float speed = horizontal.Length();
+    if (speed < 0.5f)
+        return;
+
+    const Vector3 direction = horizontal / speed;
+    const Vector3 origin = node_->GetWorldPosition() + Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f);
+    const float reach = speed * dt + 0.35f;
+
+    PhysicsRaycastResult result;
+    physics->RaycastSingle(result, Ray(origin, direction), reach, Layer::World);
+    if (!result.body_)
+        return;
+
+    const Vector3 normal = result.normal_;
+    // Floors and ceilings are not walls; the slope handling deals with ground.
+    if (Abs(normal.DotProduct(Vector3::UP)) > 0.7f)
+        return;
+
+    const float into = horizontal.DotProduct(normal);
+    if (into >= 0.0f)
+        return;
+
+    horizontalVelocity_ -= normal * into;
 }
 
 void PlayerController::ApplyAirborne(float dt, const Vector3& wishDirection)

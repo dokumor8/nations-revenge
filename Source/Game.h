@@ -63,6 +63,10 @@ struct GameOptions
     /// runs cannot inject input and the menu is otherwise impossible to look at from a script, which
     /// is how its layout shipped broken once already.
     bool debugMenu_{};
+    /// Record per-frame movement telemetry here. Empty means no recording.
+    ea::string telemetryPath_;
+    /// Stop recording after this many seconds. Zero records until the game exits.
+    float telemetrySeconds_{};
     JetpackModel jetpackModel_{Tuning::DefaultJetpackModel};
 };
 
@@ -101,6 +105,11 @@ private:
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
 
     void ResetToSpawn();
+
+    /// Start recording movement telemetry. Called from --telemetry and from the record key.
+    void StartTelemetry(const ea::string& path, float seconds);
+    void StopTelemetry();
+    void SampleTelemetry(float timeStep);
     void Quit();
 
     GameOptions options_;
@@ -137,6 +146,12 @@ private:
     bool viewportCreated_{};
     bool overlayCreated_{};
     bool debugMenuOpened_{};
+    ea::vector<ea::string> telemetryRows_;
+    ea::string telemetryPath_;
+    float telemetryElapsed_{};
+    float telemetryLimit_{};
+    bool telemetryActive_{};
+    bool telemetryQuitsWhenDone_{};
     bool metricsStarted_{};
     bool metricsReported_{};
     unsigned frameCount_{};

@@ -147,6 +147,14 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         { InputPhase{ 3.5f, Intent(0.0f, 0.0f, true) } },
         3.5f, 0.2f, Vector3::ZERO, 0.0167f, 1.8f });
 
+    // Fly against the pipe's near-vertical end with the jetpack held: does the speed stay real?
+    maneuvers.push_back(Maneuver{
+        "wall_fly",
+        "Jetpack into the pipe's steep end for 3 s: does horizontal speed stay believable?",
+        Vector3(110.0f, -30.0f, -60.0f), 90.0f,
+        { InputPhase{ 3.0f, Intent(1.0f, 0.0f, false, true) } },
+        3.0f, 0.4f, Vector3(18.0f, 0.0f, 0.0f), 0.05f });
+
     // Ski into the half-pipe's steep wall: climb it and launch, or stick to it.
     maneuvers.push_back(Maneuver{
         "wall_grind",

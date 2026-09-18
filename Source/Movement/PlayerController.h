@@ -80,6 +80,8 @@ public:
     bool IsSkiing() const { return skiing_; }
     /// Whether the ground probe found a surface this step, and the angle it reported. Diagnostic.
     bool HasGroundNormal() const { return groundNormalValid_; }
+    /// Distance the ground probe found, for diagnostics.
+    float GetGroundDistance() const { return groundDistance_; }
     bool IsThrusting() const { return thrusting_; }
     float GetSlopeDegrees() const { return slopeDegrees_; }
     float GetEnergy() const { return energy_; }
@@ -115,6 +117,8 @@ private:
     void ApplyLandingDamage(float fallSpeed);
     /// Keep the character on the surface it is descending. See the definition for why.
     void ApplySlopeFollow(float dt);
+    /// Remove the part of the model velocity that is driving into a wall. See the definition.
+    void ApplyWallSlide(float dt);
     void ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input);
 
     /// Set the controller's internal vertical velocity outright.

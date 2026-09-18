@@ -54,6 +54,8 @@ public:
         parser.add_option("--frames", frames_, "Frames to render before the screenshot");
         parser.add_option("--jetpack", jetpack_, "Jetpack model: ViewDirected or VerticalThrust");
         parser.add_option("--spawn", spawn_, "Override the spawn point: x,y,z,yaw (for screenshots)");
+        parser.add_option("--telemetry", telemetry_, "Record per-frame movement telemetry to this CSV");
+        parser.add_option("--telemetry-seconds", telemetrySeconds_, "Stop recording after this long");
         parser.add_flag("--debug-menu", debugMenu_,
             "Open the station menu as soon as a station is in view (for screenshots and UI work)");
         parser.add_option("--fast-forward", fastForward_,
@@ -80,6 +82,18 @@ public:
             options.fastForward_ = fastForward_;
 
         options.debugMenu_ = debugMenu_;
+
+        if (!telemetry_.empty())
+        {
+            options.telemetryPath_ = ea::string(telemetry_.c_str());
+            options.telemetrySeconds_ = telemetrySeconds_;
+        }
+
+        if (!telemetry_.empty())
+        {
+            options.telemetryPath_ = ea::string(telemetry_.c_str());
+            options.telemetrySeconds_ = telemetrySeconds_;
+        }
 
         if (!spawn_.empty())
         {
@@ -119,6 +133,8 @@ private:
     int fastForward_{};
     std::string spawn_;
     bool debugMenu_{};
+    std::string telemetry_;
+    float telemetrySeconds_{};
     std::string jetpack_{};
     SharedPtr<Nr::Game> game_;
 };

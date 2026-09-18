@@ -41,7 +41,7 @@ inline constexpr float PlayerEyeHeight = 1.62f;
 /// @{
 /// Steepest slope the character can walk up. Skiing has no such limit: everything short of a wall
 /// is skiable, even where doing so makes little sense.
-inline constexpr float WalkMaxSlopeDegrees = 45.0f;
+inline constexpr float WalkMaxSlopeDegrees = 60.0f;
 inline constexpr float WalkSpeed = 7.0f;
 inline constexpr float WalkAccel = 55.0f;
 inline constexpr float WalkFriction = 9.0f;
