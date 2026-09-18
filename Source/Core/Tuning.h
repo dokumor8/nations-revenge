@@ -27,7 +27,7 @@ namespace Tuning
 /// @{
 /// Must match the gravity given to the character controller, since the controller integrates the
 /// vertical axis internally (see Movement/PlayerController.cpp for the split of responsibility).
-inline constexpr float Gravity = 14.0f;
+inline constexpr float Gravity = 24.0f;
 /// @}
 
 /// Player body. ///
@@ -77,7 +77,7 @@ inline constexpr float LandingMinimumSlopeDegrees = 8.0f;
 /// bites at 30 m/s of momentum (you can carve a line in the air) while never being a way to
 /// accelerate past what the terrain gives you.
 /// @{
-inline constexpr float AirControlAccel = 10.0f;
+inline constexpr float AirControlAccel = 5.0f;
 /// Zero means uncapped. Airborne WASD is meant to be able to build serious speed; what limits the
 /// player is how long they can stay in the air and how much fuel they have, not a ceiling here.
 inline constexpr float AirControlMaxSpeed = 0.0f;
@@ -96,10 +96,10 @@ inline constexpr JetpackModel DefaultJetpackModel = JetpackModel::VerticalThrust
 /// feel is (JetpackAscentAccel - Gravity). With the default gravity of 14: anything at or below 14
 /// cannot lift off at all, 26 gives a net 12 m/s^2, and 40 would feel markedly lighter. This is the
 /// single most important number for how the jetpack feels.
-inline constexpr float JetpackAscentAccel = 26.0f;
+inline constexpr float JetpackAscentAccel = 35.0f;
 /// Terminal climb rate, so thrust cannot accelerate forever. Rarely reached: the tank usually runs
 /// out first.
-inline constexpr float JetpackMaxAscentSpeed = 40.0f;
+inline constexpr float JetpackMaxAscentSpeed = 1000.0f;
 /// How hard the view-directed model pushes you along the horizontal part of your view direction.
 inline constexpr float JetpackHorizontalAccel = 14.0f;
 /// Ceiling on the speed that push can build up to. Without it the view-directed model accelerates
@@ -108,19 +108,19 @@ inline constexpr float JetpackMaxHorizontalSpeed = 0.0f;
 /// Flying: while thrust is held, WASD gets more authority than a plain glide, which is what makes
 /// "hold jetpack and W" read as flying up and forwards rather than drifting.
 /// @{
-inline constexpr float JetpackFlyAccel = 20.0f;
+inline constexpr float JetpackFlyAccel = 6.0f;
 /// Zero means uncapped, as above.
 inline constexpr float JetpackFlyMaxSpeed = 0.0f;
 /// @}
 inline constexpr float JetpackMaxEnergy = 100.0f;
-inline constexpr float JetpackDrainPerSecond = 40.0f;
-inline constexpr float JetpackRegenPerSecond = 22.0f;
-inline constexpr float JetpackRegenDelay = 0.55f;
+inline constexpr float JetpackDrainPerSecond = 20.0f;
+inline constexpr float JetpackRegenPerSecond = 100.0f; // Temp value to wait less while debugging. Should be smaller than drain.
+inline constexpr float JetpackRegenDelay = 0.3f;
 /// @}
 
 /// Jump. ///
 /// @{
-inline constexpr float JumpSpeed = 8.5f;
+inline constexpr float JumpSpeed = 1000000.0f; // Caps vertical speed. Make sure jump itself is never used, only jetpack
 inline constexpr float JumpCooldown = 0.30f;
 /// @}
 
