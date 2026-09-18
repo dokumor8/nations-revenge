@@ -34,6 +34,9 @@ struct Maneuver
     Vector3 startVelocity_;
     /// Seconds between trace lines during the run. Lower it to look at a single moment closely.
     float traceInterval_{0.5f};
+    /// Seconds to wait before tracing at all, so a long fall can be skipped and the landing itself
+    /// examined frame by frame.
+    float traceFrom_{0.0f};
 };
 
 /// The maneuvers for the development sandbox. Their start positions match that level's geometry.

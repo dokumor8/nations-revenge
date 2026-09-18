@@ -120,7 +120,12 @@ inline constexpr float JetpackRegenDelay = 0.3f;
 
 /// Jump. ///
 /// @{
-inline constexpr float JumpSpeed = 1000000.0f; // Caps vertical speed. Make sure jump itself is never used, only jetpack
+/// Upward velocity given by a jump.
+///
+/// This is NOT the rise clamp. The clamp is JetpackMaxAscentSpeed, which the controller is given
+/// separately; the jetpack can be uncapped without touching this. Setting this enormous does not
+/// uncap the jetpack - it makes the jump key fire the player upward at that many m/s.
+inline constexpr float JumpSpeed = 8.5f;
 inline constexpr float JumpCooldown = 0.30f;
 /// @}
 

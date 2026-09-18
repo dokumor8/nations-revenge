@@ -33,6 +33,7 @@ public:
         float metallic = 0.0f, const Color& emissive = Color::BLACK);
 
     SharedPtr<Material> ground_;
+    SharedPtr<Material> terrain_;
     SharedPtr<Material> track_;
     SharedPtr<Material> ramp_;
     SharedPtr<Material> structure_;

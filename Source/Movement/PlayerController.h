@@ -111,6 +111,8 @@ private:
     bool ApplyLandingProjection(float fallSpeed);
     /// Charge health for a hard landing that was not redirected. See Tuning::FallDamageSpeed.
     void ApplyLandingDamage(float fallSpeed);
+    /// Keep the character on the surface it is descending. See the definition for why.
+    void ApplySlopeFollow(float dt);
     void ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input);
 
     /// Set the controller's internal vertical velocity outright.

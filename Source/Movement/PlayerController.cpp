@@ -49,17 +49,23 @@ void PlayerController::EnsureInitialized()
     controller_->SetOffset(Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
     controller_->SetStepHeight(0.5f);
     controller_->SetMaxSlope(60.0f);
-    controller_->SetJumpSpeed(Tuning::JetpackMaxAscentSpeed);
     controller_->SetCollisionLayerAndMask(Layer::Player,
         Layer::World | Layer::Enemy | Layer::Trigger);
 
+    // One call does two jobs, and the order matters.
+    //
     // Bullet initialises its "jump axis" to +Z (its own Z-up convention) and setUp() does not
     // correct it, while stepUp() applies the whole vertical offset along that axis. Left alone, the
     // engine's vertical motion comes out as forward motion. A jump call with an explicit vector is
-    // the only way to set the axis. It also overwrites the rise clamp with the jump's own speed, so
-    // the clamp is set again after it, and the velocity it applied is cleared.
-    controller_->Jump(Vector3(0.0f, Tuning::JumpSpeed, 0.0f));
-    controller_->SetJumpSpeed(Tuning::JetpackMaxAscentSpeed);
+    // the only way to set the axis.
+    //
+    // It is also what sets the rise clamp, because it assigns Bullet's m_jumpSpeed outright. Doing
+    // it with SetJumpSpeed afterwards does NOT work: the rbfx wrapper caches the value and skips the
+    // call when it looks unchanged, so the clamp silently stays at whatever the jump set it to -
+    // which capped the jetpack and the jump at the same low speed.
+    //
+    // The velocity the call also applies is cleared immediately, so nothing is launched.
+    controller_->Jump(Vector3(0.0f, Tuning::JetpackMaxAscentSpeed, 0.0f));
     controller_->SetLinearVelocity(Vector3::ZERO);
 
     // Subscribed after the character controller has subscribed to the same event, so this runs
@@ -349,6 +355,38 @@ void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)
     }
 
     horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::SkiFriction * dt);
+
+    ApplySlopeFollow(dt);
+}
+
+void PlayerController::ApplySlopeFollow(float dt)
+{
+    // Hold the character onto the surface it is descending.
+    //
+    // The controller drops by at most one step height per step, so on a steep face at speed the
+    // ground falls away faster than it can follow: the character leaves the surface, falls for a few
+    // frames, lands again and reads as a bounce right after a hard landing. Feeding the controller
+    // the rate at which the slope descends closes the gap, because its drop is (step offset + its
+    // own fall speed this step) and the step offset alone is not enough.
+    //
+    // Only ever pushes downhill, so it cannot fight a launch: on an upslope the downhill direction
+    // is behind the player and this does nothing, which is what keeps ramps working.
+    if (!groundNormalValid_)
+        return;
+
+    const Vector3 down(0.0f, -1.0f, 0.0f);
+    Vector3 downhill = down - groundNormal_ * down.DotProduct(groundNormal_);
+    downhill.y_ = 0.0f;
+    if (downhill.LengthSquared() < 1e-6f)
+        return;
+
+    downhill.Normalize();
+    const float alongDownhill = horizontalVelocity_.DotProduct(downhill);
+    if (alongDownhill <= 0.0f)
+        return;
+
+    const float slopeTangent = tanf(slopeDegrees_ * M_DEGTORAD);
+    SetVerticalVelocity(-alongDownhill * slopeTangent);
 }
 
 void PlayerController::ApplyAirborne(float dt, const Vector3& wishDirection)

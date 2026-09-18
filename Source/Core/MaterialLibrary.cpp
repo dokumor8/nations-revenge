@@ -28,6 +28,9 @@ MaterialLibrary::MaterialLibrary(Context* context)
     // Separated in both brightness and hue on purpose: telling the skiable surface apart from the
     // props at 30 m/s is the difference between a readable map and a grey soup.
     ground_ = CreateSolid(context, Color(0.30f, 0.30f, 0.28f), 0.95f);
+    // Grass over rock: greener than the flat test ground, so a hill reads as a hill and not as a
+    // slightly taller patch of the same floor.
+    terrain_ = CreateSolid(context, Color(0.34f, 0.44f, 0.24f), 0.95f);
     track_ = CreateSolid(context, Color(0.50f, 0.52f, 0.55f), 0.85f);
     ramp_ = CreateSolid(context, Color(0.72f, 0.58f, 0.30f), 0.80f);
     structure_ = CreateSolid(context, Color(0.46f, 0.36f, 0.28f), 0.75f, 0.2f);
@@ -36,6 +39,7 @@ MaterialLibrary::MaterialLibrary(Context* context)
     goal_ = CreateSolid(context, Color(1.00f, 0.35f, 0.20f), 0.40f, 0.0f, Color(0.80f, 0.20f, 0.05f));
 
     materials_["ground"] = ground_;
+    materials_["terrain"] = terrain_;
     materials_["track"] = track_;
     materials_["ramp"] = ramp_;
     materials_["structure"] = structure_;

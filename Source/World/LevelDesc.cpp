@@ -18,6 +18,7 @@
 #include "Core/MaterialLibrary.h"
 #include "Loadout/Loadout.h"
 #include "World/TargetDummy.h"
+#include "World/TerrainBuilder.h"
 
 namespace Nr
 {
@@ -42,6 +43,23 @@ Color ReadColor(const JSONValue& value, const Color& fallback)
 ea::string ReadString(const JSONValue& value, const ea::string& fallback)
 {
     return value.IsString() ? value.GetString() : fallback;
+}
+
+/// A heightmap block. Every field has a default, so a level can say just "terrain": { "position":
+/// [...] } and get something reasonable rather than an error.
+TerrainDesc ReadTerrain(const JSONValue& entry)
+{
+    TerrainDesc terrain;
+    terrain.name_ = ReadString(entry.Get("name"), "Terrain");
+    terrain.position_ = ReadVector3(entry.Get("position"), Vector3::ZERO);
+    terrain.size_ = entry.Get("size").GetInt(terrain.size_);
+    terrain.spacing_ = entry.Get("spacing").GetFloat(terrain.spacing_);
+    terrain.amplitude_ = entry.Get("amplitude").GetFloat(terrain.amplitude_);
+    terrain.octaves_ = entry.Get("octaves").GetInt(terrain.octaves_);
+    terrain.seed_ = entry.Get("seed").GetUInt(terrain.seed_);
+    terrain.frequency_ = entry.Get("frequency").GetFloat(terrain.frequency_);
+    terrain.material_ = ReadString(entry.Get("material"), terrain.material_);
+    return terrain;
 }
 
 Material* ResolveMaterial(const JSONValue& box, MaterialLibrary& materials)
@@ -202,12 +220,16 @@ void BuildEnvironment(Scene* scene, const LevelDesc& desc)
     const float minHeight = desc.GetMinHeight();
     const float minZ = desc.GetMinZ();
     const float maxZ = desc.GetMaxZ();
+    // The zone decides ambient light and fog, so it has to cover the heightmap as well as the props.
+    // Keep the old -600..600 floor so existing levels render exactly as before, then widen for
+    // anything further out — a terrain is allowed to sit well away from the origin.
+    const float minX = Min(desc.GetMinX(), -600.0f);
+    const float maxX = Max(desc.GetMaxX(), 600.0f);
 
     Node* zoneNode = scene->CreateChild("Zone");
     auto* zone = zoneNode->CreateComponent<Zone>();
-    zone->SetBoundingBox(BoundingBox(
-        Vector3(-600.0f, minHeight - 200.0f, minZ - 300.0f),
-        Vector3(600.0f, minHeight + 600.0f, maxZ + 300.0f)));
+    zone->SetBoundingBox(BoundingBox(Vector3(minX, minHeight - 200.0f, minZ - 300.0f),
+        Vector3(maxX, minHeight + 600.0f, maxZ + 300.0f)));
     zone->SetAmbientColor(desc.ambientColor_);
     zone->SetFogColor(desc.fogColor_);
     zone->SetFogStart(desc.fogStart_);
@@ -277,6 +299,20 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
             }
 
             tracks_.push_back(track);
+        }
+    }
+
+    // A single "terrain" object is the common case, but accepting an array costs nothing and leaves
+    // room for a level made of more than one heightmap.
+    const JSONValue& terrain = root.Get("terrain");
+    if (terrain.IsObject())
+        terrains_.push_back(ReadTerrain(terrain));
+    else if (terrain.IsArray())
+    {
+        for (unsigned i = 0; i < terrain.Size(); ++i)
+        {
+            if (terrain[i].IsObject())
+                terrains_.push_back(ReadTerrain(terrain[i]));
         }
     }
 
@@ -358,8 +394,9 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
     if (tracks_.empty())
         URHO3D_LOGERROR("Level '{}' defines no terrain profiles — the player will fall forever", name_);
 
-    URHO3D_LOGINFO("Level '{}' loaded: {} terrain profiles, {} boxes, {} cylinders, {} targets, {} stations",
-        name_, tracks_.size(), boxes_.size(), cylinders_.size(), targets_.size(), stations_.size());
+    URHO3D_LOGINFO(
+        "Level '{}' loaded: {} terrain profiles, {} terrain heightmaps, {} boxes, {} cylinders, {} targets, {} stations",
+        name_, tracks_.size(), terrains_.size(), boxes_.size(), cylinders_.size(), targets_.size(), stations_.size());
     return true;
 }
 
@@ -405,6 +442,8 @@ float LevelDesc::GetMinHeight() const
         value = Min(value, box.position_.y_ - box.size_.y_ * 0.5f);
     for (const TargetDesc& target : targets_)
         value = Min(value, target.position_.y_ - target.size_.y_ * 0.5f);
+    for (const TerrainDesc& terrain : terrains_)
+        value = Min(value, terrain.position_.y_ - terrain.amplitude_ * 0.5f);
     return value;
 }
 
@@ -418,6 +457,52 @@ float LevelDesc::GetMaxHeight() const
         value = Max(value, box.position_.y_ + box.size_.y_ * 0.5f);
     for (const TargetDesc& target : targets_)
         value = Max(value, target.position_.y_ + target.size_.y_ * 0.5f);
+    for (const TerrainDesc& terrain : terrains_)
+        value = Max(value, terrain.position_.y_ + terrain.amplitude_ * 0.5f);
+    return value;
+}
+
+float LevelDesc::GetMinX() const
+{
+    float value = 0.0f;
+    for (const TrackDesc& track : tracks_)
+    {
+        if (track.axis_ == TrackDesc::Axis::AlongZ)
+            value = Min(value, track.offset_.x_ - track.width_ * 0.5f);
+        else
+        {
+            for (const Vector2& point : track.profile_)
+                value = Min(value, point.x_);
+        }
+    }
+    for (const BoxDesc& box : boxes_)
+        value = Min(value, box.position_.x_ - box.size_.x_ * 0.5f);
+    for (const TargetDesc& target : targets_)
+        value = Min(value, target.position_.x_ - target.size_.x_ * 0.5f);
+    for (const TerrainDesc& terrain : terrains_)
+        value = Min(value, terrain.position_.x_);
+    return value;
+}
+
+float LevelDesc::GetMaxX() const
+{
+    float value = 0.0f;
+    for (const TrackDesc& track : tracks_)
+    {
+        if (track.axis_ == TrackDesc::Axis::AlongZ)
+            value = Max(value, track.offset_.x_ + track.width_ * 0.5f);
+        else
+        {
+            for (const Vector2& point : track.profile_)
+                value = Max(value, point.x_);
+        }
+    }
+    for (const BoxDesc& box : boxes_)
+        value = Max(value, box.position_.x_ + box.size_.x_ * 0.5f);
+    for (const TargetDesc& target : targets_)
+        value = Max(value, target.position_.x_ + target.size_.x_ * 0.5f);
+    for (const TerrainDesc& terrain : terrains_)
+        value = Max(value, terrain.position_.x_ + (float)terrain.size_ * terrain.spacing_);
     return value;
 }
 
@@ -440,6 +525,8 @@ float LevelDesc::GetMinZ() const
         value = Min(value, box.position_.z_ - box.size_.z_ * 0.5f);
     for (const TargetDesc& target : targets_)
         value = Min(value, target.position_.z_ - target.size_.z_ * 0.5f);
+    for (const TerrainDesc& terrain : terrains_)
+        value = Min(value, terrain.position_.z_);
     return value;
 }
 
@@ -462,6 +549,8 @@ float LevelDesc::GetMaxZ() const
         value = Max(value, box.position_.z_ + box.size_.z_ * 0.5f);
     for (const TargetDesc& target : targets_)
         value = Max(value, target.position_.z_ + target.size_.z_ * 0.5f);
+    for (const TerrainDesc& terrain : terrains_)
+        value = Max(value, terrain.position_.z_ + (float)terrain.size_ * terrain.spacing_);
     return value;
 }
 
@@ -486,6 +575,11 @@ void BuildLevel(Context* context, Scene* scene, const LevelDesc& desc, MaterialL
 
     for (const TrackDesc& track : desc.tracks_)
         BuildTrack(scene, track, materials.track_.Get());
+
+    // Heightmap terrain is real ground: both the drawn hills and the collision under them. It is kept
+    // separate from the profiles because the profiles are cross-sections and this is a field.
+    for (const TerrainDesc& terrain : desc.terrains_)
+        BuildTerrain(context, scene, terrain, materials.Get(terrain.material_));
 
     for (const BoxDesc& box : desc.boxes_)
     {

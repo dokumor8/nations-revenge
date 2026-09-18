@@ -91,7 +91,7 @@ void MetricsRunner::Step(float timeStep)
     topSpeed_ = Max(topSpeed_, player_->GetMeasuredSpeed());
 
     traceTimer_ -= timeStep;
-    if (traceTimer_ <= 0.0f)
+    if (traceTimer_ <= 0.0f && elapsed_ >= maneuver.traceFrom_)
     {
         traceTimer_ = maneuver.traceInterval_;
         const Vector3 position = player_->GetPosition();

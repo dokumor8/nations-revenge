@@ -109,6 +109,15 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         { InputPhase{ 4.0f, Intent(0.0f, 0.0f, true) } },
         4.0f, 0.2f, Vector3::ZERO, 0.1f });
 
+    // The reported landing bounce: drop onto a steep face holding ski and forward, traced one line
+    // per fixed step from just before the impact.
+    maneuvers.push_back(Maneuver{
+        "land_bounce",
+        "Drop 60 m onto a steep pipe wall: stay glued, or float off?",
+        Vector3(46.0f, 60.0f, -60.0f), 90.0f,
+        { InputPhase{ 4.0f, Intent(0.0f, 0.0f, true) } },
+        4.0f, 0.2f, Vector3::ZERO, 0.0167f, 2.4f });
+
     // The half-pipe: narrower, steeper and more curved than the basin, so the transition matters
     // more than the slope.
     maneuvers.push_back(Maneuver{

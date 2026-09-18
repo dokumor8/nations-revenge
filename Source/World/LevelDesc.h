@@ -75,6 +75,31 @@ struct StationDesc
     bool locked_{};
 };
 
+/// A heightmap terrain: real ground with hills to fly over, land on and get launched by.
+///
+/// The profiles above are extruded cross-sections and can only ever vary along one axis, which is why
+/// they are all gentle and uniform. A heightmap varies in both directions, so a single block can hold
+/// a whole field of hills.
+struct TerrainDesc
+{
+    ea::string name_{"Terrain"};
+    /// World position of the terrain's minimum corner (min x, min z). y is the height datum the
+    /// amplitude is centred on.
+    Vector3 position_;
+    /// Quads per side. The heightmap gets size+1 samples so the far edge lands exactly size*spacing
+    /// from the corner, matching the arithmetic a level author writes down.
+    int size_{256};
+    /// Metres between neighbouring vertices.
+    float spacing_{4.0f};
+    /// Peak-to-trough height in metres, centred on position_.y_.
+    float amplitude_{70.0f};
+    int octaves_{4};
+    unsigned seed_{1};
+    /// Noise cycles across the whole terrain.
+    float frequency_{1.5f};
+    ea::string material_{"terrain"};
+};
+
 /// A piece of skiable ground, as a polyline extruded across the other horizontal axis.
 ///
 /// A profile rather than a heightmap or a pile of hand-placed boxes, because the thing this game is
@@ -120,6 +145,7 @@ struct LevelDesc
     float fogEnd_{600.0f};
 
     ea::vector<TrackDesc> tracks_;
+    ea::vector<TerrainDesc> terrains_;
     ea::vector<BoxDesc> boxes_;
     ea::vector<CylinderDesc> cylinders_;
     ea::vector<TargetDesc> targets_;
@@ -132,6 +158,8 @@ struct LevelDesc
     /// Extents of the level, used to size the lighting zone. Measured from every profile and prop.
     float GetMinHeight() const;
     float GetMaxHeight() const;
+    float GetMinX() const;
+    float GetMaxX() const;
     float GetMinZ() const;
     float GetMaxZ() const;
 };
