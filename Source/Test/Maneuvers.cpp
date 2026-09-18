@@ -31,13 +31,14 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         { InputPhase{ 6.0f, Intent(1.0f) } },
         6.0f });
 
+
     // Flat ground, skiing: must NOT be a speed source, or slopes stop mattering.
     maneuvers.push_back(Maneuver{
         "ski_straight",
-        "Flat-ground skiing: should settle near walking pace, not accelerate away",
+        "Flat-ground skiing from walking pace: does it hold what it had?",
         Vector3(0.0f, 0.4f, -250.0f), 0.0f,
         { InputPhase{ 8.0f, Intent(1.0f, 0.0f, true) } },
-        8.0f });
+        8.0f, 0.6f, Vector3(0.0f, 0.0f, 7.0f), 0.5f });
 
     // The downhill into the valley and back out: the core of the movement pillar.
     maneuvers.push_back(Maneuver{
@@ -45,7 +46,7 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         "Speed gained down the slope and whether the valley returns it",
         Vector3(0.0f, 0.4f, -80.0f), 0.0f,
         { InputPhase{ 10.0f, Intent(1.0f, 0.0f, true) } },
-        10.0f });
+        10.0f, 0.6f, Vector3(0.0f, 0.0f, 7.0f), 0.5f });
 
     // Off the lip: momentum, launch angle and landing distance in one number.
     maneuvers.push_back(Maneuver{
@@ -53,7 +54,7 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         "Downhill into the launch ramp: peak height and distance flown",
         Vector3(0.0f, 0.4f, -80.0f), 0.0f,
         { InputPhase{ 17.0f, Intent(1.0f, 0.0f, true) } },
-        17.0f });
+        17.0f, 0.6f, Vector3(0.0f, 0.0f, 7.0f), 0.5f });
 
     // Straight up: how much height a full energy bar buys.
     maneuvers.push_back(Maneuver{
@@ -136,6 +137,14 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         { InputPhase{ 1.9f, Intent(0.0f) },
           InputPhase{ 4.0f, Intent(0.0f, 0.0f, false, true) } },
         6.0f, 0.2f, Vector3::ZERO, 0.2f });
+
+    // Ski into the half-pipe's steep wall: climb it and launch, or stick to it.
+    maneuvers.push_back(Maneuver{
+        "wall_grind",
+        "30 m/s into the half-pipe's steep wall: does the character climb it or stick?",
+        Vector3(85.0f, -39.0f, -60.0f), 90.0f,
+        { InputPhase{ 3.0f, Intent(0.0f, 0.0f, true) } },
+        3.0f, 0.6f, Vector3(30.0f, 0.0f, 0.0f), 0.05f });
 
     // A plain jump, for comparison with the jetpack's ascent.
     maneuvers.push_back(Maneuver{

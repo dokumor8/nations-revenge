@@ -184,12 +184,12 @@
       -20,
       -400
     ],
-    "size": 256,
+    "size": 128,
     "spacing": 4,
-    "amplitude": 70,
-    "octaves": 4,
+    "amplitude": 45,
+    "octaves": 5,
     "seed": 1,
-    "frequency": 1.5,
+    "frequency": 5.0,
     "material": "terrain"
   },
   "boxes": [

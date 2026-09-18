@@ -48,7 +48,9 @@ void PlayerController::EnsureInitialized()
     controller_->SetDiameter(Tuning::PlayerDiameter);
     controller_->SetOffset(Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
     controller_->SetStepHeight(0.5f);
-    controller_->SetMaxSlope(60.0f);
+    // Near-vertical surfaces count as ground. The game treats everything short of a true wall as
+    // skiable, even where skiing it makes little sense.
+    controller_->SetMaxSlope(89.0f);
     controller_->SetCollisionLayerAndMask(Layer::Player,
         Layer::World | Layer::Enemy | Layer::Trigger);
 
@@ -332,7 +334,7 @@ void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)
     // velocity is the slope under you. Gravity's component along the surface is what accumulates
     // into speed, and because momentum is preserved through the next airborne phase it is also what
     // makes a good launch possible.
-    if (groundNormalValid_ && slopeDegrees_ <= Tuning::SkiMaxSlopeDegrees)
+    if (groundNormalValid_)
     {
         const Vector3 gravity(0.0f, -Tuning::Gravity, 0.0f);
         Vector3 tangent = gravity - groundNormal_ * gravity.DotProduct(groundNormal_);
@@ -361,32 +363,36 @@ void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)
 
 void PlayerController::ApplySlopeFollow(float dt)
 {
-    // Hold the character onto the surface it is descending.
+    // Put the character's velocity into the surface it is touching.
     //
-    // The controller drops by at most one step height per step, so on a steep face at speed the
-    // ground falls away faster than it can follow: the character leaves the surface, falls for a few
-    // frames, lands again and reads as a bounce right after a hard landing. Feeding the controller
-    // the rate at which the slope descends closes the gap, because its drop is (step offset + its
-    // own fall speed this step) and the step offset alone is not enough.
+    // This is the whole of "grinding". The model only hands the controller a horizontal
+    // displacement, so without this a slope too steep to walk has nowhere for the momentum to go and
+    // the player simply sticks to it. Projecting the velocity onto the surface sends it along the
+    // slope instead: downhill that is the descent that keeps them glued, and uphill it is the climb
+    // that carries them up a wall and launches them over its edge.
     //
-    // Only ever pushes downhill, so it cannot fight a launch: on an upslope the downhill direction
-    // is behind the player and this does nothing, which is what keeps ramps working.
-    if (!groundNormalValid_)
+    // Both components are fed back next frame, so a velocity already lying in the surface comes out
+    // unchanged and nothing is lost twice. The one real loss is on the frame the player first
+    // reaches the slope, where the part driving them into it is absorbed, which is correct.
+    if (!groundNormalValid_ || !controller_)
         return;
 
-    const Vector3 down(0.0f, -1.0f, 0.0f);
-    Vector3 downhill = down - groundNormal_ * down.DotProduct(groundNormal_);
-    downhill.y_ = 0.0f;
-    if (downhill.LengthSquared() < 1e-6f)
+    // The frame a landing was redirected is already handled; projecting again would take a second
+    // bite out of the speed that redirect just produced.
+    if (!wasOnGround_)
         return;
 
-    downhill.Normalize();
-    const float alongDownhill = horizontalVelocity_.DotProduct(downhill);
-    if (alongDownhill <= 0.0f)
+    const Vector3 velocity(horizontalVelocity_.x_, controller_->GetLinearVelocity().y_,
+        horizontalVelocity_.z_);
+
+    // Moving away from the surface is a jump, a launch, or falling off an edge, and projecting
+    // would cancel exactly that.
+    if (velocity.DotProduct(groundNormal_) > 0.0f)
         return;
 
-    const float slopeTangent = tanf(slopeDegrees_ * M_DEGTORAD);
-    SetVerticalVelocity(-alongDownhill * slopeTangent);
+    const Vector3 along = velocity - groundNormal_ * velocity.DotProduct(groundNormal_);
+    horizontalVelocity_ = Vector3(along.x_, 0.0f, along.z_);
+    SetVerticalVelocity(along.y_);
 }
 
 void PlayerController::ApplyAirborne(float dt, const Vector3& wishDirection)

@@ -51,10 +51,11 @@ inline constexpr float WalkFriction = 9.0f;
 /// skiing at walking pace while leaving slopes as the only way to go genuinely fast.
 /// @{
 inline constexpr float SkiFriction = 0.02f;
-inline constexpr float SkiSteerAccel = 6.0f;
+/// Steering acceleration while skiing. Zero on purpose: while skiing the slope is the only thing
+/// allowed to change your speed, and WASD does nothing. Start moving by walking, then ski.
+inline constexpr float SkiSteerAccel = 0.0f;
 inline constexpr float SkiSteerMaxSpeed = 1.0f;
 inline constexpr float SkiSlopeFactor = 1.0f;
-inline constexpr float SkiMaxSlopeDegrees = 60.0f;
 /// @}
 
 /// Landing on a slope.
