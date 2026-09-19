@@ -64,6 +64,8 @@ struct GameOptions
     /// is how its layout shipped broken once already.
     bool debugMenu_{};
     /// Record per-frame movement telemetry here. Empty means no recording.
+    /// Start in the floating camera rather than at the character's eyes.
+    bool thirdPerson_{};
     ea::string telemetryPath_;
     /// Stop recording after this many seconds. Zero records until the game exits.
     float telemetrySeconds_{};
@@ -107,6 +109,10 @@ private:
     void ResetToSpawn();
 
     /// Start recording movement telemetry. Called from --telemetry and from the record key.
+    /// Switch the camera between the character's eyes and floating behind it.
+    void ToggleThirdPerson();
+    void CreateBody();
+
     void StartTelemetry(const ea::string& path, float seconds);
     void StopTelemetry();
     void SampleTelemetry(float timeStep);
@@ -116,6 +122,9 @@ private:
 
     SharedPtr<Scene> scene_;
     SharedPtr<MaterialLibrary> materials_;
+    /// The visible capsule shown in third person. Built on first use and hidden otherwise.
+    SharedPtr<Node> bodyNode_;
+    bool thirdPerson_{};
     SharedPtr<InputSource> input_;
     SharedPtr<ScriptedInputSource> scriptedInput_;
     SharedPtr<DebugOverlay> overlay_;

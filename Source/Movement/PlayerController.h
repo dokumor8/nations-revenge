@@ -49,6 +49,9 @@ public:
     // ---- driving it ----------------------------------------------------------------
 
     void SetInputSource(InputSource* source);
+    /// Float the camera behind the character instead of in its eyes.
+    void SetThirdPerson(bool enabled) { thirdPerson_ = enabled; }
+    bool IsThirdPerson() const { return thirdPerson_; }
 
     /// Place the player and clear all movement state. Used for spawning, respawns and by the
     /// metrics harness before every maneuver.
@@ -124,6 +127,7 @@ private:
     /// Set the controller's internal vertical velocity outright.
     void SetVerticalVelocity(float speed);
     void CreateCamera();
+    void UpdateCamera();
 
     WeakPtr<KinematicCharacterController> controller_;
     WeakPtr<Node> cameraNode_;
@@ -157,6 +161,9 @@ private:
     /// Distance to the surface the ground probe found, and whether skiing was held this step.
     float groundDistance_{};
     bool skiHeld_{};
+    bool thirdPerson_{};
+    /// How far down the character is moved this step to close a gap to the surface, in metres.
+    float gapCloseThisStep_{};
     /// The direction the player asked to move last step. The ground probe falls back to it when the
     /// character is standing still against a face, where there is no velocity to point a ray along.
     Vector3 lastWishDirection_;

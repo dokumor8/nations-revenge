@@ -1,5 +1,12 @@
 #include "Movement/PlayerController.h"
 
+namespace
+{
+/// How far above the capsule's feet the ground probe starts. The distance it reports is measured
+/// from there, so it is also the baseline for the gap to the surface.
+constexpr float GroundProbeOffset = 0.3f;
+}
+
 #include <Urho3D/Graphics/Camera.h>
 #include <Urho3D/IO/Log.h>
 #include <Urho3D/Physics/PhysicsEvents.h>
@@ -136,8 +143,7 @@ void PlayerController::WarpTo(const Vector3& position, float yaw)
     }
     skipMeasurement_ = true;
 
-    if (cameraNode_)
-        cameraNode_->SetRotation(Quaternion(pitch_, yaw_, 0.0f));
+    UpdateCamera();
 }
 
 void PlayerController::SetTestVelocity(const Vector3& velocity)
@@ -241,8 +247,9 @@ void PlayerController::FixedUpdate(float timeStep)
     // Last, because it is a correction to whatever the rest of the model decided this step.
     ApplyWallSlide(timeStep);
 
-    controller_->SetWalkIncrement(
-        Vector3(horizontalVelocity_.x_ * timeStep, 0.0f, horizontalVelocity_.z_ * timeStep));
+    controller_->SetWalkIncrement(Vector3(horizontalVelocity_.x_ * timeStep, -gapCloseThisStep_,
+        horizontalVelocity_.z_ * timeStep));
+    gapCloseThisStep_ = 0.0f;
 
     // Track how high above the ground the player has been, which is what the jetpack feel targets
     // are measured in.
@@ -258,8 +265,41 @@ void PlayerController::ApplyLook(const InputState& input)
     pitch_ = Clamp(pitch_ + input.lookPitch_ * Tuning::MouseSensitivity,
         -Tuning::MaxPitchDegrees, Tuning::MaxPitchDegrees);
 
-    if (cameraNode_)
-        cameraNode_->SetRotation(Quaternion(pitch_, yaw_, 0.0f));
+    UpdateCamera();
+}
+
+void PlayerController::UpdateCamera()
+{
+    if (!cameraNode_)
+        return;
+
+    const Quaternion look(pitch_, yaw_, 0.0f);
+    const Vector3 eye(0.0f, Tuning::PlayerEyeHeight - Tuning::PlayerHeight * 0.5f, 0.0f);
+
+    if (!thirdPerson_)
+    {
+        cameraNode_->SetPosition(eye);
+        cameraNode_->SetRotation(look);
+        return;
+    }
+
+    const Vector3 forward = look * Vector3::FORWARD;
+    float distance = Tuning::ThirdPersonDistance;
+
+    // Do not put the camera inside the world. Pulling it in to whatever it can see keeps it usable
+    // inside the half-pipe, where there is only a few metres of room behind the character.
+    auto* physics = node_->GetScene() ? node_->GetScene()->GetComponent<PhysicsWorld>() : nullptr;
+    if (physics)
+    {
+        const Vector3 origin = node_->GetWorldPosition() + Vector3(0.0f, Tuning::PlayerEyeHeight, 0.0f);
+        PhysicsRaycastResult result;
+        physics->RaycastSingle(result, Ray(origin, -forward), distance + 0.4f, Layer::World);
+        if (result.body_)
+            distance = Max(0.6f, result.distance_ - 0.4f);
+    }
+
+    cameraNode_->SetPosition(eye - forward * distance);
+    cameraNode_->SetRotation(look);
 }
 
 void PlayerController::UpdateGroundProbe()
@@ -276,7 +316,7 @@ void PlayerController::UpdateGroundProbe()
     }
 
     // Probe from just above the capsule's feet, so the hit is the surface actually being stood on.
-    const Vector3 origin = node_->GetWorldPosition() + Vector3(0.0f, 0.3f, 0.0f);
+    const Vector3 origin = node_->GetWorldPosition() + Vector3(0.0f, GroundProbeOffset, 0.0f);
     PhysicsRaycastResult result;
     physics->RaycastSingle(result, Ray(origin, Vector3::DOWN), 2.0f, Layer::World);
 
@@ -458,7 +498,18 @@ void PlayerController::ApplySlopeFollow(float dt)
 
     const Vector3 along = velocity - groundNormal_ * velocity.DotProduct(groundNormal_);
     horizontalVelocity_ = Vector3(along.x_, 0.0f, along.z_);
+
     SetVerticalVelocity(along.y_ * Tuning::SlopeFollowMargin);
+
+    // Close any gap to the surface, and do it as a DISPLACEMENT rather than a downward velocity.
+    // Driving the descent at the slope's own rate alone holds the character at whatever height it
+    // arrived at, so it skis along above the surface and only drops when skiing stops. But adding
+    // downward velocity to close the gap compounds: the velocity is fed back next frame and
+    // re-projected onto the slope, so it becomes along-slope speed and the character accelerates
+    // without bound. A displacement never enters that loop. It is handed to the controller with the
+    // walk increment, which is swept and stops at the surface, so it cannot push through anything.
+    const float gap = Max(0.0f, groundDistance_ - GroundProbeOffset);
+    gapCloseThisStep_ = Min(gap, Tuning::SkiStickPullMax * dt);
 }
 
 void PlayerController::ApplyWallSlide(float dt)

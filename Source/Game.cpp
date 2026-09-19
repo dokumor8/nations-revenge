@@ -13,6 +13,9 @@
 #include <Urho3D/Physics/KinematicCharacterController.h>
 #include <Urho3D/Physics/PhysicsEvents.h>
 #include <Urho3D/Physics/PhysicsWorld.h>
+#include <Urho3D/Graphics/Model.h>
+#include <Urho3D/Graphics/StaticModel.h>
+#include <Urho3D/Resource/ResourceCache.h>
 
 #include <Urho3D/Resource/Image.h>
 // Listed before Combat/Weapon.h below: that header declares a LogicComponent subclass without
@@ -112,6 +115,9 @@ void Game::Start()
     SubscribeToEvent(E_KEYDOWN, URHO3D_HANDLER(Game, HandleKeyDown));
     SubscribeToEvent(scene_->GetComponent<PhysicsWorld>(), E_PHYSICSPRESTEP,
         URHO3D_HANDLER(Game, HandlePhysicsPreStep));
+
+    if (options_.thirdPerson_)
+        ToggleThirdPerson();
 
     if (!options_.telemetryPath_.empty())
         StartTelemetry(options_.telemetryPath_, options_.telemetrySeconds_);
@@ -517,6 +523,10 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
         // player makes once and remembers forever.
         ResetToSpawn();
     }
+    else if (key == KEY_Z)
+    {
+        ToggleThirdPerson();
+    }
     else if (key == KEY_F2)
     {
         // Five seconds to the default place, which is what a person can produce and hand over.
@@ -631,6 +641,54 @@ void Game::StopTelemetry()
 
     if (telemetryQuitsWhenDone_)
         Quit();
+}
+
+void Game::ToggleThirdPerson()
+{
+    thirdPerson_ = !thirdPerson_;
+
+    if (thirdPerson_)
+        CreateBody();
+
+    if (bodyNode_)
+        bodyNode_->SetEnabled(thirdPerson_);
+
+    if (player_)
+        player_->SetThirdPerson(thirdPerson_);
+
+    URHO3D_LOGINFO("Camera: {}", thirdPerson_ ? "third person" : "first person");
+}
+
+void Game::CreateBody()
+{
+    if (bodyNode_ || !player_)
+        return;
+
+    // The capsule the character controller actually moves, so third person shows the shape that is
+    // interacting with the world rather than a decoration. Cylinder plus two spheres, because the
+    // engine ships no capsule model. The node's origin is the capsule's centre.
+    auto* cache = GetSubsystem<ResourceCache>();
+    const float radius = Tuning::PlayerDiameter * 0.5f;
+    const float cylinderHeight = Max(0.05f, Tuning::PlayerHeight - Tuning::PlayerDiameter);
+    Material* material = materials_ ? materials_->Get("accent") : nullptr;
+
+    bodyNode_ = player_->GetNode()->CreateChild("Body");
+
+    Node* trunk = bodyNode_->CreateChild("BodyTrunk");
+    auto* trunkModel = trunk->CreateComponent<StaticModel>();
+    trunkModel->SetModel(cache->GetResource<Model>("Models/Cylinder.mdl"));
+    trunkModel->SetMaterial(material);
+    trunk->SetScale(Vector3(Tuning::PlayerDiameter, cylinderHeight, Tuning::PlayerDiameter));
+
+    for (int i = 0; i < 2; ++i)
+    {
+        Node* cap = bodyNode_->CreateChild("BodyCap");
+        auto* capModel = cap->CreateComponent<StaticModel>();
+        capModel->SetModel(cache->GetResource<Model>("Models/Sphere.mdl"));
+        capModel->SetMaterial(material);
+        cap->SetScale(Vector3(Tuning::PlayerDiameter, Tuning::PlayerDiameter, Tuning::PlayerDiameter));
+        cap->SetPosition(Vector3(0.0f, (i == 0 ? -0.5f : 0.5f) * cylinderHeight, 0.0f));
+    }
 }
 
 void Game::Quit()

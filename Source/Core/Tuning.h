@@ -59,6 +59,14 @@ inline constexpr float SlopeFollowMargin = 1.0f;
 /// grounded, as long as it is this close. Without it a single missed step-down ends the follow and
 /// the character flies off a slope instead of down it.
 inline constexpr float SkiStickDistance = 1.5f;
+/// How fast a gap to the surface is closed while skiing, and the most that closing may add to the
+/// descent. Following a slope at the slope's own rate preserves whatever height the character
+/// happens to be at, so a character that arrives slightly above a slope skis along it hovering in the
+/// air and only drops when skiing stops. Closing the gap explicitly is what puts it on the surface.
+inline constexpr float SkiStickPull = 12.0f;
+inline constexpr float SkiStickPullMax = 25.0f;
+/// Distance the third person camera floats behind the character.
+inline constexpr float ThirdPersonDistance = 4.5f;
 /// @}
 
 /// Landing on a slope.
