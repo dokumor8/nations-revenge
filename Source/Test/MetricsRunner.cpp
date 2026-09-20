@@ -97,10 +97,10 @@ void MetricsRunner::Step(float timeStep)
         const Vector3 position = player_->GetPosition();
         URHO3D_LOGINFO(
             "[trace] {:<14} t={:>5.1f} pos=({:>7.1f},{:>7.1f},{:>7.1f}) spd={:>6.1f} vy={:>6.1f} "
-            "ground={} slope={:>5.1f} probe={} d={:>4.2f} model={:>6.1f} thrust={} energy={:>5.1f}",
+            "ground={} ski={} slope={:>5.1f} probe={} d={:>4.2f} model={:>6.1f} thrust={} energy={:>5.1f}",
             maneuver.name_.c_str(), elapsed_, position.x_, position.y_, position.z_,
             player_->GetMeasuredSpeed(), player_->GetVerticalVelocity(),
-            player_->IsOnGround() ? 1 : 0, player_->GetSlopeDegrees(),
+            player_->IsOnGround() ? 1 : 0, player_->IsSkiing() ? 1 : 0, player_->GetSlopeDegrees(),
             player_->HasGroundNormal() ? 1 : 0, player_->GetGroundDistance(), player_->GetModelSpeed(),
             player_->IsThrusting() ? 1 : 0, player_->GetEnergy());
     }

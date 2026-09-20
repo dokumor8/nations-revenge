@@ -174,6 +174,17 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         { InputPhase{ 3.0f, Intent(0.0f, 0.0f, true) } },
         3.0f, 0.6f, Vector3(30.0f, 0.0f, 0.0f), 0.05f });
 
+    // The reported sequence: land on flat ground while skiing, then release ski and walk. The
+    // complaint is that the character drops when the ski is released, as if it had been hovering.
+    maneuvers.push_back(Maneuver{
+        "land_then_walk",
+        "Land skiing on a slope, then walk: does releasing ski drop the character?",
+        Vector3(100.0f, 30.0f, -150.0f), 0.0f,
+        { InputPhase{ 1.4f, Intent(0.0f) },
+          InputPhase{ 2.5f, Intent(0.0f, 0.0f, true) },
+          InputPhase{ 2.5f, Intent(1.0f) } },
+        6.4f, 0.3f, Vector3::ZERO, 0.0167f, 1.3f });
+
     // A plain jump, for comparison with the jetpack's ascent.
     maneuvers.push_back(Maneuver{
         "jump_still",
