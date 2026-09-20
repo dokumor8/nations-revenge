@@ -46,8 +46,8 @@ inline constexpr float SkiFriction = 0.02f;
 /// Steering acceleration while skiing. Zero on purpose: while skiing the slope is the only thing
 /// allowed to change your speed, and WASD does nothing. Start moving by walking, then ski.
 inline constexpr float SkiSteerAccel = 0.0f;
-/// Steering never adds speed beyond this, so flat-ground skiing stays at walking pace.
 inline constexpr float SkiSteerMaxSpeed = 1.0f;
+inline constexpr float SkiSlopeFactor = 1.0f;
 /// Multiplier on how hard the character is driven down a surface it is following.
 ///
 /// This MUST stay at 1. It is tempting to over-drive the descent so the step-down always reaches the
@@ -55,12 +55,6 @@ inline constexpr float SkiSteerMaxSpeed = 1.0f;
 /// adds to the along-slope speed every single step and the character accelerates without bound.
 /// Missed contacts are recovered by SkiStickDistance instead, which cannot compound.
 inline constexpr float SlopeFollowMargin = 1.0f;
-/// How fast the character may be rising away from a surface while skiing and still count as being on
-/// it. At zero, any separation ends the follow, which flickers: the climb rate that matched one
-/// frame's slope is slightly too steep for the next frame's, so the state toggles every step and the
-/// slope force is applied on only some of them. A launch leaves at many times this, so it is still
-/// detected.
-inline constexpr float SkiStickSeparation = 1.5f;
 /// While skiing, the surface is followed even when the controller does not consider the character
 /// grounded, as long as it is this close. Without it a single missed step-down ends the follow and
 /// the character flies off a slope instead of down it.
