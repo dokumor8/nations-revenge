@@ -26,6 +26,14 @@ namespace Nr
 namespace
 {
 
+Vector2 ReadVector2(const JSONValue& value, const Vector2& fallback)
+{
+    if (!value.IsArray() || value.Size() < 2)
+        return fallback;
+
+    return Vector2(value[0].GetFloat(), value[1].GetFloat());
+}
+
 Vector3 ReadVector3(const JSONValue& value, const Vector3& fallback)
 {
     if (value.IsArray() && value.Size() >= 3)
@@ -59,6 +67,19 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
     terrain.seed_ = entry.Get("seed").GetUInt(terrain.seed_);
     terrain.frequency_ = entry.Get("frequency").GetFloat(terrain.frequency_);
     terrain.material_ = ReadString(entry.Get("material"), terrain.material_);
+
+    const JSONValue& carve = entry.Get("carve");
+    if (carve.IsObject())
+    {
+        terrain.carveFrom_ = ReadVector2(carve.Get("from"), Vector2::ZERO);
+        terrain.carveTo_ = ReadVector2(carve.Get("to"), Vector2::ZERO);
+        terrain.carveWidth_ = carve.Get("width").GetFloat(terrain.carveWidth_);
+        terrain.carveDepth_ = carve.Get("depth").GetFloat(terrain.carveDepth_);
+        // A carve needs a line and a depth; anything else is parsed and then ignored.
+        terrain.carve_ = terrain.carveDepth_ > 0.0f && terrain.carveWidth_ > 0.0f
+            && (terrain.carveTo_ - terrain.carveFrom_).LengthSquared() > M_EPSILON;
+    }
+
     return terrain;
 }
 

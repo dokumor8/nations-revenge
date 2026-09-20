@@ -177,21 +177,50 @@
       ]
     }
   ],
-  "terrain": {
-    "name": "EastHills",
-    "position": [
-      250,
-      -20,
-      -400
-    ],
-    "size": 128,
-    "spacing": 4,
-    "amplitude": 45,
-    "octaves": 5,
-    "seed": 1,
-    "frequency": 5.0,
-    "material": "terrain"
-  },
+  "terrain": [
+    {
+      "name": "EastHills",
+      "position": [
+        250,
+        -20,
+        -400
+      ],
+      "size": 128,
+      "spacing": 4,
+      "amplitude": 45,
+      "octaves": 5,
+      "seed": 1,
+      "frequency": 5.0,
+      "material": "terrain"
+    },
+    {
+      "name": "HillPipe",
+      "position": [
+        900,
+        30,
+        -300
+      ],
+      "size": 128,
+      "spacing": 4,
+      "amplitude": 40,
+      "octaves": 4,
+      "frequency": 3.0,
+      "seed": 11,
+      "material": "terrain",
+      "carve": {
+        "from": [
+          950,
+          -340
+        ],
+        "to": [
+          950,
+          250
+        ],
+        "width": 45,
+        "depth": 40
+      }
+    }
+  ],
   "boxes": [
     {
       "name": "JetpackPad",

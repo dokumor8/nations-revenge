@@ -91,6 +91,18 @@ struct TerrainDesc
     int size_{256};
     /// Metres between neighbouring vertices.
     float spacing_{4.0f};
+    /// Optional carve: lower the terrain along a straight line so that a plateau has a smooth valley
+    /// cut through it. This is how a half-pipe is made out of terrain rather than out of slabs, which
+    /// matters because terrain is one continuous surface with no hidden boxes underneath it.
+    bool carve_{};
+    /// The line the carve runs along, in world x and z.
+    Vector2 carveFrom_;
+    Vector2 carveTo_;
+    /// Half-width in metres. The falloff is a cosine, so the walls are a smooth curve with no crease.
+    float carveWidth_{40.0f};
+    /// Depth in metres. The valley floor bottoms out at the terrain's base.
+    float carveDepth_{};
+
     /// Peak-to-trough height in metres: the lowest sample sits at position_.y_ and the highest
     /// amplitude above it. The generated field is rescaled to use the whole range.
     float amplitude_{70.0f};

@@ -84,6 +84,29 @@ float TerrainNoise(float x, float z, unsigned seed, int octaves, float frequency
     return sum / weight;
 }
 
+/// How far the terrain is lowered at a world position by the description's carve, in metres.
+///
+/// The profile across the line is a cosine: full depth at the centre, zero at the edge, and flat at
+/// both ends of that curve. A linear or hard-edged falloff would leave a crease along the rim, which
+/// the character catches on.
+float CarveAt(const TerrainDesc& desc, float worldX, float worldZ)
+{
+    if (!desc.carve_)
+        return 0.0f;
+
+    const Vector2 axis = desc.carveTo_ - desc.carveFrom_;
+    const Vector2 point(worldX, worldZ);
+    // Clamped to the segment, so the carve ends where the line does rather than continuing past it.
+    const float along = Clamp((point - desc.carveFrom_).DotProduct(axis) / axis.LengthSquared(),
+        0.0f, 1.0f);
+    const float distance = (point - (desc.carveFrom_ + axis * along)).Length();
+    if (distance >= desc.carveWidth_)
+        return 0.0f;
+
+    const float t = distance / desc.carveWidth_;
+    return desc.carveDepth_ * 0.5f * (1.0f + cosf(t * M_PI));
+}
+
 float TerrainHeightAt(const TerrainDesc& desc, int x, int z)
 {
     const int quads = desc.size_ > 1 ? desc.size_ : 1;
@@ -154,7 +177,12 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
         for (int x = 0; x < vertices; ++x)
         {
             // 0 at the description's y datum, 1 at amplitude above it.
-            const float unit = (heights[(unsigned)(z * vertices + x)] - lowest) / spread;
+            float unit = (heights[(unsigned)(z * vertices + x)] - lowest) / spread;
+            // The carve is applied here rather than before the rescale, so its depth is the number of
+            // metres asked for instead of being squashed along with the noise.
+            const float worldX = desc.position_.x_ + (float)x * desc.spacing_;
+            const float worldZ = desc.position_.z_ + (float)z * desc.spacing_;
+            unit = Clamp(unit - CarveAt(desc, worldX, worldZ) / desc.amplitude_, 0.0f, 1.0f);
             // Image row 0 is the north edge and Terrain flips the rows on load; writing the grid
             // bottom-up here keeps vertex (x, 0) at the description's own corner.
             const int row = vertices - 1 - z;
