@@ -274,7 +274,10 @@ void PlayerController::UpdateCamera()
         return;
 
     const Quaternion look(pitch_, yaw_, 0.0f);
-    const Vector3 eye(0.0f, Tuning::PlayerEyeHeight - Tuning::PlayerHeight * 0.5f, 0.0f);
+    // The controller is offset by +PlayerHeight/2, so the node sits at the capsule's feet and the eye
+    // is simply PlayerEyeHeight above it. Subtracting half the height here, as if the origin were the
+    // capsule's centre, put the view at knee level and made the whole world look about twice its size.
+    const Vector3 eye(0.0f, Tuning::PlayerEyeHeight, 0.0f);
 
     if (!thirdPerson_)
     {

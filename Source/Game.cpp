@@ -672,7 +672,10 @@ void Game::CreateBody()
     const float cylinderHeight = Max(0.05f, Tuning::PlayerHeight - Tuning::PlayerDiameter);
     Material* material = materials_ ? materials_->Get("accent") : nullptr;
 
+    // Same reason as the eye: the node is at the capsule's feet, so the body is lifted by half its
+    // height to sit on them rather than being centred on them and half buried.
     bodyNode_ = player_->GetNode()->CreateChild("Body");
+    bodyNode_->SetPosition(Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
 
     Node* trunk = bodyNode_->CreateChild("BodyTrunk");
     auto* trunkModel = trunk->CreateComponent<StaticModel>();
