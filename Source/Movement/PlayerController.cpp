@@ -511,7 +511,7 @@ void PlayerController::ApplySlopeFollow(float dt)
     // re-projected onto the slope, so it becomes along-slope speed and the character accelerates
     // without bound. A displacement never enters that loop. It is handed to the controller with the
     // walk increment, which is swept and stops at the surface, so it cannot push through anything.
-    const float gap = Max(0.0f, groundDistance_ - GroundProbeOffset);
+    const float gap = Max(0.0f, groundDistance_ - GroundProbeOffset - Tuning::SkiStickDeadband);
     gapCloseThisStep_ = Min(gap, Tuning::SkiStickPullMax * dt);
 }
 

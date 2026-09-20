@@ -22,7 +22,7 @@ inline constexpr float Gravity = 24.0f;
 /// Player body. ///
 /// @{
 inline constexpr float PlayerHeight = 1.8f;
-inline constexpr float PlayerDiameter = 0.7f;
+inline constexpr float PlayerDiameter = 0.4f;
 inline constexpr float PlayerEyeHeight = 1.62f;
 /// @}
 
@@ -59,13 +59,19 @@ inline constexpr float SlopeFollowMargin = 1.0f;
 /// grounded, as long as it is this close. Without it a single missed step-down ends the follow and
 /// the character flies off a slope instead of down it.
 inline constexpr float SkiStickDistance = 1.5f;
+/// A gap smaller than this is left alone while skiing. The ground probe reads about 0.30 m against
+/// a surface the character is standing on, and it wobbles by a few centimetres as the character
+/// moves. Without a deadband every wobble above the baseline fires the gap close, which shows up as
+/// the character being shoved down on some frames and not others - a visible vibration, worst while
+/// climbing, where the probe distance oscillates most.
+inline constexpr float SkiStickDeadband = 0.15f;
 /// The most a gap to the surface may be closed by in one step, in metres per second of the step it
 /// is applied over. Following a slope at the slope's own rate preserves whatever height the character
 /// happens to be at, so a character arriving slightly above a slope skis along it hovering and only
 /// drops when skiing stops. The gap is closed as a displacement, never as a downward velocity: the
 /// velocity would be read back next frame and re-projected, becoming along-slope speed, and the
 /// character would accelerate without bound.
-inline constexpr float SkiStickPullMax = 25.0f;
+inline constexpr float SkiStickPullMax = 8.0f;
 /// Distance the third person camera floats behind the character.
 inline constexpr float ThirdPersonDistance = 4.5f;
 /// @}
