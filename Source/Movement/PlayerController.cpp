@@ -47,7 +47,10 @@ void PlayerController::EnsureInitialized()
         return;
     }
 
-    controller_->SetGravity(Vector3(0.0f, -Tuning::Gravity, 0.0f));
+    // The model owns the vertical, so the controller applies no gravity of its own. Left on, gravity
+    // would be applied twice: once here and once by the model below, and the projection would be
+    // operating on a velocity the model only half controlled.
+    controller_->SetGravity(Vector3::ZERO);
     // We do our own horizontal damping, so the controller must not add any of its own.
     controller_->SetLinearDamping(0.0f);
     controller_->SetAngularDamping(0.0f);
@@ -141,6 +144,7 @@ void PlayerController::WarpTo(const Vector3& position, float yaw)
         controller_->SetLinearVelocity(Vector3::ZERO);
         controller_->SetWalkIncrement(Vector3::ZERO);
     }
+    verticalVelocity_ = 0.0f;
     skipMeasurement_ = true;
 
     UpdateCamera();
@@ -187,14 +191,9 @@ void PlayerController::FixedUpdate(float timeStep)
 
     UpdateGroundProbe();
 
-    // Remember how fast we are falling, so the landing redirect has an impact speed to work with:
-    // by the time the controller reports us grounded it has already thrown its own vertical velocity
-    // away. This must be the CURRENT rate, not the fastest ever reached during the fall. A long drop
-    // that the jetpack later arrested was still remembered, and the redirect then fired with speed
-    // the character no longer had - which is what launched it down a slope the moment it touched
-    // down gently.
-    if (!onGround_ && controller_)
-        fallSpeed_ = Max(0.0f, -controller_->GetLinearVelocity().y_);
+    // Gravity, applied here and only here, and exactly once. The controller's own gravity is off, so
+    // the projection below redirects a velocity the model fully owns and no term is counted twice.
+    verticalVelocity_ -= Tuning::Gravity * timeStep;
 
     const InputState input = input_ ? input_->Sample(timeStep) : InputState{};
 
@@ -209,22 +208,30 @@ void PlayerController::FixedUpdate(float timeStep)
 
     if (onGround_)
     {
+        // Owning the vertical means the impact speed is simply what we were falling at, and does not
+        // have to be remembered separately: the controller no longer discards it on contact.
+        const float impactSpeed = Max(0.0f, -verticalVelocity_);
+
         skiing_ = input.ski_;
         if (skiing_)
         {
             // The frame we touch down decides whether the fall was wasted, and whether it cost
             // anything: a redirected landing is free, a flat one is not.
-            if (!wasOnGround_ && !ApplyLandingProjection(fallSpeed_))
-                ApplyLandingDamage(fallSpeed_);
+            if (!wasOnGround_ && !ApplyLandingProjection(impactSpeed))
+                ApplyLandingDamage(impactSpeed);
             ApplySkiing(timeStep, wishDirection);
         }
         else
         {
             if (!wasOnGround_)
-                ApplyLandingDamage(fallSpeed_);
+                ApplyLandingDamage(impactSpeed);
             ApplyWalking(timeStep, wishDirection);
+
+            // Walking keeps the horizontal velocity it chose and follows the surface vertically, so
+            // that walking down a slope still goes down it. Skiing does this too, through the
+            // projection, which additionally redirects the horizontal part.
+            verticalVelocity_ = SurfaceFollowVelocity();
         }
-        fallSpeed_ = 0.0f;
     }
     else
     {
@@ -243,9 +250,14 @@ void PlayerController::FixedUpdate(float timeStep)
         jumpCooldown_ = Tuning::JumpCooldown;
     }
 
-    // The horizontal displacement of this step. The vertical axis belongs to the controller.
-    // Last, because it is a correction to whatever the rest of the model decided this step.
+    // The horizontal displacement of this step. Last, because it is a correction to whatever the
+    // rest of the model decided this step.
     ApplyWallSlide(timeStep);
+
+    // Hand over the vertical the model decided on. The controller contributes nothing of its own.
+    // This must come before the walk increment: setLinearVelocity clears the walk direction, and the
+    // increment is what sets it.
+    controller_->SetLinearVelocity(Vector3(0.0f, verticalVelocity_, 0.0f));
 
     controller_->SetWalkIncrement(Vector3(horizontalVelocity_.x_ * timeStep, -gapCloseThisStep_,
         horizontalVelocity_.z_ * timeStep));
@@ -361,7 +373,7 @@ void PlayerController::UpdateGroundProbe()
     {
         const Vector3 velocity(horizontalVelocity_.x_, controller_->GetLinearVelocity().y_,
             horizontalVelocity_.z_);
-        probeSaysGrounded = velocity.DotProduct(groundNormal_) <= 0.0f;
+        probeSaysGrounded = velocity.DotProduct(groundNormal_) <= Tuning::SkiStickSeparation;
     }
 
     onGround_ = controller_->OnGround() || probeSaysGrounded;
@@ -440,18 +452,14 @@ void PlayerController::ApplyLandingDamage(float fallSpeed)
 void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)
 {
     // The whole trick of skiing: friction collapses, so the only thing left that can change your
-    // velocity is the slope under you. Gravity's component along the surface is what accumulates
-    // into speed, and because momentum is preserved through the next airborne phase it is also what
-    // makes a good launch possible.
-    if (groundNormalValid_)
-    {
-        const Vector3 gravity(0.0f, -Tuning::Gravity, 0.0f);
-        Vector3 tangent = gravity - groundNormal_ * gravity.DotProduct(groundNormal_);
-        // Only the horizontal part matters: the controller owns the vertical axis.
-        tangent.y_ = 0.0f;
-        horizontalVelocity_ += tangent * (Tuning::SkiSlopeFactor * dt);
-    }
-
+    // velocity is the slope under you.
+    //
+    // There is deliberately no slope acceleration term here. Gravity is added to the model's own
+    // vertical velocity once per step, and the projection below turns it into along-slope speed -
+    // exactly g*sin(slope), applied once. A tangential term here as well, which is what this used to
+    // contain, counted gravity a second time. That was harder to see before the model owned the
+    // vertical, because half of gravity was the controller's and the two nearly cancelled: once the
+    // model owned both, the doubling showed up immediately as a downhill run 35% too fast.
     // Steering is deliberately NOT a speed source: it accelerates towards the wish direction only
     // up to SkiSteerMaxSpeed, and never decelerates. Without the cap, flat-ground skiing would
     // accelerate forever at SkiSteerAccel and slopes would stop mattering.
@@ -486,17 +494,21 @@ void PlayerController::ApplySlopeFollow(float dt)
     if (!groundNormalValid_ || !controller_)
         return;
 
-    // Nothing to project on ground that is already flat, and running the projection there fights
-    // the controller's own handling of it.
+    // Ground that is already flat has nothing to project, but the vertical still has to be cleared:
+    // the gravity added at the top of the step would otherwise accumulate in the model, step after
+    // step, and the character would be driven into the floor at an ever increasing rate.
     if (slopeDegrees_ < 2.0f)
+    {
+        verticalVelocity_ = 0.0f;
         return;
+    }
 
-    const Vector3 velocity(horizontalVelocity_.x_, controller_->GetLinearVelocity().y_,
-        horizontalVelocity_.z_);
+    const Vector3 velocity(horizontalVelocity_.x_, verticalVelocity_, horizontalVelocity_.z_);
 
-    // Moving away from the surface is a jump, a launch, or falling off an edge, and projecting
-    // would cancel exactly that.
-    if (velocity.DotProduct(groundNormal_) > 0.0f)
+    // Moving away from the surface is a jump, a launch, or falling off an edge, and projecting would
+    // cancel exactly that. The threshold is not zero for the same reason it is not zero in the ground
+    // probe: a climbing character is repeatedly a little faster than the slope.
+    if (velocity.DotProduct(groundNormal_) > Tuning::SkiStickSeparation)
         return;
 
     const Vector3 along = velocity - groundNormal_ * velocity.DotProduct(groundNormal_);
@@ -594,14 +606,10 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
         energy_ = Max(0.0f, energy_ - Tuning::JetpackDrainPerSecond * dt);
         regenDelay_ = Tuning::JetpackRegenDelay;
 
-        // Accelerate, do not pin. The controller integrates gravity for us, so this is the gross
-        // thrust and the net climb is (JetpackAscentAccel - gravity).
-        if (controller_)
-        {
-            const float verticalVelocity = controller_->GetLinearVelocity().y_;
-            SetVerticalVelocity(
-                Min(verticalVelocity + Tuning::JetpackAscentAccel * dt, Tuning::JetpackMaxAscentSpeed));
-        }
+        // Accelerate, do not pin. Gravity is ours and applied above, so this is the gross thrust and
+        // the net climb is (JetpackAscentAccel - Gravity).
+        SetVerticalVelocity(
+            Min(verticalVelocity_ + Tuning::JetpackAscentAccel * dt, Tuning::JetpackMaxAscentSpeed));
 
         // Thrust straight up. Steering comes from WASD, with more authority than a plain glide so
         // that "hold jetpack and W" climbs and accelerates forwards.
@@ -621,13 +629,23 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
 
 void PlayerController::SetVerticalVelocity(float speed)
 {
-    // setLinearVelocity() splits its argument: the horizontal part becomes the walk direction and
-    // the vertical part becomes the controller's internal vertical velocity. A purely vertical
-    // vector therefore sets the ascent rate outright, which is all a jetpack needs. Because it is
-    // re-applied every step while thrust is held, the climb stays at a steady rate instead of
-    // accumulating without limit.
-    if (controller_)
-        controller_->SetLinearVelocity(Vector3(0.0f, speed, 0.0f));
+    // The model owns the vertical. The controller is told once per step, just before its walk
+    // increment, instead of being poked every time some part of the model wants to change it.
+    verticalVelocity_ = speed;
+}
+
+float PlayerController::SurfaceFollowVelocity() const
+{
+    // The vertical velocity that puts the horizontal velocity into the surface: solving v . n = 0 for
+    // the vertical component. On a slope descending towards +x this is negative, i.e. descending,
+    // and on flat ground it is zero.
+    if (!groundNormalValid_ || Abs(groundNormal_.y_) < 0.1f)
+        return 0.0f;
+
+    const float horizontalIntoNormal =
+        horizontalVelocity_.x_ * groundNormal_.x_ + horizontalVelocity_.z_ * groundNormal_.z_;
+
+    return -horizontalIntoNormal / groundNormal_.y_;
 }
 
 float PlayerController::GetMeasuredHorizontalSpeed() const
@@ -637,7 +655,7 @@ float PlayerController::GetMeasuredHorizontalSpeed() const
 
 float PlayerController::GetVerticalVelocity() const
 {
-    return controller_ ? controller_->GetLinearVelocity().y_ : 0.0f;
+    return verticalVelocity_;
 }
 
 Vector3 PlayerController::GetPosition() const

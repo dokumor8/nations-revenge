@@ -84,7 +84,7 @@ public:
     /// Distance the ground probe found, for diagnostics.
     float GetGroundDistance() const { return groundDistance_; }
     /// Impact speed the landing redirect would use right now, for diagnostics.
-    float GetFallSpeed() const { return fallSpeed_; }
+    float GetFallSpeed() const { return Max(0.0f, -verticalVelocity_); }
     bool IsThrusting() const { return thrusting_; }
     float GetSlopeDegrees() const { return slopeDegrees_; }
     float GetEnergy() const { return energy_; }
@@ -122,6 +122,9 @@ private:
     void ApplySlopeFollow(float dt);
     /// Remove the part of the model velocity that is driving into a wall. See the definition.
     void ApplyWallSlide(float dt);
+    /// The vertical velocity that keeps the character on the surface it is standing on, derived from
+    /// the horizontal velocity and the ground normal. Zero on flat ground.
+    float SurfaceFollowVelocity() const;
     void ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input);
 
     /// Set the controller's internal vertical velocity outright.
@@ -152,7 +155,10 @@ private:
     bool hasPreviousPosition_{};
     /// Fastest fall since leaving the ground. The controller zeroes its own vertical velocity the
     /// moment it touches down, so the impact speed has to be remembered from the step before.
-    float fallSpeed_{};
+    /// The model's own vertical velocity. The controller applies no gravity of its own, so this is
+    /// the whole story: it is what the projection redirects and what is handed to the controller once
+    /// per step.
+    float verticalVelocity_{};
     bool wasOnGround_{};
     /// Set by WarpTo so the step that follows a teleport is not mistaken for a huge velocity.
     bool skipMeasurement_{};
