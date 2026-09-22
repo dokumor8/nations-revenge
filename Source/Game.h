@@ -106,6 +106,8 @@ private:
     void HandleUpdate(StringHash eventType, VariantMap& eventData);
     void HandlePhysicsPreStep(StringHash eventType, VariantMap& eventData);
     void HandleKeyDown(StringHash eventType, VariantMap& eventData);
+    /// Stopgap death response for the player: back to the spawn with full health. See the definition.
+    void HandleHealthDestroyed(StringHash eventType, VariantMap& eventData);
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
 
     void ResetToSpawn();

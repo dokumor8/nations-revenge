@@ -4,6 +4,7 @@
 #include <Urho3D/IO/Log.h>
 #include <Urho3D/Scene/Node.h>
 
+#include "Combat/Health.h"
 #include "Input/InputSource.h"
 #include "Movement/PlayerController.h"
 #include "Ui/DebugOverlay.h"
@@ -87,6 +88,8 @@ void MetricsRunner::Step(float timeStep)
         input_->SetPhases(maneuver.phases_);
         startPosition_ = player_->GetPosition();
         startEnergy_ = player_->GetEnergy();
+        Health* health = GetPlayerHealth();
+        startHealth_ = health ? health->GetCurrent() : 0.0f;
         return;
     }
 
@@ -108,14 +111,15 @@ void MetricsRunner::Step(float timeStep)
     {
         traceTimer_ = maneuver.traceInterval_;
         const Vector3 position = player_->GetPosition();
+        Health* health = GetPlayerHealth();
         URHO3D_LOGINFO(
             "[trace] {:<14} t={:>5.1f} pos=({:>7.1f},{:>7.1f},{:>7.1f}) spd={:>6.1f} vy={:>6.1f} "
-            "ground={} ski={} slope={:>5.1f} probe={} d={:>4.2f} model={:>6.1f} thrust={} energy={:>5.1f}",
+            "ground={} ski={} slope={:>5.1f} probe={} d={:>4.2f} model={:>6.1f} thrust={} energy={:>5.1f} hp={:>5.0f}",
             maneuver.name_.c_str(), elapsed_, position.x_, position.y_, position.z_,
             player_->GetMeasuredSpeed(), player_->GetVerticalVelocity(),
             player_->IsOnGround() ? 1 : 0, player_->IsSkiing() ? 1 : 0, player_->GetSlopeDegrees(),
             player_->HasGroundNormal() ? 1 : 0, player_->GetGroundDistance(), player_->GetModelSpeed(),
-            player_->IsThrusting() ? 1 : 0, player_->GetEnergy());
+            player_->IsThrusting() ? 1 : 0, player_->GetEnergy(), health ? health->GetCurrent() : 0.0f);
     }
 
     if (elapsed_ >= maneuver.duration_)
@@ -138,6 +142,8 @@ void MetricsRunner::FinishManeuver()
     result.peakHeight_ = player_->GetPeakHeight();
     result.energyUsed_ = startEnergy_ - player_->GetEnergy();
     result.duration_ = elapsed_;
+    Health* health = GetPlayerHealth();
+    result.healthLost_ = health ? Max(0.0f, startHealth_ - health->GetCurrent()) : 0.0f;
     result.endPosition_ = position;
     results_.push_back(result);
 
@@ -149,13 +155,14 @@ void MetricsRunner::FinishManeuver()
 
 void MetricsRunner::WriteReport()
 {
-    URHO3D_LOGINFO("=== movement metrics: {} ===", header_.c_str());
-    URHO3D_LOGINFO("{:<16} {:>9} {:>9} {:>9} {:>9} {:>8}", "maneuver", "top m/s", "end m/s",
-        "dist m", "peak m", "energy");
+    URHO3D_LOGINFO("=== metrics: {} ===", header_.c_str());
+    URHO3D_LOGINFO("{:<16} {:>9} {:>9} {:>9} {:>9} {:>8} {:>8}", "maneuver", "top m/s", "end m/s",
+        "dist m", "peak m", "energy", "hp lost");
     for (const ManeuverResult& result : results_)
     {
-        URHO3D_LOGINFO("{:<16} {:>9.1f} {:>9.1f} {:>9.1f} {:>9.1f} {:>8.0f}", result.name_.c_str(),
-            result.topSpeed_, result.endSpeed_, result.distance_, result.peakHeight_, result.energyUsed_);
+        URHO3D_LOGINFO("{:<16} {:>9.1f} {:>9.1f} {:>9.1f} {:>9.1f} {:>8.0f} {:>8.0f}",
+            result.name_.c_str(), result.topSpeed_, result.endSpeed_, result.distance_,
+            result.peakHeight_, result.energyUsed_, result.healthLost_);
     }
 
     ea::string json;
@@ -173,6 +180,7 @@ void MetricsRunner::WriteReport()
         json += Format("\"peakHeight\": %.2f, ", result.peakHeight_);
         json += Format("\"energyUsed\": %.2f, ", result.energyUsed_);
         json += Format("\"duration\": %.2f, ", result.duration_);
+        json += Format("\"healthLost\": %.2f, ", result.healthLost_);
         json += Format("\"endPosition\": [%.2f, %.2f, %.2f]}", result.endPosition_.x_,
             result.endPosition_.y_, result.endPosition_.z_);
         json += (i + 1 < results_.size()) ? ",\n" : "\n";
@@ -202,6 +210,12 @@ bool MetricsRunner::TakePendingTestShot(Vector3& direction)
     pendingTestShot_ = false;
     direction = testShotDirection_;
     return true;
+}
+
+Health* MetricsRunner::GetPlayerHealth() const
+{
+    Node* node = player_ ? player_->GetNode() : nullptr;
+    return node ? node->GetComponent<Health>() : nullptr;
 }
 
 }

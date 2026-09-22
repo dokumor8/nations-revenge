@@ -41,9 +41,9 @@ struct WeaponDesc
 
     /// Seconds between shots.
     float fireInterval_{0.5f};
-    /// Rounds per magazine; 0 means no magazine and no reloading.
-    int magazineSize_{0};
-    float reloadTime_{1.5f};
+    /// Shots carried; 0 means unlimited. There is no reloading and no magazine: the pool simply
+    /// drains, and a loadout station is the only thing that refills it.
+    int maxAmmo_{0};
 
     /// Damage on a direct hit. For splash weapons this is the damage at the centre.
     float damage_{40.0f};
@@ -56,6 +56,11 @@ struct WeaponDesc
     /// anything, which is the right default for weapons that kill rather than throw. The player is
     /// the reference movable unit; see Combat/Knockback.h.
     float knockback_{0.0f};
+    /// Fraction of its own blast damage the shooter takes, 0..1. Splash damage cannot reach the
+    /// player through the physics query (a kinematic character has no rigid body), so this is the
+    /// one path by which a disc jump costs health. 0 turns self-damage off; 1 is a blast that does
+    /// not care who set it off.
+    float selfDamageScale_{1.0f};
     /// Maximum range, in metres. Ignored for splash weapons that inherit a lifetime.
     float range_{400.0f};
 
@@ -88,12 +93,14 @@ public:
     /// Fire if the weapon is ready. Returns true if a shot actually left the barrel.
     virtual bool TryFire(const WeaponContext& context) = 0;
 
-    void BeginReload();
-    bool IsReloading() const { return reloadTimer_ > 0.0f; }
+    /// Shots left in the pool. A finite weapon at zero simply stops firing; there is no reload.
     int GetAmmo() const { return ammo_; }
-    int GetMagazineSize() const { return desc_.magazineSize_; }
-    /// 0..1 reload progress, for the HUD.
-    float GetReloadFraction() const;
+    /// The pool size, 0 when the weapon is unlimited.
+    int GetMaxAmmo() const { return desc_.maxAmmo_; }
+    /// True when a finite weapon is out, so the HUD can say why the trigger does nothing.
+    bool IsEmpty() const { return desc_.maxAmmo_ > 0 && ammo_ <= 0; }
+    /// Fill the pool. A loadout station is the only caller: resupply is a place, not a key.
+    void RefillAmmo() { ammo_ = Max(desc_.maxAmmo_, 0); }
 
 protected:
     /// Shared bookkeeping: consumes a round and starts the cooldown. Returns false when empty.
@@ -102,7 +109,6 @@ protected:
     WeaponDesc desc_;
     int ammo_{};
     float cooldown_{};
-    float reloadTimer_{};
 };
 
 /// An instant ray: chaingun, laser rifle.
@@ -147,7 +153,8 @@ public:
     Weapon* GetWeapon(unsigned slot) const;
 
     void SetTriggerHeld(bool held) { triggerHeld_ = held; }
-    void SetReloadRequested(bool requested) { reloadRequested_ = requested; }
+    /// Fill every slot's ammo pool. Called by a loadout station, the game's only resupply.
+    void RefillAmmo();
 
     /// Where the player is aiming. The holder does not know about cameras.
     void SetAim(const Vector3& origin, const Vector3& direction) { aimOrigin_ = origin; aimDirection_ = direction; }
@@ -159,7 +166,6 @@ private:
     ea::vector<SharedPtr<Weapon>> slots_;
     unsigned activeSlot_{};
     bool triggerHeld_{};
-    bool reloadRequested_{};
     Vector3 aimOrigin_;
     Vector3 aimDirection_{Vector3::FORWARD};
     unsigned hitMask_{};

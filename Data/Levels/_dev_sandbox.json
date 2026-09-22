@@ -709,5 +709,17 @@
       "material": "goal",
       "yaw": 180
     }
+  ],
+  "stations": [
+    {
+      "name": "StationSpawn",
+      "preset": "medium-trooper",
+      "position": [
+        6,
+        0,
+        -246
+      ],
+      "radius": 3.5
+    }
   ]
 }

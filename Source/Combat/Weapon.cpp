@@ -22,6 +22,7 @@
 #include <Urho3D/Scene/Scene.h>
 
 #include "Combat/CombatTuning.h"
+#include "Combat/ExplosionEffect.h"
 #include "Combat/Health.h"
 #include "Combat/Knockback.h"
 #include "Core/CollisionLayers.h"
@@ -93,20 +94,30 @@ bool DamageNode(Node* node, float amount, Node* source)
 
 /// How far the blast centre is from a body, in metres, zero when it is inside it.
 ///
-/// Measured against the collision shape's bounding box rather than against the node's origin: a
-/// dummy's origin is at its feet, and measuring from there would make a grenade that lands on its
-/// chest do a quarter less damage than the same grenade at its knees.
-float DistanceToBlast(RigidBody* body, const Vector3& centre)
+/// Measured against a body's shape rather than its origin: a dummy's origin is at its feet, and
+/// measuring from there would make a grenade that lands on its chest do a quarter less damage than
+/// the same grenade at its knees. A kinematic character has no collision shape component at all, so
+/// its geometry comes from the receiver that also handles knockback; falling back to the node
+/// origin would make a disc on the ground under a player count as a near miss.
+float DistanceToBlast(Node* node, const Vector3& centre)
 {
-    Node* node = body->GetNode();
-    if (auto* shape = node ? node->GetComponent<CollisionShape>() : nullptr)
+    if (!node)
+        return 0.0f;
+
+    if (auto* shape = node->GetComponent<CollisionShape>())
     {
         const BoundingBox box = shape->GetWorldBoundingBox();
         if (box.Defined())
             return box.DistanceToPoint(centre);
     }
 
-    return node ? (node->GetWorldPosition() - centre).Length() : 0.0f;
+    if (auto* receiver = node->GetComponent<KnockbackReceiver>())
+    {
+        const Vector3 target = node->GetWorldPosition() + receiver->GetCentreOffset();
+        return Max(0.0f, (target - centre).Length() - receiver->GetBodyRadius());
+    }
+
+    return (node->GetWorldPosition() - centre).Length();
 }
 
 /// Splash: everything with hit points inside the radius takes damage that fades to nothing at the
@@ -141,28 +152,28 @@ void ApplySplash(PhysicsWorld* physics, const Vector3& centre, float radius, flo
 
         damaged.push_back(health);
 
-        const float distance = DistanceToBlast(body, centre);
+        const float distance = DistanceToBlast(node, centre);
         health->ApplyDamage(damage * Clamp(1.0f - distance / radius, 0.0f, 1.0f), source);
     }
 }
 
-/// Advance the timers every weapon shares. Called from both implementations' Update(), because the
-/// cooldown and the reload mean the same thing whatever leaves the barrel.
-void AdvanceTimers(float timeStep, const WeaponDesc& desc, float& cooldown, float& reloadTimer, int& ammo)
+/// The shooter's own blast, applied to the shooter.
+///
+/// Splash cannot reach a kinematic character, so this is the one path by which a disc jump costs
+/// health. It is scaled by the weapon's selfDamageScale_ so that a deliberate movement tool can be
+/// made cheaper than a mistake, and it uses the same linear falloff as everything else.
+void ApplySelfDamage(Node* owner, const Vector3& centre, float radius, float damage, float scale)
 {
-    cooldown = Max(0.0f, cooldown - timeStep);
-
-    if (reloadTimer <= 0.0f)
+    if (!owner || radius <= 0.0f || damage <= 0.0f || scale <= 0.0f)
         return;
 
-    reloadTimer -= timeStep;
-    if (reloadTimer <= 0.0f)
-    {
-        reloadTimer = 0.0f;
-        // A reload is a magazine swap, not a top-up: the rounds left in the old one are gone. That is
-        // why reloading a nearly-full weapon is a mistake the player can make.
-        ammo = desc.magazineSize_;
-    }
+    Health* health = FindHealth(owner);
+    if (!health)
+        return;
+
+    const float distance = DistanceToBlast(owner, centre);
+    const float falloff = Clamp(1.0f - distance / radius, 0.0f, 1.0f);
+    health->ApplyDamage(damage * falloff * scale, owner);
 }
 
 /// The state of a shot in flight, carried by the shot's own node.
@@ -255,11 +266,12 @@ private:
         {
             PhysicsWorld* physics = node_->GetScene() ? node_->GetScene()->GetComponent<PhysicsWorld>() : nullptr;
             ApplySplash(physics, position, desc_.splashRadius_, desc_.damage_, shooter);
-            // Damage and displacement are separate answers to the same blast. A disc that lands at a
-            // player's feet does almost no harm through splash, but the blast still throws them -
-            // which is the whole of the disc jump. Nothing here filters the shooter out on purpose:
-            // a blast pushes whoever is standing in it, including the one who pulled the trigger.
+            // Damage, displacement and self-damage are three answers to the same blast. Nothing here
+            // filters the shooter out: a blast pushes and burns whoever is standing in it, including
+            // the one who pulled the trigger, which is what makes a disc jump cost health.
             ApplyExplosionKnockback(node_->GetScene(), position, desc_.splashRadius_, desc_.knockback_);
+            ApplySelfDamage(shooter, position, desc_.splashRadius_, desc_.damage_, desc_.selfDamageScale_);
+            SpawnExplosionEffect(node_->GetScene(), position, desc_.splashRadius_);
         }
 
         Die();
@@ -372,13 +384,15 @@ Node* SpawnProjectile(const WeaponContext& context, const WeaponDesc& desc, unsi
 Weapon::Weapon(Context* context, const WeaponDesc& desc)
     : Object(context)
     , desc_(desc)
-    , ammo_(Max(desc.magazineSize_, 0))
+    , ammo_(Max(desc.maxAmmo_, 0))
 {
 }
 
 bool Weapon::ConsumeRound()
 {
-    if (desc_.magazineSize_ > 0)
+    // A pool of 0 means unlimited, which is how a test weapon or a future energy weapon is written.
+    // Otherwise an empty weapon simply does not fire; there is nothing to reload.
+    if (desc_.maxAmmo_ > 0)
     {
         if (ammo_ <= 0)
             return false;
@@ -390,25 +404,6 @@ bool Weapon::ConsumeRound()
     return true;
 }
 
-void Weapon::BeginReload()
-{
-    // Nothing to do for a weapon without a magazine, and nothing to do when the magazine is already
-    // full: a reload that silently does nothing is better than one that eats the player's time.
-    if (desc_.magazineSize_ <= 0 || IsReloading() || ammo_ >= desc_.magazineSize_)
-        return;
-
-    // A zero-length reload would finish on the same step it started and read as an instant refill.
-    reloadTimer_ = Max(desc_.reloadTime_, 0.01f);
-}
-
-float Weapon::GetReloadFraction() const
-{
-    if (!IsReloading() || desc_.reloadTime_ <= 0.0f)
-        return 0.0f;
-
-    return Clamp(1.0f - reloadTimer_ / desc_.reloadTime_, 0.0f, 1.0f);
-}
-
 HitscanWeapon::HitscanWeapon(Context* context, const WeaponDesc& desc)
     : Weapon(context, desc)
 {
@@ -416,21 +411,17 @@ HitscanWeapon::HitscanWeapon(Context* context, const WeaponDesc& desc)
 
 void HitscanWeapon::Update(float timeStep)
 {
-    AdvanceTimers(timeStep, desc_, cooldown_, reloadTimer_, ammo_);
+    cooldown_ = Max(0.0f, cooldown_ - timeStep);
 }
 
 bool HitscanWeapon::TryFire(const WeaponContext& context)
 {
-    if (cooldown_ > 0.0f || IsReloading())
+    if (cooldown_ > 0.0f)
         return false;
 
-    // Pulling the trigger on an empty magazine is the moment the player wants a reload, not the
-    // moment they want to press R.
-    if (desc_.magazineSize_ > 0 && ammo_ <= 0)
-    {
-        BeginReload();
+    // An empty weapon is a dry click, not a prompt to reload: resupply happens at a station.
+    if (desc_.maxAmmo_ > 0 && ammo_ <= 0)
         return false;
-    }
 
     Scene* scene = context.owner_ ? context.owner_->GetScene() : nullptr;
     auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
@@ -463,30 +454,25 @@ ProjectileWeapon::ProjectileWeapon(Context* context, const WeaponDesc& desc)
 
 void ProjectileWeapon::Update(float timeStep)
 {
-    AdvanceTimers(timeStep, desc_, cooldown_, reloadTimer_, ammo_);
+    cooldown_ = Max(0.0f, cooldown_ - timeStep);
 }
 
 bool ProjectileWeapon::TryFire(const WeaponContext& context)
 {
-    if (cooldown_ > 0.0f || IsReloading())
+    if (cooldown_ > 0.0f)
         return false;
 
-    if (desc_.magazineSize_ > 0 && ammo_ <= 0)
-    {
-        BeginReload();
+    // Checked before the shot is built: an empty weapon should not leave a projectile behind, and a
+    // weapon that minted free shots would be worse than one wasted frame.
+    if (desc_.maxAmmo_ > 0 && ammo_ <= 0)
         return false;
-    }
 
-    // Checked before the round is spent: a shot that could not have been fired has not been fired,
-    // and silently eating ammunition would be a bug that only shows up in the ammo count.
     Node* node = SpawnProjectile(context, desc_, context.hitMask_);
     if (!node)
         return false;
 
     if (!ConsumeRound())
     {
-        // Cannot happen with the check above, but a weapon that mints free shots would be worse than
-        // one wasted frame, so the shot is taken back rather than left in the air.
         node->Remove();
         return false;
     }

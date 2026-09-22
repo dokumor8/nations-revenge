@@ -17,6 +17,7 @@ using namespace Urho3D;
 
 class PlayerController;
 class ScriptedInputSource;
+class Health;
 
 /// What one maneuver produced.
 struct ManeuverResult
@@ -29,6 +30,9 @@ struct ManeuverResult
     float peakHeight_{};
     float energyUsed_{};
     float duration_{};
+    /// Health spent during the run. Almost always zero for a movement maneuver; it is what makes a
+    /// combat maneuver's self-damage a number rather than a feeling.
+    float healthLost_{};
     Vector3 endPosition_;
 };
 
@@ -66,6 +70,8 @@ public:
 private:
     void StartManeuver(unsigned index);
     void FinishManeuver();
+    /// The player's hit points, or null when the harness is running without combat.
+    Health* GetPlayerHealth() const;
 
     PlayerController* player_{};
     ScriptedInputSource* input_{};
@@ -88,6 +94,7 @@ private:
     float elapsed_{};
     float topSpeed_{};
     float startEnergy_{};
+    float startHealth_{};
     Vector3 startPosition_;
     bool finished_{};
 

@@ -145,17 +145,22 @@ void DebugOverlay::Refresh(const PlayerController& player, const ea::string& tit
             const WeaponDesc& desc = weapon->GetDesc();
             output += Format("gun    %-16s %-9s %s\n", desc.name_.c_str(),
                 slot == 0 ? "(primary)" : "(secondary)",
-                weapon->IsReloading() ? "RELOADING" : "");
+                weapon->IsEmpty() ? "EMPTY" : "");
 
-            if (desc.magazineSize_ > 0)
-                output += Format("ammo   %3d / %3d   %s\n", weapon->GetAmmo(), desc.magazineSize_,
-                    weapon->IsReloading() ? Bar(weapon->GetReloadFraction()).c_str() : "");
+            // Finite ammo, no reload: the bar reads how much is left, and the number is what gets
+            // tuned. A station is the only way back up, so running dry is a walk rather than a pause.
+            const int maximum = weapon->GetMaxAmmo();
+            if (maximum > 0)
+            {
+                output += Format("ammo   %3d / %3d   %s\n", weapon->GetAmmo(), maximum,
+                    Bar(static_cast<float>(weapon->GetAmmo()) / static_cast<float>(maximum)).c_str());
+            }
             else
                 output += Format("ammo   unlimited\n");
         }
     }
 
-    output += Format("LMB fire   R reload   Q swap   E use   SPACE ski   RMB jet   Z camera   BACKSPACE respawn\n");
+    output += Format("LMB fire   Q swap   E use   SPACE ski   RMB jet   Z camera   BACKSPACE respawn\n");
 
     text_->SetText(output);
 }

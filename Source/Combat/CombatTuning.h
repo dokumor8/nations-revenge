@@ -30,22 +30,25 @@ inline constexpr float ProjectileSpawnOffset = 0.9f;
 
 /// The signature weapon: a slow, flat-flying disc that hurts a lot, and the one the player starts
 /// with. The disc still has to be led at 40 m/s; the blast is what gives it its second job. Shot at
-/// your own feet it throws you rather than hurting you, which is the disc jump. No gravity because a
-/// disc that dropped would make the lead even harder to read.
+/// your own feet it throws you and takes a bite out of you, which is the disc jump. No gravity
+/// because a disc that dropped would make the lead even harder to read.
 ///
-/// knockback_ is quoted at the centre of the blast and falls off to nothing at splashRadius_, so the
-/// effective launch is about two thirds of it for a disc that lands under a standing player.
+/// knockback_ and damage_ are quoted at the centre of the blast and fall off linearly to nothing at
+/// splashRadius_. The radius is deliberately generous: a disc that lands near your feet has to read
+/// as a hit, because "I shot the ground next to me and nothing happened" is what made it feel broken.
 inline WeaponDesc Spinfusor()
 {
     WeaponDesc desc;
     desc.name_ = "Spinfusor";
     desc.fireInterval_ = 0.85f;
-    desc.magazineSize_ = 6;
-    desc.reloadTime_ = 2.2f;
+    desc.maxAmmo_ = 24;
     desc.damage_ = 90.0f;
     desc.projectileSpeed_ = 40.0f;
-    desc.splashRadius_ = 3.0f;
+    desc.splashRadius_ = 5.0f;
     desc.knockback_ = 22.0f;
+    // Self-damage is reduced: the disc is the movement tool, so a clean disc jump should cost a
+    // little health rather than a third of the bar.
+    desc.selfDamageScale_ = 0.35f;
     desc.range_ = 400.0f;
     desc.spreadDegrees_ = 0.0f;
     desc.gravityScale_ = 0.0f;
@@ -55,15 +58,14 @@ inline WeaponDesc Spinfusor()
 }
 
 /// The workhorse: a lot of small hits. The spread is small but not zero, so sustained fire at range
-/// is a conversation rather than a laser, and the magazine is big enough that you rarely think
-/// about it.
+/// is a conversation rather than a laser, and the pool is big enough that you rarely think about it.
+/// Ammo is finite like everything else, which is what makes a station worth walking to.
 inline WeaponDesc Chaingun()
 {
     WeaponDesc desc;
     desc.name_ = "Chaingun";
     desc.fireInterval_ = 0.09f;
-    desc.magazineSize_ = 150;
-    desc.reloadTime_ = 3.0f;
+    desc.maxAmmo_ = 300;
     desc.damage_ = 9.0f;
     desc.projectileSpeed_ = 0.0f;
     desc.splashRadius_ = 0.0f;
@@ -76,20 +78,19 @@ inline WeaponDesc Chaingun()
 }
 
 /// Arcing area denial. gravityScale_ 1.0 is what makes it a grenade: the shot falls exactly like a
-/// thrown object, so hitting anything past a few metres is a lob rather than a shot. It throws
-/// harder than it hurts per metre of radius, which is what makes a grenade at your feet a movement
-/// tool as well as a mistake.
+/// thrown object, so hitting anything past a few metres is a lob rather than a shot. Its blast is
+/// the same size as the spinfusor's, so the rule "explosions throw you about this far" is one rule.
 inline WeaponDesc GrenadeLauncher()
 {
     WeaponDesc desc;
     desc.name_ = "Grenade Launcher";
     desc.fireInterval_ = 0.8f;
-    desc.magazineSize_ = 6;
-    desc.reloadTime_ = 2.6f;
+    desc.maxAmmo_ = 12;
     desc.damage_ = 55.0f;
     desc.projectileSpeed_ = 30.0f;
-    desc.splashRadius_ = 4.0f;
+    desc.splashRadius_ = 5.0f;
     desc.knockback_ = 12.0f;
+    desc.selfDamageScale_ = 0.4f;
     desc.range_ = 300.0f;
     desc.spreadDegrees_ = 0.0f;
     desc.gravityScale_ = 1.0f;
@@ -106,8 +107,7 @@ inline WeaponDesc LaserRifle()
     WeaponDesc desc;
     desc.name_ = "Laser Rifle";
     desc.fireInterval_ = 1.1f;
-    desc.magazineSize_ = 6;
-    desc.reloadTime_ = 2.4f;
+    desc.maxAmmo_ = 12;
     desc.damage_ = 75.0f;
     desc.projectileSpeed_ = 0.0f;
     desc.splashRadius_ = 0.0f;

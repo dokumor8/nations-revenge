@@ -54,6 +54,17 @@ void WeaponHolder::ClearWeapons()
         weapon = nullptr;
 }
 
+void WeaponHolder::RefillAmmo()
+{
+    // Every slot, not just the one in hand: a resupply point should not depend on what the player
+    // happened to be holding when they stood in it.
+    for (const SharedPtr<Weapon>& weapon : slots_)
+    {
+        if (weapon)
+            weapon->RefillAmmo();
+    }
+}
+
 void WeaponHolder::SelectSlot(unsigned slot)
 {
     // Switching to an empty slot is a no-op rather than a state the player can end up in with
@@ -72,19 +83,11 @@ Weapon* WeaponHolder::GetWeapon(unsigned slot) const
 void WeaponHolder::Update(float timeStep)
 {
     // Every weapon ticks, not just the one in hand: a cooldown that only ran while a weapon was
-    // active would make switching a free reset, and a reload would be suspended by switching away.
+    // active would make switching a free reset.
     for (const SharedPtr<Weapon>& weapon : slots_)
     {
         if (weapon)
             weapon->Update(timeStep);
-    }
-
-    if (reloadRequested_)
-    {
-        if (Weapon* active = GetWeapon(activeSlot_))
-            active->BeginReload();
-        // Cleared after use so that holding the key is one reload rather than one per frame.
-        reloadRequested_ = false;
     }
 
     if (!triggerHeld_)

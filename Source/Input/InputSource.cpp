@@ -74,10 +74,10 @@ InputState LocalInputSource::SampleImpl(float timeStep)
     state.jetpack_ = input->GetMouseButtonDown(MOUSEB_RIGHT);
     state.jump_ = input->GetKeyDown(KEY_LCTRL) || input->GetKeyDown(KEY_RCTRL);
 
-    // Combat. Left mouse fires because the right one is the jetpack and cannot be both. R used to
-    // reset to spawn and is now reload; BACKSPACE took over the reset (see Game::HandleKeyDown).
+    // Combat. Left mouse fires because the right one is the jetpack and cannot be both. BACKSPACE
+    // resets to spawn (see Game::HandleKeyDown). There is no reload key: ammo is finite and a
+    // loadout station is the only thing that fills it.
     state.fire_ = input->GetMouseButtonDown(MOUSEB_LEFT);
-    state.reload_ = input->GetKeyDown(KEY_R);
     state.weaponSwitch_ = input->GetKeyDown(KEY_Q);
     state.use_ = input->GetKeyDown(KEY_E);
     return state;

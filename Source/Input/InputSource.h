@@ -29,9 +29,8 @@ struct InputState
     bool jetpack_{};
     bool jump_{};
 
-    /// Combat. fire_ is a hold; the other three are actions, so whoever reads them edge-detects.
+    /// Combat. fire_ is a hold; the others are actions, so whoever reads them edge-detects.
     bool fire_{};
-    bool reload_{};
     bool weaponSwitch_{};
     /// Use whatever is under the player's feet: a loadout station, later a door or a terminal.
     bool use_{};

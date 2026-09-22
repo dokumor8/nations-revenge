@@ -115,6 +115,7 @@ void Game::Start()
 
     SubscribeToEvent(E_UPDATE, URHO3D_HANDLER(Game, HandleUpdate));
     SubscribeToEvent(E_KEYDOWN, URHO3D_HANDLER(Game, HandleKeyDown));
+    SubscribeToEvent(E_HEALTH_DESTROYED, URHO3D_HANDLER(Game, HandleHealthDestroyed));
     SubscribeToEvent(scene_->GetComponent<PhysicsWorld>(), E_PHYSICSPRESTEP,
         URHO3D_HANDLER(Game, HandlePhysicsPreStep));
 
@@ -220,7 +221,6 @@ void Game::UpdateCombat()
     // frame of intent it produced instead of taking a second bite at the same mouse deltas.
     const InputState& input = input_->GetLastState();
     holder_->SetTriggerHeld(input.fire_);
-    holder_->SetReloadRequested(input.reload_);
 
     // Edge-triggered: swap and use are actions, so a held key is one action rather than 60 a second.
     if (input.weaponSwitch_ && !previousWeaponSwitch_)
@@ -292,7 +292,12 @@ void Game::UpdateStationMenu()
             if (const StationCandidate* prompted = menu_->GetPromptedStation())
             {
                 if (menu_->Open(*prompted, holder_, armor_))
+                {
+                    // A station is a resupply as well as a choice: using one refills every weapon.
+                    // There is no reload, so this is the only way back to a full pool.
+                    holder_->RefillAmmo();
                     menu_->Refresh(holder_, health_, armor_);
+                }
                 debugMenuOpened_ = true;
             }
         }
@@ -304,7 +309,10 @@ void Game::UpdateStationMenu()
             // the two-weapon rule is behind this call. The readout is filled in immediately rather
             // than on the next frame, so the screen never opens on a blank health line.
             if (station && menu_->Open(*station, holder_, armor_))
+            {
+                holder_->RefillAmmo();
                 menu_->Refresh(holder_, health_, armor_);
+            }
             else if (station)
                 URHO3D_LOGINFO("Station '{}' is offline", station->name_.c_str());
         }
@@ -559,8 +567,8 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
     }
     else if (key == KEY_BACKSPACE)
     {
-        // Moved off R, which is now reload: a respawn key next to the fire button is a mistake the
-        // player makes once and remembers forever.
+        // The respawn key is deliberately not next to the fire button and not a letter the hand rests
+        // on: a respawn key beside the trigger is a mistake the player makes once and remembers.
         ResetToSpawn();
     }
     else if (key == KEY_Z)
@@ -576,6 +584,25 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
     {
         overlay_->Toggle();
     }
+}
+
+void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
+{
+    using namespace HealthDestroyed;
+
+    Node* node = static_cast<Node*>(eventData[P_NODE].GetPtr());
+    if (!node || !player_ || node != player_->GetNode())
+        return;
+
+    // Stopgap until the level's death policy exists (02-gameplay-design.md has three of them): the
+    // player comes back at the spawn with full health rather than carrying on at zero. Self-damage
+    // from an explosion is the first thing in the game that can reach zero, so it needs somewhere to
+    // go. This is deliberately the cheapest possible answer and should be replaced by respawn or
+    // checkpoint rules when those are designed.
+    URHO3D_LOGINFO("Player died: respawning at the level spawn with full health");
+    ResetToSpawn();
+    if (health_)
+        health_->SetMax(health_->GetMax(), true);
 }
 
 void Game::HandleEndFrame(StringHash eventType, VariantMap& eventData)
