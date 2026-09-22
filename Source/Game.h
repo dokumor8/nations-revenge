@@ -92,6 +92,8 @@ private:
     void InstallStartingLoadout();
     /// Aim, trigger and the one-shot combat keys, once per frame.
     void UpdateCombat();
+    /// Fire one scripted shot, requested by a combat maneuver in the metrics harness.
+    void FireTestShot(const Vector3& direction);
     /// The station prompt, the loadout menu, and the handover of input between the two of them.
     void UpdateStationMenu();
     /// Every station the player is standing in, as the menu wants them.

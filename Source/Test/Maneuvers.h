@@ -37,6 +37,13 @@ struct Maneuver
     /// Seconds to wait before tracing at all, so a long fall can be skipped and the landing itself
     /// examined frame by frame.
     float traceFrom_{0.0f};
+
+    /// Combat scenarios only. Seconds into the run at which the harness fires the active weapon
+    /// once, or negative for "this maneuver does not shoot". The shot is fired from the player's eye
+    /// in fireDirection_, so a movement result and a blast result use the same scripted timing.
+    float fireAtTime_{-1.0f};
+    /// Direction of that one shot. The default is straight down: the disc-jump setup.
+    Vector3 fireDirection_{0.0f, -1.0f, 0.0f};
 };
 
 /// The maneuvers for the development sandbox. Their start positions match that level's geometry.

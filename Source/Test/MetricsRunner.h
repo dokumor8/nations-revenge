@@ -57,6 +57,12 @@ public:
     /// Log a readable table and write the JSON report.
     void WriteReport();
 
+    /// A one-shot test shot a combat maneuver has asked for, for the owner to fire on the update
+    /// path. Returns false when there is nothing to fire; clears the request when it returns true.
+    /// The shot is not fired from inside Step() because that runs in the physics pre-step, where
+    /// creating a projectile body is not safe.
+    bool TakePendingTestShot(Vector3& direction);
+
 private:
     void StartManeuver(unsigned index);
     void FinishManeuver();
@@ -84,6 +90,11 @@ private:
     float startEnergy_{};
     Vector3 startPosition_;
     bool finished_{};
+
+    /// Set by Step when a combat maneuver's fire time arrives; cleared by TakePendingTestShot.
+    bool pendingTestShot_{};
+    bool testShotFired_{};
+    Vector3 testShotDirection_;
 };
 
 }

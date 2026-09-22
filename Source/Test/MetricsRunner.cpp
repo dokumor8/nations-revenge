@@ -58,6 +58,9 @@ void MetricsRunner::StartManeuver(unsigned index)
     startEnergy_ = player_->GetEnergy();
     // The script is armed only when measurement starts, so settling cannot eat a short phase.
     input_->SetPhases({});
+    // A combat scenario's shot is per maneuver, exactly like the input script and the settled state.
+    pendingTestShot_ = false;
+    testShotFired_ = false;
     URHO3D_LOGINFO("[metrics] {} — {}", maneuver.name_.c_str(), maneuver.intent_.c_str());
 }
 
@@ -89,6 +92,16 @@ void MetricsRunner::Step(float timeStep)
 
     elapsed_ += timeStep;
     topSpeed_ = Max(topSpeed_, player_->GetMeasuredSpeed());
+
+    // A combat maneuver asks its owner for one scripted shot at the chosen moment. It is not fired
+    // here: this runs in the physics pre-step, and a projectile rigid body must not be created in
+    // the middle of Bullet's own tick. TakePendingTestShot hands the request to the update path.
+    if (maneuver.fireAtTime_ >= 0.0f && !testShotFired_ && elapsed_ >= maneuver.fireAtTime_)
+    {
+        testShotFired_ = true;
+        pendingTestShot_ = true;
+        testShotDirection_ = maneuver.fireDirection_;
+    }
 
     traceTimer_ -= timeStep;
     if (traceTimer_ <= 0.0f && elapsed_ >= maneuver.traceFrom_)
@@ -179,6 +192,16 @@ void MetricsRunner::WriteReport()
             URHO3D_LOGERROR("Could not write the metrics report to {}", outputPath_.c_str());
         }
     }
+}
+
+bool MetricsRunner::TakePendingTestShot(Vector3& direction)
+{
+    if (!pendingTestShot_)
+        return false;
+
+    pendingTestShot_ = false;
+    direction = testShotDirection_;
+    return true;
 }
 
 }

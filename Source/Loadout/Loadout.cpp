@@ -40,12 +40,13 @@ struct PresetEntry
 };
 
 /// The ready-made loadouts. Four of them, one per way to play across the three armour classes: a
-/// fast disc-fighter, a mid-weight who lobs and holds ground, a mid-weight who picks people off, and
-/// a heavy who can do both badly and survive doing it.
+/// fast disc-fighter, the default medium trooper with a disc and a chaingun, a mid-weight who picks
+/// people off, and a heavy who can do both badly and survive doing it. The default carries the
+/// spinfusor because it is the signature weapon and the one the movement is built around.
 const PresetEntry presetTable[] = {
     { "light-raider", ArmorClass::Light, PackType::Energy, &CombatTuning::Spinfusor,
         &CombatTuning::Chaingun },
-    { "medium-trooper", ArmorClass::Medium, PackType::Repair, &CombatTuning::GrenadeLauncher,
+    { "medium-trooper", ArmorClass::Medium, PackType::Repair, &CombatTuning::Spinfusor,
         &CombatTuning::Chaingun },
     { "medium-marksman", ArmorClass::Medium, PackType::Energy, &CombatTuning::LaserRifle,
         &CombatTuning::Chaingun },

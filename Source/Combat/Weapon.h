@@ -51,6 +51,11 @@ struct WeaponDesc
     float projectileSpeed_{0.0f};
     /// Splash radius in metres; 0 means no splash.
     float splashRadius_{0.0f};
+    /// Explosion knockback: the speed change, in m/s, given to a movable unit at the centre of the
+    /// blast, falling off linearly to nothing at the splash radius. 0 means the blast cannot move
+    /// anything, which is the right default for weapons that kill rather than throw. The player is
+    /// the reference movable unit; see Combat/Knockback.h.
+    float knockback_{0.0f};
     /// Maximum range, in metres. Ignored for splash weapons that inherit a lifetime.
     float range_{400.0f};
 

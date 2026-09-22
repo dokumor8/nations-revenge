@@ -123,6 +123,8 @@ private:
     /// Remove the part of the model velocity that is driving into a wall. See the definition.
     void ApplyWallSlide(float dt);
     void ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input);
+    /// Take any velocity a blast queued on this node and add it to the model. See Combat/Knockback.h.
+    void ApplyPendingKnockback();
 
     /// Set the controller's internal vertical velocity outright.
     void SetVerticalVelocity(float speed);

@@ -28,9 +28,13 @@ inline constexpr float ProjectileRadius = 0.22f;
 inline constexpr float ProjectileSpawnOffset = 0.9f;
 /// @}
 
-/// The signature weapon: a slow, flat-flying disc that hurts a lot. No splash, so a miss is a miss,
-/// and at 40 m/s against a moving target that means leading the shot — which is the whole point of
-/// it. No gravity because a disc that dropped would make the lead even harder to read.
+/// The signature weapon: a slow, flat-flying disc that hurts a lot, and the one the player starts
+/// with. The disc still has to be led at 40 m/s; the blast is what gives it its second job. Shot at
+/// your own feet it throws you rather than hurting you, which is the disc jump. No gravity because a
+/// disc that dropped would make the lead even harder to read.
+///
+/// knockback_ is quoted at the centre of the blast and falls off to nothing at splashRadius_, so the
+/// effective launch is about two thirds of it for a disc that lands under a standing player.
 inline WeaponDesc Spinfusor()
 {
     WeaponDesc desc;
@@ -40,7 +44,8 @@ inline WeaponDesc Spinfusor()
     desc.reloadTime_ = 2.2f;
     desc.damage_ = 90.0f;
     desc.projectileSpeed_ = 40.0f;
-    desc.splashRadius_ = 0.0f;
+    desc.splashRadius_ = 3.0f;
+    desc.knockback_ = 22.0f;
     desc.range_ = 400.0f;
     desc.spreadDegrees_ = 0.0f;
     desc.gravityScale_ = 0.0f;
@@ -71,7 +76,9 @@ inline WeaponDesc Chaingun()
 }
 
 /// Arcing area denial. gravityScale_ 1.0 is what makes it a grenade: the shot falls exactly like a
-/// thrown object, so hitting anything past a few metres is a lob rather than a shot.
+/// thrown object, so hitting anything past a few metres is a lob rather than a shot. It throws
+/// harder than it hurts per metre of radius, which is what makes a grenade at your feet a movement
+/// tool as well as a mistake.
 inline WeaponDesc GrenadeLauncher()
 {
     WeaponDesc desc;
@@ -82,6 +89,7 @@ inline WeaponDesc GrenadeLauncher()
     desc.damage_ = 55.0f;
     desc.projectileSpeed_ = 30.0f;
     desc.splashRadius_ = 4.0f;
+    desc.knockback_ = 12.0f;
     desc.range_ = 300.0f;
     desc.spreadDegrees_ = 0.0f;
     desc.gravityScale_ = 1.0f;

@@ -14,6 +14,7 @@ constexpr float GroundProbeOffset = 0.3f;
 #include <Urho3D/Scene/Scene.h>
 
 #include "Combat/Health.h"
+#include "Combat/Knockback.h"
 #include "Core/CollisionLayers.h"
 
 namespace Nr
@@ -242,6 +243,12 @@ void PlayerController::FixedUpdate(float timeStep)
         SetVerticalVelocity(Tuning::JumpSpeed);
         jumpCooldown_ = Tuning::JumpCooldown;
     }
+
+    // A blast is applied after the jetpack and the jump so that it adds to them rather than being
+    // overwritten by them, and before the walk increment so the horizontal part is handed to the
+    // controller this step. It is a one-shot velocity, not an acceleration: the model integrates it
+    // exactly like momentum it already had, which is what makes a disc jump carry through a landing.
+    ApplyPendingKnockback();
 
     // The horizontal displacement of this step. The vertical axis belongs to the controller.
     // Last, because it is a correction to whatever the rest of the model decided this step.
@@ -617,6 +624,25 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
         // just as much as on the ground.
         energy_ = Min(Tuning::JetpackMaxEnergy, energy_ + Tuning::JetpackRegenPerSecond * dt);
     }
+}
+
+void PlayerController::ApplyPendingKnockback()
+{
+    auto* receiver = node_->GetComponent<KnockbackReceiver>();
+    if (!receiver)
+        return;
+
+    const Vector3 impulse = receiver->ConsumeImpulse();
+    if (impulse.LengthSquared() <= 1e-8f)
+        return;
+
+    // The model owns the horizontal axis and the controller owns the vertical, so the blast is split
+    // the same way every other force in this file is. Adding to the controller's current vertical
+    // velocity rather than replacing it means a blast mid-jetpack keeps the thrust already banked.
+    horizontalVelocity_ += Vector3(impulse.x_, 0.0f, impulse.z_);
+
+    if (controller_)
+        SetVerticalVelocity(controller_->GetLinearVelocity().y_ + impulse.y_);
 }
 
 void PlayerController::SetVerticalVelocity(float speed)

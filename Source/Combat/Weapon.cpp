@@ -23,6 +23,7 @@
 
 #include "Combat/CombatTuning.h"
 #include "Combat/Health.h"
+#include "Combat/Knockback.h"
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
 
@@ -254,6 +255,11 @@ private:
         {
             PhysicsWorld* physics = node_->GetScene() ? node_->GetScene()->GetComponent<PhysicsWorld>() : nullptr;
             ApplySplash(physics, position, desc_.splashRadius_, desc_.damage_, shooter);
+            // Damage and displacement are separate answers to the same blast. A disc that lands at a
+            // player's feet does almost no harm through splash, but the blast still throws them -
+            // which is the whole of the disc jump. Nothing here filters the shooter out on purpose:
+            // a blast pushes whoever is standing in it, including the one who pulled the trigger.
+            ApplyExplosionKnockback(node_->GetScene(), position, desc_.splashRadius_, desc_.knockback_);
         }
 
         Die();

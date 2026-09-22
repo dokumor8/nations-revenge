@@ -24,6 +24,7 @@
 
 #include "Combat/CombatTuning.h"
 #include "Combat/Health.h"
+#include "Combat/Knockback.h"
 #include "Combat/Weapon.h"
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
@@ -64,6 +65,7 @@ void Game::Start()
     // CreateComponent logs "unknown component type" and hands back a null pointer.
     PlayerController::RegisterObject(context_);
     EnsureRegistered<Health>(context_);
+    EnsureRegistered<KnockbackReceiver>(context_);
     EnsureRegistered<WeaponHolder>(context_);
 
     scene_ = MakeShared<Scene>(context_);
@@ -172,6 +174,15 @@ void Game::CreatePlayer()
     // Shots hit the world and enemies. The player's own layer is deliberately not in the mask, so the
     // shooter can never shoot themselves whatever the camera is doing.
     holder_->SetHitMask(Layer::World | Layer::Enemy);
+
+    // Explosions move the player without damaging them (the shot mask above excludes the player
+    // layer). The movement model drains this every fixed step. The node origin is the feet, so the
+    // blast is aimed half a capsule up: a disc on the ground under the player then reads as "below
+    // me" and lifts rather than shoving sideways.
+    auto* knockback = node->CreateComponent<KnockbackReceiver>();
+    knockback->SetCentreOffset(Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
+    knockback->SetBodyRadius(Tuning::PlayerDiameter * 0.5f);
+
     InstallStartingLoadout();
 }
 
@@ -220,6 +231,35 @@ void Game::UpdateCombat()
     // it is asked a few lines further down the same frame, with this frame's eye position.
     usePressed_ = input.use_ && !previousUse_;
     previousUse_ = input.use_;
+
+    // A metrics combat maneuver's scripted shot. Fired here, on the update path, for the same reason
+    // the real trigger is: creating a projectile belongs in the frame, not in Bullet's own tick.
+    Vector3 testDirection;
+    if (metrics_ && metrics_->TakePendingTestShot(testDirection))
+        FireTestShot(testDirection);
+}
+
+void Game::FireTestShot(const Vector3& direction)
+{
+    if (!holder_ || !player_)
+        return;
+
+    Weapon* weapon = holder_->GetWeapon(holder_->GetActiveSlot());
+    if (!weapon)
+    {
+        URHO3D_LOGWARNING("[metrics] test shot asked for with an empty weapon slot");
+        return;
+    }
+
+    WeaponContext context;
+    context.origin_ = player_->GetPosition() + Vector3(0.0f, Tuning::PlayerEyeHeight, 0.0f);
+    context.direction_ = direction;
+    context.hitMask_ = Layer::World | Layer::Enemy;
+    context.owner_ = player_->GetNode();
+
+    URHO3D_LOGINFO("[metrics] test shot: {} dir=({:.2f},{:.2f},{:.2f})", weapon->GetName().c_str(),
+        direction.x_, direction.y_, direction.z_);
+    weapon->TryFire(context);
 }
 
 void Game::UpdateStationMenu()

@@ -193,6 +193,17 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         { InputPhase{ 0.15f, Intent(0.0f, 0.0f, false, false, true) }, InputPhase{ 2.5f, Intent(0.0f) } },
         2.65f });
 
+    // The disc jump: the blast must launch the character. The shot goes straight down at the feet
+    // with no input at all held, so the only thing that can put the character in the air is the
+    // knockback. Peak height is the number to watch; jump_still is the same measurement for a jump.
+    maneuvers.push_back(Maneuver{
+        "disc_jump",
+        "Fire a spinfusor at the ground under the player: the blast must launch the character",
+        Vector3(0.0f, 0.4f, -200.0f), 0.0f,
+        { InputPhase{ 3.5f, Intent(0.0f) } },
+        3.5f, 0.6f, Vector3::ZERO, 0.1f, 0.0f,
+        0.1f, Vector3(0.0f, -1.0f, 0.0f) });
+
     return maneuvers;
 }
 
