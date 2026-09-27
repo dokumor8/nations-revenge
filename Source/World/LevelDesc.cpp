@@ -18,6 +18,7 @@
 #include "Core/MaterialLibrary.h"
 #include "Loadout/Loadout.h"
 #include "World/TargetDummy.h"
+#include "World/Structure.h"
 #include "World/TerrainBuilder.h"
 
 namespace Nr
@@ -710,6 +711,16 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
         }
     }
 
+    const JSONValue& generator = root.Get("generator");
+    if (generator.IsObject())
+    {
+        generator_.name_ = ReadString(generator.Get("name"), "Generator");
+        generator_.position_ = ReadVector3(generator.Get("position"), Vector3::ZERO);
+        generator_.size_ = ReadVector3(generator.Get("size"), generator_.size_);
+        generator_.health_ = generator.Get("health").GetFloat(generator_.health_);
+        hasGenerator_ = true;
+    }
+
     // A level with no ground at all is almost always a format mistake rather than an intention,
     // and the symptom (everything falls forever) is far from the cause. Say so loudly. A heightmap
     // is ground just as much as a profile is, so either one satisfies this.
@@ -912,6 +923,8 @@ void EnsureComponentsRegistered(Context* context)
         TargetDummy::RegisterObject(context);
     if (!context->IsReflected<LoadoutStation>())
         LoadoutStation::RegisterObject(context);
+    if (!context->IsReflected<Structure>())
+        Structure::RegisterObject(context);
 }
 
 void BuildLevel(Context* context, Scene* scene, const LevelDesc& desc, MaterialLibrary& materials)
@@ -961,6 +974,12 @@ void BuildLevel(Context* context, Scene* scene, const LevelDesc& desc, MaterialL
 
     for (const StationDesc& station : desc.stations_)
         CreateLoadoutStationNode(scene, station, materials);
+
+    if (desc.hasGenerator_)
+    {
+        CreateGenerator(scene, desc.generator_.name_, desc.generator_.position_,
+            desc.generator_.size_, desc.generator_.health_, materials.Get("goal"));
+    }
 }
 
 }

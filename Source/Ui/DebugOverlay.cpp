@@ -11,8 +11,10 @@
 #include <cstdio>
 
 #include "Combat/Health.h"
+#include "Combat/RepairPack.h"
 #include "Combat/Weapon.h"
 #include "Movement/PlayerController.h"
+#include "World/Structure.h"
 
 namespace Nr
 {
@@ -99,7 +101,8 @@ void DebugOverlay::SetVisible(bool visible)
 }
 
 void DebugOverlay::Refresh(const PlayerController& player, const ea::string& title, float timeStep,
-    const WeaponHolder* holder, const Health* health)
+    const WeaponHolder* holder, const Health* health, const Structure* generator,
+    const RepairPack* repair)
 {
     if (!text_ || !visible_)
         return;
@@ -160,7 +163,26 @@ void DebugOverlay::Refresh(const PlayerController& player, const ea::string& tit
         }
     }
 
-    output += Format("LMB fire   Q swap   E use   SPACE ski   RMB jet   Z camera   BACKSPACE respawn\n");
+    // The mission state, under the combat block: the generator's health and the repair pack are what
+    // a defense run is actually about.
+    if (generator)
+    {
+        output += Format("GEN    %5.1f %%   %s\n", generator->GetFraction() * 100.0f,
+            Bar(generator->GetFraction()).c_str());
+    }
+
+    if (repair)
+    {
+        if (repair->IsActive())
+            output += Format("repair ACTIVE for %4.1f s   (%d in range)\n",
+                repair->GetActiveRemaining(), repair->GetStructuresInRange());
+        else if (!repair->IsReady())
+            output += Format("repair ready in %4.1f s\n", repair->GetCooldownRemaining());
+        else
+            output += Format("repair ready (F)\n");
+    }
+
+    output += Format("LMB fire   Q swap   E use   F repair   SPACE ski   RMB jet   Z camera   BACKSPACE respawn\n");
 
     text_->SetText(output);
 }

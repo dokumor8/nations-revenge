@@ -80,6 +80,9 @@ InputState LocalInputSource::SampleImpl(float timeStep)
     state.fire_ = input->GetMouseButtonDown(MOUSEB_LEFT);
     state.weaponSwitch_ = input->GetKeyDown(KEY_Q);
     state.use_ = input->GetKeyDown(KEY_E);
+    // F runs the repair pack. It is a separate key from use because a station and a wounded
+    // generator can be in the same place, and the player should not have to choose.
+    state.repair_ = input->GetKeyDown(KEY_F);
     return state;
 }
 

@@ -57,9 +57,10 @@
     "turrets": ["east", "west"]
   },
 
+  "generator": { "name": "Generator", "position": [0, 5, 10], "size": [5, 5, 5], "health": 400 },
+
   "boxes": [
     { "name": "GeneratorPedestal", "material": "tower", "position": [0, 0, 10], "size": [9, 5, 9] },
-    { "name": "Generator", "material": "goal", "position": [0, 5, 10], "size": [5, 5, 5] },
     { "name": "Console", "material": "accent", "position": [13, 1.7, 12], "size": [2.5, 1.4, 1.2] },
     { "name": "CrateA", "material": "structure", "position": [-15, 2.5, -11], "size": [3, 3, 3] },
     { "name": "CrateB", "material": "structure", "position": [-15, 5.5, -11], "size": [3, 3, 3] },

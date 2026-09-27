@@ -34,6 +34,8 @@ struct InputState
     bool weaponSwitch_{};
     /// Use whatever is under the player's feet: a loadout station, later a door or a terminal.
     bool use_{};
+    /// Run the repair pack. An action, not a hold.
+    bool repair_{};
 };
 
 /// Produces an InputState every fixed step.

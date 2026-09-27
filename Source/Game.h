@@ -30,8 +30,10 @@ class InputSource;
 class MaterialLibrary;
 class MetricsRunner;
 class PlayerController;
+class RepairPack;
 class ScriptedInputSource;
 class StationMenu;
+class Structure;
 class WeaponHolder;
 
 // Named but not included: Loadout.h needs LogicComponent in scope before it, and Game.h is included
@@ -152,6 +154,10 @@ private:
     PlayerController* player_{};
     Health* health_{};
     WeaponHolder* holder_{};
+    /// The player's support ability.
+    RepairPack* repair_{};
+    /// The critical structure the mission is about.
+    Structure* generator_{};
     LevelDesc level_;
     ea::string title_;
 

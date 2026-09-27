@@ -20,6 +20,8 @@ using namespace Urho3D;
 class PlayerController;
 class WeaponHolder;
 class Health;
+class RepairPack;
+class Structure;
 
 class DebugOverlay : public Object
 {
@@ -43,7 +45,8 @@ public:
     /// Refresh the readout. Called once per frame. The combat half is optional so that a movement-only
     /// run (the metrics harness) can ask for the same overlay without inventing a holder.
     void Refresh(const PlayerController& player, const ea::string& title, float timeStep,
-        const WeaponHolder* holder = nullptr, const Health* health = nullptr);
+        const WeaponHolder* holder = nullptr, const Health* health = nullptr,
+        const Structure* generator = nullptr, const RepairPack* repair = nullptr);
 
 private:
     SharedPtr<UIElement> panel_;

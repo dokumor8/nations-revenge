@@ -25,6 +25,7 @@
 #include "Combat/CombatTuning.h"
 #include "Combat/Health.h"
 #include "Combat/Knockback.h"
+#include "Combat/RepairPack.h"
 #include "Combat/Weapon.h"
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
@@ -35,6 +36,7 @@
 #include "Test/MetricsRunner.h"
 #include "Ui/DebugOverlay.h"
 #include "Ui/StationMenu.h"
+#include "World/Structure.h"
 
 namespace Nr
 {
@@ -66,6 +68,8 @@ void Game::Start()
     PlayerController::RegisterObject(context_);
     EnsureRegistered<Health>(context_);
     EnsureRegistered<KnockbackReceiver>(context_);
+    EnsureRegistered<RepairPack>(context_);
+    EnsureRegistered<Structure>(context_);
     EnsureRegistered<WeaponHolder>(context_);
 
     scene_ = MakeShared<Scene>(context_);
@@ -83,6 +87,19 @@ void Game::Start()
 
     LoadLevel();
     CreatePlayer();
+
+    // The generator is the mission's critical structure. Looked up once, by the flag that marks it,
+    // rather than by a name in the level file that could be edited out from under this.
+    ea::vector<Node*> structures;
+    scene_->GetChildrenWithComponent(structures, Structure::GetTypeStatic(), true);
+    for (Node* node : structures)
+    {
+        auto* structure = node->GetComponent<Structure>();
+        if (structure && structure->IsCritical())
+            generator_ = structure;
+    }
+    if (!generator_)
+        URHO3D_LOGWARNING("Level has no critical structure: there is nothing to lose");
 
     // The input source decides how the player is driven: by the keyboard, or by a script when the
     // metrics harness or a self test is running.
@@ -189,6 +206,9 @@ void Game::CreatePlayer()
     knockback->SetCentreOffset(Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
     knockback->SetBodyRadius(Tuning::PlayerDiameter * 0.5f);
 
+    // The repair pack is always carried; unlike the weapons it is not part of a loadout.
+    repair_ = node->CreateComponent<RepairPack>();
+
     InstallStartingLoadout();
 }
 
@@ -226,6 +246,8 @@ void Game::UpdateCombat()
     // frame of intent it produced instead of taking a second bite at the same mouse deltas.
     const InputState& input = input_->GetLastState();
     holder_->SetTriggerHeld(input.fire_);
+    if (repair_)
+        repair_->SetRequested(input.repair_);
 
     // Edge-triggered: swap and use are actions, so a held key is one action rather than 60 a second.
     if (input.weaponSwitch_ && !previousWeaponSwitch_)
@@ -557,7 +579,7 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
 
     if (overlay_ && player_)
     {
-        overlay_->Refresh(*player_, title_, timeStep, holder_, health_);
+        overlay_->Refresh(*player_, title_, timeStep, holder_, health_, generator_, repair_);
     }
 }
 
@@ -629,6 +651,16 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
     else if (key == KEY_F1 && overlay_)
     {
         overlay_->Toggle();
+    }
+    else if (key == KEY_K && generator_)
+    {
+        // Development key: chip a fifth off the generator, so the damage colours, the HUD, the
+        // threshold messages and the repair pack can be exercised without waiting for a wave.
+        if (Health* health = generator_->GetHealth())
+        {
+            health->ApplyDamage(health->GetMax() * 0.2f);
+            URHO3D_LOGINFO("Generator damaged to {:.0f}%", health->GetFraction() * 100.0f);
+        }
     }
 }
 

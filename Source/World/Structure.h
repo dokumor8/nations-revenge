@@ -1,0 +1,70 @@
+//
+// A damageable, repairable building.
+//
+// The generator is the first one: the thing the mission is about. Turrets will be more of the same
+// shape, which is why this is a component and not a generator-specific class. Health lives on the
+// same node, so anything that can damage a target can damage a structure; what this adds is the
+// reaction (it darkens as it takes hits) and the identity (the critical one ends the mission).
+//
+#pragma once
+
+#include <Urho3D/Container/Ptr.h>
+#include <Urho3D/Math/Vector3.h>
+#include <Urho3D/Scene/LogicComponent.h>
+
+namespace Urho3D
+{
+class Material;
+class Node;
+class Scene;
+}
+
+namespace Nr
+{
+
+using namespace Urho3D;
+
+class Health;
+
+class Structure : public LogicComponent
+{
+    URHO3D_OBJECT(Structure, LogicComponent);
+
+public:
+    explicit Structure(Context* context);
+    static void RegisterObject(Context* context);
+
+    void Start() override;
+    void Update(float timeStep) override;
+
+    /// The look it is built with. Clones it, so damage to one structure never tints another.
+    void SetBaseMaterial(Material* material);
+
+    /// The one whose destruction ends the mission. Exactly one structure should be critical.
+    void SetCritical(bool critical) { critical_ = critical; }
+    bool IsCritical() const { return critical_; }
+
+    Health* GetHealth() const;
+    bool IsDestroyed() const { return destroyed_; }
+    /// 0..1 of maximum health, or 0 when there is no Health component.
+    float GetFraction() const;
+
+private:
+    void Paint(Material* material);
+
+    SharedPtr<Material> healthyMaterial_;
+    SharedPtr<Material> damagedMaterial_;
+    SharedPtr<Material> wreckMaterial_;
+
+    float lastFraction_{1.0f};
+    bool destroyed_{};
+    bool critical_{};
+};
+
+/// Build a generator: a box with hit points and the critical flag. Position is the centre, as a
+/// level box's is.
+Node* CreateGenerator(Scene* scene, const ea::string& name, const Vector3& position,
+    const Vector3& size, float health, Material* material);
+
+}
+

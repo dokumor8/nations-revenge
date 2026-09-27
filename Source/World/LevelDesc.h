@@ -78,6 +78,16 @@ struct StationDesc
     bool locked_{};
 };
 
+/// The mission's critical structure: destroy it and the level is lost. Position is the centre, as a
+/// box's is, because the generator is a box.
+struct GeneratorDesc
+{
+    ea::string name_{"Generator"};
+    Vector3 position_;
+    Vector3 size_{5.0f, 5.0f, 5.0f};
+    float health_{400.0f};
+};
+
 /// One carved road: a valley the enemy can march along, given as a polyline so it can bend around
 /// the map's high ground rather than running straight to the base.
 struct RoadDesc
@@ -208,6 +218,9 @@ struct LevelDesc
     ea::vector<CylinderDesc> cylinders_;
     ea::vector<TargetDesc> targets_;
     ea::vector<StationDesc> stations_;
+    /// The critical structure. One per level is enough for now.
+    GeneratorDesc generator_;
+    bool hasGenerator_{};
 
     /// Load a level from a JSON file in the resource cache (for example
     /// "Levels/_dev_sandbox.json"). Logs what went wrong and returns false on failure.
