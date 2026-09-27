@@ -1,0 +1,59 @@
+{
+  "name": "Defense Prototype",
+  "description": "Development prototype of the base-defense mode: one walled courtyard with a central hall, on a levelled pad inside a large hilly map. The generator and the turrets are places, not mechanics, for now; the turret pedestals mark where the turret mechanic will go. Not one of the game's shipped levels.",
+
+  "spawn": { "position": [0, 1.2, -9], "yaw": 0 },
+
+  "sun": { "direction": [0.32, -0.86, 0.40], "brightness": 1.30, "shadows": true },
+  "ambient": [0.36, 0.40, 0.48],
+  "fog": { "color": [0.58, 0.68, 0.82], "start": 700, "end": 3200 },
+
+  "terrain": {
+    "name": "BaseTerrain",
+    "position": [-768, -30, -768],
+    "size": 256,
+    "spacing": 6,
+    "amplitude": 60,
+    "octaves": 6,
+    "frequency": 9.0,
+    "seed": 5,
+    "material": "terrain",
+    "pad": { "position": [0, 0], "size": [135, 115], "height": 0, "blend": 22 }
+  },
+
+  "defenseBase": {
+    "position": [0, 0, 0],
+    "ground": -0.5,
+    "courtyard": {
+      "size": [100, 80],
+      "wallHeight": 8,
+      "wallThickness": 2,
+      "gateWidth": 14,
+      "material": "tower"
+    },
+    "building": {
+      "size": [36, 28],
+      "wallHeight": 8,
+      "wallThickness": 1.5,
+      "doorWidth": 12,
+      "doorHeight": 6.5,
+      "ceilingHeight": 11,
+      "ceilingThickness": 1,
+      "material": "structure",
+      "ceilingMaterial": "tower"
+    },
+    "turrets": ["east", "west"]
+  },
+
+  "boxes": [
+    { "name": "GeneratorPedestal", "material": "tower", "position": [0, -0.25, 9], "size": [7, 1, 7] },
+    { "name": "Generator", "material": "goal", "position": [0, 2.5, 9], "size": [4.5, 4.5, 4.5] },
+    { "name": "Console", "material": "accent", "position": [11, 0.6, 11], "size": [2.5, 1.2, 1.2] },
+    { "name": "CrateA", "material": "structure", "position": [-13, 0.75, -10], "size": [3, 1.5, 3] },
+    { "name": "CrateB", "material": "structure", "position": [-13, 2.25, -10], "size": [3, 1.5, 3] }
+  ],
+
+  "stations": [
+    { "name": "BaseArmory", "preset": "medium-trooper", "position": [-11, 0, 8], "radius": 3.5 }
+  ]
+}

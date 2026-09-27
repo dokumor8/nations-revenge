@@ -70,6 +70,16 @@ struct GameOptions
     /// Stop recording after this many seconds. Zero records until the game exits.
     float telemetrySeconds_{};
 
+    /// A camera that exists only to look at a level, for map work: it sits at this position, aims at
+    /// this point, and is used for the viewport instead of the player's eyes. The screenshot mode is
+    /// the intended user; a player's eye cannot show a whole base in one image.
+    bool hasFloatingCamera_{};
+    Vector3 floatingCameraPosition_;
+    Vector3 floatingCameraTarget_;
+    float floatingCameraFov_{78.0f};
+    /// When positive, the floating camera is orthographic with this size in metres (a plan view).
+    float floatingCameraOrthoSize_{};
+
 };
 
 class Game : public Object
@@ -85,6 +95,8 @@ public:
 private:
     void LoadLevel();
     void CreatePlayer();
+    /// The level-inspection camera, when the options asked for one.
+    void CreateFloatingCamera();
     void CreateViewport();
     void CreateOverlay();
 
@@ -128,6 +140,8 @@ private:
     SharedPtr<MaterialLibrary> materials_;
     /// The visible capsule shown in third person. Built on first use and hidden otherwise.
     SharedPtr<Node> bodyNode_;
+    /// The level-inspection camera, when one was asked for. Null in a normal run.
+    SharedPtr<Node> floatingCameraNode_;
     bool thirdPerson_{};
     SharedPtr<InputSource> input_;
     SharedPtr<ScriptedInputSource> scriptedInput_;

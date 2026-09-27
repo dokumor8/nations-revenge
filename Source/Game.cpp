@@ -97,6 +97,11 @@ void Game::Start()
     }
     player_->SetInputSource(input_);
 
+    // A level-inspection camera, when one was asked for. Built before the viewport first exists, so
+    // the very first frame already looks through it rather than at the player.
+    if (options_.hasFloatingCamera_)
+        CreateFloatingCamera();
+
     // The menu is one object in every mode, headless included: it is a state machine first and a
     // screen second, and the screen is created with the rest of the HUD once there is a viewport.
     menu_ = MakeShared<StationMenu>(context_);
@@ -435,13 +440,40 @@ void Game::ApplyLoadout(const Loadout& loadout)
         Loadout::GetArmorStats(loadout.armor_).name_.c_str());
 }
 
+void Game::CreateFloatingCamera()
+{
+    floatingCameraNode_ = scene_->CreateChild("FloatingCamera");
+    floatingCameraNode_->SetWorldPosition(options_.floatingCameraPosition_);
+    if (!floatingCameraNode_->LookAt(options_.floatingCameraTarget_, Vector3::UP))
+        URHO3D_LOGWARNING("Floating camera target is on top of the camera; keeping the default facing");
+
+    auto* camera = floatingCameraNode_->CreateComponent<Camera>();
+    // A map camera sees the whole level, so it needs a far plane a terrain at 1.5 km can use.
+    camera->SetFarClip(8000.0f);
+    camera->SetFov(options_.floatingCameraFov_);
+    if (options_.floatingCameraOrthoSize_ > 0.0f)
+    {
+        camera->SetOrthographic(true);
+        camera->SetOrthoSize(options_.floatingCameraOrthoSize_);
+    }
+
+    URHO3D_LOGINFO("Floating camera at ({:.0f},{:.0f},{:.0f}) looking at ({:.0f},{:.0f},{:.0f}), fov {:.0f}{}",
+        options_.floatingCameraPosition_.x_, options_.floatingCameraPosition_.y_,
+        options_.floatingCameraPosition_.z_, options_.floatingCameraTarget_.x_,
+        options_.floatingCameraTarget_.y_, options_.floatingCameraTarget_.z_, options_.floatingCameraFov_,
+        options_.floatingCameraOrthoSize_ > 0.0f ? " (orthographic)" : "");
+}
+
 void Game::CreateViewport()
 {
     auto* renderer = GetSubsystem<Renderer>();
-    if (!renderer || !player_)
+    if (!renderer)
         return;
 
-    Node* cameraNode = player_->GetNode()->GetChild("Camera", false);
+    // A floating camera exists to look at a level without the player, so it wins whenever it is set.
+    Node* cameraNode = floatingCameraNode_ ? floatingCameraNode_.Get() : nullptr;
+    if (!cameraNode && player_)
+        cameraNode = player_->GetNode()->GetChild("Camera", false);
     if (!cameraNode)
         return;
 
@@ -449,8 +481,13 @@ void Game::CreateViewport()
     if (!camera)
         return;
 
-    camera->SetFarClip(2500.0f);
-    camera->SetFov(78.0f);
+    // The player's eye needs a known field of view and far plane; the floating camera was configured
+    // from its own options and must not have either overwritten here.
+    if (!floatingCameraNode_)
+    {
+        camera->SetFarClip(2500.0f);
+        camera->SetFov(78.0f);
+    }
 
     SharedPtr<Viewport> viewport = MakeShared<Viewport>(context_, scene_, camera);
     renderer->SetViewport(0, viewport);
@@ -459,6 +496,14 @@ void Game::CreateViewport()
 
 void Game::CreateOverlay()
 {
+    // The HUD belongs to the player and would sit on top of exactly what a floating camera is there
+    // to show, so map-inspection runs get a clean image.
+    if (floatingCameraNode_)
+    {
+        overlayCreated_ = true;
+        return;
+    }
+
     overlay_ = MakeShared<DebugOverlay>(context_);
     overlay_->Start();
 
@@ -502,8 +547,9 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
         return;
 
     // The camera only exists once the player component has initialised, which happens on its first
-    // update — so the viewport is created here rather than in Start().
-    if (!viewportCreated_ && player_ && player_->IsInitialized())
+    // update — so the viewport is created here rather than in Start(). A floating camera has no such
+    // dependency and is ready immediately.
+    if (!viewportCreated_ && (floatingCameraNode_ || (player_ && player_->IsInitialized())))
         CreateViewport();
 
     if (!overlayCreated_ && viewportCreated_)

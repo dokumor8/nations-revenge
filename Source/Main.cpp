@@ -60,6 +60,11 @@ public:
             "Open the station menu as soon as a station is in view (for screenshots and UI work)");
         parser.add_option("--fast-forward", fastForward_,
             "Extra fixed physics steps per frame, to replay the metrics maneuvers faster than real time");
+        parser.add_option("--camera", camera_,
+            "Level-inspection camera for screenshots: x,y,z,targetx,targety,targetz");
+        parser.add_option("--fov", fov_, "Field of view for --camera, in degrees (default 78)");
+        parser.add_option("--ortho", ortho_,
+            "Make --camera orthographic with this size in metres, for plan views");
     }
 
     void Start() override
@@ -83,6 +88,23 @@ public:
 
         options.debugMenu_ = debugMenu_;
         options.thirdPerson_ = thirdPerson_;
+
+        if (!camera_.empty())
+        {
+            float px = 0.0f, py = 0.0f, pz = 0.0f, tx = 0.0f, ty = 0.0f, tz = 0.0f;
+            if (sscanf(camera_.c_str(), "%f,%f,%f,%f,%f,%f", &px, &py, &pz, &tx, &ty, &tz) == 6)
+            {
+                options.hasFloatingCamera_ = true;
+                options.floatingCameraPosition_ = Vector3(px, py, pz);
+                options.floatingCameraTarget_ = Vector3(tx, ty, tz);
+            }
+            else
+            {
+                URHO3D_LOGERROR("--camera expects x,y,z,targetx,targety,targetz");
+            }
+        }
+        options.floatingCameraFov_ = fov_;
+        options.floatingCameraOrthoSize_ = ortho_;
 
         if (!telemetry_.empty())
         {
@@ -130,6 +152,9 @@ private:
     bool thirdPerson_{};
     std::string telemetry_;
     float telemetrySeconds_{};
+    std::string camera_;
+    float fov_{78.0f};
+    float ortho_{};
 
     SharedPtr<Nr::Game> game_;
 };

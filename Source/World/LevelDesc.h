@@ -103,6 +103,19 @@ struct TerrainDesc
     /// Depth in metres. The valley floor bottoms out at the terrain's base.
     float carveDepth_{};
 
+    /// Optional flat pad: a rectangular area levelled to a fixed world height, with a smooth skirt
+    /// back into the noise. This is how a hand-built base sits on hilly ground without floating or
+    /// being buried: the pad is the site, and the skirt keeps the join walkable rather than a cliff.
+    bool pad_{};
+    /// Centre of the pad in world x and z.
+    Vector2 padCentre_;
+    /// Full extents of the flat area in x and z.
+    Vector2 padSize_;
+    /// World y the pad is levelled to.
+    float padHeight_{};
+    /// Metres of blend around the pad where it returns to the noise height.
+    float padBlend_{24.0f};
+
     /// Peak-to-trough height in metres: the lowest sample sits at position_.y_ and the highest
     /// amplitude above it. The generated field is rescaled to use the whole range.
     float amplitude_{70.0f};

@@ -107,6 +107,29 @@ float CarveAt(const TerrainDesc& desc, float worldX, float worldZ)
     return desc.carveDepth_ * 0.5f * (1.0f + cosf(t * M_PI));
 }
 
+/// How strongly the flat pad applies at a world position: 1 inside it, falling to 0 across the blend.
+///
+/// A cosine skirt for the same reason the carve uses one. This is the only join between a base and
+/// the hills around it, and a linear or hard-edged one leaves a crease the character catches on when
+/// arriving at speed.
+float PadWeightAt(const TerrainDesc& desc, float worldX, float worldZ)
+{
+    if (!desc.pad_)
+        return 0.0f;
+
+    const float halfX = desc.padSize_.x_ * 0.5f;
+    const float halfZ = desc.padSize_.y_ * 0.5f;
+    // How far outside the rectangle the sample is; zero anywhere inside it.
+    const float outsideX = Max(0.0f, Abs(worldX - desc.padCentre_.x_) - halfX);
+    const float outsideZ = Max(0.0f, Abs(worldZ - desc.padCentre_.y_) - halfZ);
+    const float outside = sqrtf(outsideX * outsideX + outsideZ * outsideZ);
+    if (outside >= desc.padBlend_)
+        return 0.0f;
+
+    const float t = outside / desc.padBlend_;
+    return 0.5f * (1.0f + cosf(t * M_PI));
+}
+
 float TerrainHeightAt(const TerrainDesc& desc, int x, int z)
 {
     const int quads = desc.size_ > 1 ? desc.size_ : 1;
@@ -166,6 +189,37 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
     }
     const float spread = Max(highest - lowest, M_EPSILON);
 
+    // A pad's height is absolute, so a value that does not match the noise around its rim turns the
+    // skirt into a bowl or a plateau. Averaging the unpadded height of the blend ring gives the level
+    // author the number to write down instead of a guess and a screenshot.
+    if (desc.pad_)
+    {
+        float ringSum = 0.0f;
+        unsigned ringCount = 0;
+        for (int z = 0; z < vertices; ++z)
+        {
+            for (int x = 0; x < vertices; ++x)
+            {
+                const float worldX = desc.position_.x_ + (float)x * desc.spacing_;
+                const float worldZ = desc.position_.z_ + (float)z * desc.spacing_;
+                const float weight = PadWeightAt(desc, worldX, worldZ);
+                if (weight <= 0.05f || weight >= 0.95f)
+                    continue;
+
+                const float unit = (heights[(unsigned)(z * vertices + x)] - lowest) / spread;
+                ringSum += desc.position_.y_ + unit * desc.amplitude_;
+                ++ringCount;
+            }
+        }
+
+        if (ringCount > 0)
+        {
+            URHO3D_LOGINFO("Terrain '{}': pad skirt averages {:.1f} m; set the pad \"height\" near that "
+                "to sit the site in the ground rather than on a mound or in a bowl",
+                desc.name_.c_str(), ringSum / (float)ringCount);
+        }
+    }
+
     // 16-bit samples: one byte over a 70 m amplitude is 0.27 m per step, which shows up as terracing
     // on a shallow ski slope. Red carries the high byte and green the low, as Terrain expects.
     auto* image = new Image(context);
@@ -183,6 +237,15 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
             const float worldX = desc.position_.x_ + (float)x * desc.spacing_;
             const float worldZ = desc.position_.z_ + (float)z * desc.spacing_;
             unit = Clamp(unit - CarveAt(desc, worldX, worldZ) / desc.amplitude_, 0.0f, 1.0f);
+            // The pad levels the site after the carve, so a base never fights a valley that happens
+            // to run through it. Its height is absolute in world metres, converted into the same
+            // 0..1 unit the rest of this loop works in.
+            if (desc.pad_)
+            {
+                const float padUnit =
+                    Clamp((desc.padHeight_ - desc.position_.y_) / desc.amplitude_, 0.0f, 1.0f);
+                unit = Lerp(unit, padUnit, PadWeightAt(desc, worldX, worldZ));
+            }
             // Image row 0 is the north edge and Terrain flips the rows on load; writing the grid
             // bottom-up here keeps vertex (x, 0) at the description's own corner.
             const int row = vertices - 1 - z;
