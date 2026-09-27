@@ -1,44 +1,16 @@
 {
   "name": "Defense Prototype",
-  "description": "Development prototype of the base-defense mode. One walled, roofed compound with a central hall, sitting in dramatic terrain. Valleys radiate from the gates and are the routes the enemy will march. The generator and the turrets are places, not mechanics, for now.",
-  "spawn": {
-    "position": [
-      0,
-      5.0,
-      -10
-    ],
-    "yaw": 0
-  },
-  "sun": {
-    "direction": [
-      0.32,
-      -0.86,
-      0.4
-    ],
-    "brightness": 1.3,
-    "shadows": true
-  },
-  "ambient": [
-    0.36,
-    0.4,
-    0.48
-  ],
-  "fog": {
-    "color": [
-      0.58,
-      0.68,
-      0.82
-    ],
-    "start": 900,
-    "end": 4000
-  },
+  "description": "Development prototype of the base-defense mode. One walled, roofed compound with a central hall and a canopy over its roof hole, sitting in dramatic terrain. Valleys radiate from the gates and are the routes the enemy will march. The generator and the turrets are places, not mechanics, for now. The map edge is an invisible barrier.",
+
+  "spawn": { "position": [0, 5, -10], "yaw": 0 },
+
+  "sun": { "direction": [0.32, -0.86, 0.40], "brightness": 1.30, "shadows": true },
+  "ambient": [0.36, 0.40, 0.48],
+  "fog": { "color": [0.58, 0.68, 0.82], "start": 900, "end": 4000 },
+
   "terrain": {
     "name": "BaseTerrain",
-    "position": [
-      -768,
-      -65,
-      -768
-    ],
+    "position": [-768, -65, -768],
     "size": 256,
     "spacing": 6,
     "amplitude": 130,
@@ -46,241 +18,57 @@
     "frequency": 5.5,
     "seed": 5,
     "material": "terrain",
-    "site": {
-      "position": [
-        0,
-        0
-      ],
-      "innerRadius": 135,
-      "outerRadius": 330,
-      "scale": 0.08
-    },
+
+    "site": { "position": [0, 0], "innerRadius": 135, "outerRadius": 330, "scale": 0.08 },
+
     "roads": [
-      {
-        "points": [
-          [
-            100,
-            0
-          ],
-          [
-            230,
-            -25
-          ],
-          [
-            380,
-            15
-          ],
-          [
-            560,
-            -35
-          ],
-          [
-            740,
-            5
-          ]
-        ],
-        "width": 80,
-        "depth": 60
-      },
-      {
-        "points": [
-          [
-            -100,
-            0
-          ],
-          [
-            -240,
-            30
-          ],
-          [
-            -400,
-            -15
-          ],
-          [
-            -580,
-            35
-          ],
-          [
-            -740,
-            -5
-          ]
-        ],
-        "width": 80,
-        "depth": 60
-      },
-      {
-        "points": [
-          [
-            0,
-            -85
-          ],
-          [
-            -25,
-            -210
-          ],
-          [
-            30,
-            -380
-          ],
-          [
-            -20,
-            -560
-          ],
-          [
-            5,
-            -740
-          ]
-        ],
-        "width": 80,
-        "depth": 60
-      },
-      {
-        "points": [
-          [
-            0,
-            85
-          ],
-          [
-            30,
-            210
-          ],
-          [
-            -25,
-            380
-          ],
-          [
-            20,
-            560
-          ],
-          [
-            -5,
-            740
-          ]
-        ],
-        "width": 80,
-        "depth": 60
-      }
+      { "points": [[100, 0], [165, -55], [245, 45], [340, -65], [450, 60], [565, -60], [670, 45], [770, -10]], "width": 80, "depth": 60 },
+      { "points": [[-100, 0], [-170, 60], [-250, -50], [-350, 70], [-460, -60], [-570, 60], [-680, -45], [-770, 10]], "width": 80, "depth": 60 },
+      { "points": [[0, -85], [55, -165], [-45, -245], [65, -340], [-60, -450], [60, -565], [-45, -670], [10, -770]], "width": 80, "depth": 60 },
+      { "points": [[0, 85], [-60, 170], [50, 250], [-70, 350], [60, 460], [-60, 570], [45, 680], [-10, 770]], "width": 80, "depth": 60 }
     ]
   },
+
   "defenseBase": {
-    "position": [
-      0,
-      0,
-      0
-    ],
+    "position": [0, 0, 0],
     "ground": 1.8,
     "foundation": 16,
     "courtyard": {
-      "size": [
-        190,
-        160
-      ],
+      "size": [190, 160],
       "wallHeight": 10,
       "wallThickness": 3,
       "gateWidth": 16,
       "material": "tower"
     },
     "building": {
-      "size": [
-        40,
-        32
-      ],
+      "size": [40, 32],
       "wallHeight": 9,
       "wallThickness": 2,
       "doorWidth": 14,
       "doorHeight": 7,
       "roofThickness": 1.5,
       "roofHole": 12,
+      "canopy": { "size": 16, "height": 5, "thickness": 1.5, "pillar": 1.5 },
       "material": "structure",
       "ceilingMaterial": "tower"
     },
-    "turrets": [
-      "east",
-      "west"
-    ]
+    "turrets": ["east", "west"]
   },
+
   "boxes": [
-    {
-      "name": "GeneratorPedestal",
-      "material": "tower",
-      "position": [
-        0,
-        0.8,
-        10
-      ],
-      "size": [
-        9,
-        5,
-        9
-      ]
-    },
-    {
-      "name": "Generator",
-      "material": "goal",
-      "position": [
-        0,
-        5.9,
-        10
-      ],
-      "size": [
-        5,
-        5,
-        5
-      ]
-    },
-    {
-      "name": "Console",
-      "material": "accent",
-      "position": [
-        13,
-        2.8,
-        12
-      ],
-      "size": [
-        2.5,
-        1.4,
-        1.2
-      ]
-    },
-    {
-      "name": "CrateA",
-      "material": "structure",
-      "position": [
-        -15,
-        2.8,
-        -11
-      ],
-      "size": [
-        3,
-        3,
-        3
-      ]
-    },
-    {
-      "name": "CrateB",
-      "material": "structure",
-      "position": [
-        -15,
-        5.8,
-        -11
-      ],
-      "size": [
-        3,
-        3,
-        3
-      ]
-    }
+    { "name": "GeneratorPedestal", "material": "tower", "position": [0, 0.8, 10], "size": [9, 5, 9] },
+    { "name": "Generator", "material": "goal", "position": [0, 5.9, 10], "size": [5, 5, 5] },
+    { "name": "Console", "material": "accent", "position": [13, 2.8, 12], "size": [2.5, 1.4, 1.2] },
+    { "name": "CrateA", "material": "structure", "position": [-15, 2.8, -11], "size": [3, 3, 3] },
+    { "name": "CrateB", "material": "structure", "position": [-15, 5.8, -11], "size": [3, 3, 3] },
+
+    { "name": "BoundNorth", "position": [0, 1500, -760], "size": [1600, 6000, 40], "visible": false },
+    { "name": "BoundSouth", "position": [0, 1500, 760], "size": [1600, 6000, 40], "visible": false },
+    { "name": "BoundEast", "position": [760, 1500, 0], "size": [40, 6000, 1600], "visible": false },
+    { "name": "BoundWest", "position": [-760, 1500, 0], "size": [40, 6000, 1600], "visible": false }
   ],
+
   "stations": [
-    {
-      "name": "BaseArmory",
-      "preset": "medium-trooper",
-      "position": [
-        -12,
-        1,
-        9
-      ],
-      "radius": 3.5
-    }
+    { "name": "BaseArmory", "preset": "medium-trooper", "position": [-12, 1, 9], "radius": 3.5 }
   ]
 }

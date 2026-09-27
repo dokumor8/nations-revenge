@@ -333,6 +333,36 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
             Vector3(origin.x_ + (roofHalfX + holeHalf) * 0.5f, roofY, origin.z_),
             Vector3(stripZ, roofThickness, roofHole));
     }
+
+    // The canopy: a smaller second roof floating above the hole on four pillars. It is the answer to
+    // "fly over the base and shoot down the hole": from the air the generator is covered, and the only
+    // way in is from the side, under the canopy and down. The pillars stand outside the hole, so the
+    // hole itself is still clear.
+    const JSONValue& canopy = building.Get("canopy");
+    const float canopySize = canopy.Get("size").GetFloat(16.0f);
+    const float canopyHeight = canopy.Get("height").GetFloat(5.0f);
+    const float canopyThickness = canopy.Get("thickness").GetFloat(1.5f);
+    const float canopyPillar = canopy.Get("pillar").GetFloat(1.5f);
+    if (canopySize > holeHalf * 2.0f && canopyHeight > 0.0f)
+    {
+        const float roofTop = ground + hallHeight + roofThickness;
+        AddSolidBox(boxes, "BaseHallCanopy", ceilingMaterial,
+            Vector3(origin.x_, roofTop + canopyHeight + canopyThickness * 0.5f, origin.z_),
+            Vector3(canopySize, canopyThickness, canopySize));
+
+        const float pillarOffset = canopySize * 0.5f - canopyPillar * 0.5f;
+        const float pillarY = roofTop + canopyHeight * 0.5f;
+        for (int signX = -1; signX <= 1; signX += 2)
+        {
+            for (int signZ = -1; signZ <= 1; signZ += 2)
+            {
+                AddSolidBox(boxes, "BaseHallCanopyPillar", hallMaterial,
+                    Vector3(origin.x_ + (float)signX * pillarOffset, pillarY,
+                        origin.z_ + (float)signZ * pillarOffset),
+                    Vector3(canopyPillar, canopyHeight, canopyPillar));
+            }
+        }
+    }
 }
 
 Material* ResolveMaterial(const JSONValue& box, MaterialLibrary& materials)
@@ -345,7 +375,8 @@ Material* ResolveMaterial(const JSONValue& box, MaterialLibrary& materials)
 /// Keeping the scale off the collision node avoids Bullet's non-uniform-scaled-shape problems as
 /// soon as the piece is rotated.
 Node* CreateStaticBox(Scene* scene, const ea::string& name, const Vector3& position,
-    const Vector3& size, const Vector3& rotationDegrees, Material* material, bool solid = true)
+    const Vector3& size, const Vector3& rotationDegrees, Material* material, bool solid = true,
+    bool visible = true)
 {
     auto* cache = scene->GetContext()->GetSubsystem<ResourceCache>();
 
@@ -353,12 +384,17 @@ Node* CreateStaticBox(Scene* scene, const ea::string& name, const Vector3& posit
     node->SetPosition(position);
     node->SetRotation(Quaternion(rotationDegrees.x_, rotationDegrees.y_, rotationDegrees.z_));
 
-    Node* visual = node->CreateChild("Visual");
-    visual->SetScale(size);
-    auto* model = visual->CreateComponent<StaticModel>();
-    model->SetModel(cache->GetResource<Model>("Models/Box.mdl"));
-    if (material)
-        model->SetMaterial(material);
+    // An invisible bound: collision with nothing drawn. The material is ignored, not defaulted, so a
+    // map's edge never accidentally shows up as a wall.
+    if (visible)
+    {
+        Node* visual = node->CreateChild("Visual");
+        visual->SetScale(size);
+        auto* model = visual->CreateComponent<StaticModel>();
+        model->SetModel(cache->GetResource<Model>("Models/Box.mdl"));
+        if (material)
+            model->SetMaterial(material);
+    }
 
     if (solid)
     {
@@ -607,6 +643,7 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
             box.size_ = ReadVector3(entry.Get("size"), Vector3::ONE);
             box.rotation_ = ReadVector3(entry.Get("rotation"), Vector3::ZERO);
             box.solid_ = entry.Get("solid").GetBool(true);
+            box.visible_ = entry.Get("visible").GetBool(true);
             boxes_.push_back(box);
         }
     }
@@ -724,7 +761,12 @@ float LevelDesc::GetMinHeight() const
         for (const Vector2& point : track.profile_)
             value = Min(value, point.y_);
     for (const BoxDesc& box : boxes_)
+    {
+        // An invisible bound is not part of the level's shape; its size is deliberately absurd.
+        if (!box.visible_)
+            continue;
         value = Min(value, box.position_.y_ - box.size_.y_ * 0.5f);
+    }
     for (const TargetDesc& target : targets_)
         value = Min(value, target.position_.y_ - target.size_.y_ * 0.5f);
     for (const TerrainDesc& terrain : terrains_)
@@ -739,7 +781,11 @@ float LevelDesc::GetMaxHeight() const
         for (const Vector2& point : track.profile_)
             value = Max(value, point.y_);
     for (const BoxDesc& box : boxes_)
+    {
+        if (!box.visible_)
+            continue;
         value = Max(value, box.position_.y_ + box.size_.y_ * 0.5f);
+    }
     for (const TargetDesc& target : targets_)
         value = Max(value, target.position_.y_ + target.size_.y_ * 0.5f);
     for (const TerrainDesc& terrain : terrains_)
@@ -761,7 +807,11 @@ float LevelDesc::GetMinX() const
         }
     }
     for (const BoxDesc& box : boxes_)
+    {
+        if (!box.visible_)
+            continue;
         value = Min(value, box.position_.x_ - box.size_.x_ * 0.5f);
+    }
     for (const TargetDesc& target : targets_)
         value = Min(value, target.position_.x_ - target.size_.x_ * 0.5f);
     for (const TerrainDesc& terrain : terrains_)
@@ -783,7 +833,11 @@ float LevelDesc::GetMaxX() const
         }
     }
     for (const BoxDesc& box : boxes_)
+    {
+        if (!box.visible_)
+            continue;
         value = Max(value, box.position_.x_ + box.size_.x_ * 0.5f);
+    }
     for (const TargetDesc& target : targets_)
         value = Max(value, target.position_.x_ + target.size_.x_ * 0.5f);
     for (const TerrainDesc& terrain : terrains_)
@@ -807,7 +861,11 @@ float LevelDesc::GetMinZ() const
         }
     }
     for (const BoxDesc& box : boxes_)
+    {
+        if (!box.visible_)
+            continue;
         value = Min(value, box.position_.z_ - box.size_.z_ * 0.5f);
+    }
     for (const TargetDesc& target : targets_)
         value = Min(value, target.position_.z_ - target.size_.z_ * 0.5f);
     for (const TerrainDesc& terrain : terrains_)
@@ -831,7 +889,11 @@ float LevelDesc::GetMaxZ() const
         }
     }
     for (const BoxDesc& box : boxes_)
+    {
+        if (!box.visible_)
+            continue;
         value = Max(value, box.position_.z_ + box.size_.z_ * 0.5f);
+    }
     for (const TargetDesc& target : targets_)
         value = Max(value, target.position_.z_ + target.size_.z_ * 0.5f);
     for (const TerrainDesc& terrain : terrains_)
@@ -884,7 +946,8 @@ void BuildLevel(Context* context, Scene* scene, const LevelDesc& desc, MaterialL
             tiled = materials.CreateTiled(material, Vector2(box.size_.x_, box.size_.z_));
             material = tiled.Get();
         }
-        CreateStaticBox(scene, box.name_, box.position_, box.size_, box.rotation_, material, box.solid_);
+        CreateStaticBox(scene, box.name_, box.position_, box.size_, box.rotation_, material, box.solid_,
+            box.visible_);
     }
 
     for (const CylinderDesc& cylinder : desc.cylinders_)

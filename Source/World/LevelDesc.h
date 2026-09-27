@@ -37,6 +37,9 @@ struct BoxDesc
     /// False for decoration: drawn, but with no collision. A painted line on the ground should not
     /// be a wall.
     bool solid_{true};
+    /// False for collision without a visual: an invisible barrier, which is how a map's edge is
+    /// bounded. The opposite of a decoration, and the reason the two flags are separate.
+    bool visible_{true};
 };
 
 /// A vertical cylinder: a pillar, a tower, a pole.
