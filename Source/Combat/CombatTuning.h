@@ -43,7 +43,7 @@ inline WeaponDesc Spinfusor()
     desc.fireInterval_ = 0.85f;
     desc.maxAmmo_ = 24;
     desc.damage_ = 90.0f;
-    desc.projectileSpeed_ = 40.0f;
+    desc.projectileSpeed_ = 80.0f;
     desc.splashRadius_ = 5.0f;
     desc.knockback_ = 22.0f;
     // Self-damage is reduced: the disc is the movement tool, so a clean disc jump should cost a
@@ -60,6 +60,10 @@ inline WeaponDesc Spinfusor()
 /// The workhorse: a lot of small hits. The spread is small but not zero, so sustained fire at range
 /// is a conversation rather than a laser, and the pool is big enough that you rarely think about it.
 /// Ammo is finite like everything else, which is what makes a station worth walking to.
+///
+/// It fires projectiles rather than tracing a ray: very fast ones, so hitting still feels immediate,
+/// but they can be seen and dodged and they travel from the muzzle rather than from the target's
+/// point of view. Hitscan made the gun answer before the shot existed.
 inline WeaponDesc Chaingun()
 {
     WeaponDesc desc;
@@ -67,12 +71,12 @@ inline WeaponDesc Chaingun()
     desc.fireInterval_ = 0.09f;
     desc.maxAmmo_ = 300;
     desc.damage_ = 9.0f;
-    desc.projectileSpeed_ = 0.0f;
+    desc.projectileSpeed_ = 250.0f;
     desc.splashRadius_ = 0.0f;
     desc.range_ = 300.0f;
     desc.spreadDegrees_ = 1.2f;
     desc.gravityScale_ = 0.0f;
-    desc.lifetime_ = 0.0f;
+    desc.lifetime_ = 1.5f;
     desc.projectileMaterial_ = "accent";
     return desc;
 }

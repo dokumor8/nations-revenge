@@ -223,17 +223,21 @@ public:
         const Vector3 position = node_->GetWorldPosition();
         const Vector3 step = position - previousPosition_;
         const float distance = step.Length();
+        // Kept before previousPosition_ moves: the ray has to start where the shot was, not where it
+        // is. Tracing forward from the current position looks like a sweep but misses the segment
+        // just flown, so a shot fast enough to reach inside the ground in one step sails through it.
+        const Vector3 travelledFrom = previousPosition_;
         previousPosition_ = position;
         travelled_ += distance;
 
-        // A swept ray rather than a collision callback: at 40 m/s a shot crosses two thirds of a
-        // metre per step, and contacts only report what the solver happened to stop against. Tracing
-        // the segment actually flown is the same test the eye makes, and it cannot tunnel.
+        // A swept ray rather than a collision callback: at speed a shot crosses most of a metre per
+        // step, and contacts only report what the solver happened to stop against. Tracing the
+        // segment actually flown is the same test the eye makes, and it cannot tunnel.
         PhysicsWorld* physics = node_->GetScene() ? node_->GetScene()->GetComponent<PhysicsWorld>() : nullptr;
         if (physics && distance > 1e-4f)
         {
             PhysicsRaycastResult result;
-            physics->RaycastSingle(result, Ray(previousPosition_, step / distance),
+            physics->RaycastSingle(result, Ray(travelledFrom, step / distance),
                 distance + CombatTuning::ProjectileRadius, hitMask_);
             if (result.body_)
             {

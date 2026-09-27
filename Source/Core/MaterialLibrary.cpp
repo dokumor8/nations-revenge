@@ -13,45 +13,92 @@ namespace Nr
 namespace
 {
 
-/// A deterministic 2D hash in [0, 1). The ground pattern is generated rather than loaded, but it has
-/// to be the same every run: a reference that shifts between runs is not a reference.
-float GroundSpeckle(int x, int y)
+/// A deterministic 2D lattice hash in [0, 1). The ground pattern is generated rather than loaded, but
+/// it has to be the same every run: a reference that shifts between runs is not a reference.
+float GroundHash(int x, int y, unsigned seed)
 {
-    unsigned h = (unsigned)x * 0x1f123bb5u ^ (unsigned)y * 0x2f0d9f4du;
+    unsigned h = (unsigned)x * 0x1f123bb5u ^ (unsigned)y * 0x2f0d9f4du ^ seed * 0x9e3779b9u;
     h ^= h >> 16;
     h *= 0x7feb352du;
     h ^= h >> 15;
     h *= 0x846ca68bu;
     h ^= h >> 16;
-    return (float)(h & 0xffffu) / 65536.0f;
+    return (float)(h & 0x00ffffffu) / (float)0x01000000u;
 }
 
-/// The ground look: a high-contrast checker, so motion reads while skiing at speed, speckled so it
-/// reads as ground rather than as a level editor grid. One image is four checker cells per side.
+float GroundFade(float t)
+{
+    return t * t * (3.0f - 2.0f * t);
+}
+
+/// Value noise on a lattice that wraps every `period` cells, so the image tiles seamlessly at any
+/// repeat. Sampling x at (period / size) keeps every octave at the same world scale.
+float TilingValueNoise(float x, float y, int period, unsigned seed)
+{
+    const int x0 = (int)floorf(x);
+    const int y0 = (int)floorf(y);
+    const float fx = GroundFade(x - (float)x0);
+    const float fy = GroundFade(y - (float)y0);
+
+    const auto at = [period, seed](int ix, int iy)
+    {
+        const int wx = ((ix % period) + period) % period;
+        const int wy = ((iy % period) + period) % period;
+        return GroundHash(wx, wy, seed);
+    };
+
+    return Lerp(Lerp(at(x0, y0), at(x0 + 1, y0), fx), Lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), fx), fy);
+}
+
+/// The ground look: soft mottled earth. The old pattern was a high-contrast checker, which made
+/// motion read but was hard on the eyes; this trades that for a texture that is comfortable to look
+/// at while still having enough large-scale variation that skiing across it reads as movement.
 SharedPtr<Image> BuildGroundImage(Context* context)
 {
     constexpr int size = 128;
-    constexpr int cells = 4;
-    constexpr int cellPixels = size / cells;
 
     SharedPtr<Image> image = MakeShared<Image>(context);
     image->SetSize(size, size, 4);
     unsigned char* pixels = image->GetData();
 
-    const Color light(0.46f, 0.50f, 0.40f);
-    const Color dark(0.24f, 0.30f, 0.22f);
+    // Three earth tones. The contrast is deliberately small: a texture that reads as ground at a
+    // standstill is a texture that strobes at 40 m/s.
+    const Color shadow(0.19f, 0.23f, 0.15f);
+    const Color grass(0.30f, 0.36f, 0.21f);
+    const Color dirt(0.37f, 0.32f, 0.22f);
 
     for (int y = 0; y < size; ++y)
     {
         for (int x = 0; x < size; ++x)
         {
-            const bool even = ((x / cellPixels) + (y / cellPixels)) % 2 == 0;
-            const float speckle = (GroundSpeckle(x, y) - 0.5f) * 0.10f;
-            const Color& base = even ? light : dark;
+            float patches = 0.0f;
+            float grain = 0.0f;
+            float weight = 0.0f;
+            float amplitude = 1.0f;
+            int period = 4;
+            for (int octave = 0; octave < 4; ++octave)
+            {
+                const float scale = (float)period / (float)size;
+                patches += amplitude * TilingValueNoise((float)x * scale, (float)y * scale, period,
+                    0x51u + (unsigned)octave * 131u);
+                grain += amplitude * TilingValueNoise((float)x * scale * 2.0f, (float)y * scale * 2.0f,
+                    period * 2, 0x9eu + (unsigned)octave * 977u);
+                weight += amplitude;
+                amplitude *= 0.5f;
+                period *= 2;
+            }
+            patches /= weight;
+            grain /= weight;
+
+            // Grass with dirt showing through the broad patches, then a faint shadow in the hollows.
+            Color color = grass.Lerp(dirt, Clamp(patches, 0.0f, 1.0f) * 0.45f);
+            color = color.Lerp(shadow, Clamp(grain, 0.0f, 1.0f) * 0.22f);
+
+            const float speckle = (GroundHash(x, y, 0x1234u) - 0.5f) * 0.025f;
             unsigned char* pixel = pixels + (y * size + x) * 4;
-            pixel[0] = (unsigned char)Clamp((base.r_ + speckle) * 255.0f, 0.0f, 255.0f);
-            pixel[1] = (unsigned char)Clamp((base.g_ + speckle) * 255.0f, 0.0f, 255.0f);
-            pixel[2] = (unsigned char)Clamp((base.b_ + speckle) * 255.0f, 0.0f, 255.0f);
+            pixel[0] = (unsigned char)Clamp((color.r_ + speckle) * 255.0f, 0.0f, 255.0f);
+            pixel[1] = (unsigned char)Clamp((color.g_ + speckle) * 255.0f, 0.0f, 255.0f);
+            pixel[2] = (unsigned char)Clamp((color.b_ + speckle) * 255.0f, 0.0f, 255.0f);
             pixel[3] = 255;
         }
     }

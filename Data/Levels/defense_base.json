@@ -2,7 +2,7 @@
   "name": "Defense Prototype",
   "description": "Development prototype of the base-defense mode. One walled, roofed compound with a central hall and a canopy over its roof hole, sitting in dramatic terrain. Valleys radiate from the gates and are the routes the enemy will march. The generator and the turrets are places, not mechanics, for now. The map edge is an invisible barrier.",
 
-  "spawn": { "position": [0, 5, -10], "yaw": 0 },
+  "spawn": { "position": [0, 4, -10], "yaw": 0 },
 
   "sun": { "direction": [0.32, -0.86, 0.40], "brightness": 1.30, "shadows": true },
   "ambient": [0.36, 0.40, 0.48],
@@ -21,6 +21,8 @@
 
     "site": { "position": [0, 0], "innerRadius": 135, "outerRadius": 330, "scale": 0.08 },
 
+    "pad": { "position": [0, 0], "size": [220, 190], "height": 1.0, "blend": 22 },
+
     "roads": [
       { "points": [[100, 0], [165, -55], [245, 45], [340, -65], [450, 60], [565, -60], [670, 45], [770, -10]], "width": 80, "depth": 60 },
       { "points": [[-100, 0], [-170, 60], [-250, -50], [-350, 70], [-460, -60], [-570, 60], [-680, -45], [-770, 10]], "width": 80, "depth": 60 },
@@ -31,7 +33,7 @@
 
   "defenseBase": {
     "position": [0, 0, 0],
-    "ground": 1.8,
+    "ground": 1.0,
     "foundation": 16,
     "courtyard": {
       "size": [190, 160],
@@ -56,11 +58,11 @@
   },
 
   "boxes": [
-    { "name": "GeneratorPedestal", "material": "tower", "position": [0, 0.8, 10], "size": [9, 5, 9] },
-    { "name": "Generator", "material": "goal", "position": [0, 5.9, 10], "size": [5, 5, 5] },
-    { "name": "Console", "material": "accent", "position": [13, 2.8, 12], "size": [2.5, 1.4, 1.2] },
-    { "name": "CrateA", "material": "structure", "position": [-15, 2.8, -11], "size": [3, 3, 3] },
-    { "name": "CrateB", "material": "structure", "position": [-15, 5.8, -11], "size": [3, 3, 3] },
+    { "name": "GeneratorPedestal", "material": "tower", "position": [0, 0, 10], "size": [9, 5, 9] },
+    { "name": "Generator", "material": "goal", "position": [0, 5, 10], "size": [5, 5, 5] },
+    { "name": "Console", "material": "accent", "position": [13, 1.7, 12], "size": [2.5, 1.4, 1.2] },
+    { "name": "CrateA", "material": "structure", "position": [-15, 2.5, -11], "size": [3, 3, 3] },
+    { "name": "CrateB", "material": "structure", "position": [-15, 5.5, -11], "size": [3, 3, 3] },
 
     { "name": "BoundNorth", "position": [0, 1500, -760], "size": [1600, 6000, 40], "visible": false },
     { "name": "BoundSouth", "position": [0, 1500, 760], "size": [1600, 6000, 40], "visible": false },
