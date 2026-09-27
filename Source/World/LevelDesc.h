@@ -75,6 +75,18 @@ struct StationDesc
     bool locked_{};
 };
 
+/// One carved road: a valley the enemy can march along, given as a polyline so it can bend around
+/// the map's high ground rather than running straight to the base.
+struct RoadDesc
+{
+    /// Points in world x and z. Straight segments between them; at least two are needed.
+    ea::vector<Vector2> points_;
+    /// Half-width of the valley in metres.
+    float width_{60.0f};
+    /// How far the valley floor is cut below the noise at its centre, in metres.
+    float depth_{40.0f};
+};
+
 /// A heightmap terrain: real ground with hills to fly over, land on and get launched by.
 ///
 /// The profiles above are extruded cross-sections and can only ever vary along one axis, which is why
@@ -102,6 +114,23 @@ struct TerrainDesc
     float carveWidth_{40.0f};
     /// Depth in metres. The valley floor bottoms out at the terrain's base.
     float carveDepth_{};
+
+    /// Optional site: keep the terrain's relief gentle around a built base while the rest of the map
+    /// is dramatic. The relief is *scaled* towards the middle height rather than flattened, so a
+    /// courtyard stays uneven - which is what a base wants underfoot - instead of becoming a table.
+    bool site_{};
+    /// Centre of the site in world x and z.
+    Vector2 siteCentre_;
+    /// Inside this radius the relief is scaled by siteScale_.
+    float siteInnerRadius_{150.0f};
+    /// Outside this radius the full relief is back.
+    float siteOuterRadius_{320.0f};
+    /// Fraction of the full relief kept inside the site. 1 is no damping, 0 is flat.
+    float siteScale_{0.15f};
+
+    /// Valleys cut across the map for the enemy to march along, and for the player to read the map
+    /// by. Roads are carved less inside the site, so they do not dig a pit in the courtyard.
+    ea::vector<RoadDesc> roads_;
 
     /// Optional flat pad: a rectangular area levelled to a fixed world height, with a smooth skirt
     /// back into the noise. This is how a hand-built base sits on hilly ground without floating or

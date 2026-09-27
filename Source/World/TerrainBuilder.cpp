@@ -130,6 +130,55 @@ float PadWeightAt(const TerrainDesc& desc, float worldX, float worldZ)
     return 0.5f * (1.0f + cosf(t * M_PI));
 }
 
+/// The fraction of the terrain's full relief kept at a world position. 1 means untouched, siteScale_
+/// means damped towards the middle height, and the join is a smoothstep so there is no crease.
+float SiteReliefScale(const TerrainDesc& desc, float worldX, float worldZ)
+{
+    if (!desc.site_)
+        return 1.0f;
+
+    const float distance = (Vector2(worldX, worldZ) - desc.siteCentre_).Length();
+    if (distance <= desc.siteInnerRadius_)
+        return desc.siteScale_;
+    if (distance >= desc.siteOuterRadius_)
+        return 1.0f;
+
+    const float t = (distance - desc.siteInnerRadius_) / (desc.siteOuterRadius_ - desc.siteInnerRadius_);
+    const float smooth = t * t * (3.0f - 2.0f * t);
+    return Lerp(desc.siteScale_, 1.0f, smooth);
+}
+
+/// How far the roads cut the terrain down at a world position, in metres. The deepest road wins where
+/// two cross, so a junction is one valley rather than two overlapping trenches.
+float RoadCarveAt(const TerrainDesc& desc, float worldX, float worldZ)
+{
+    if (desc.roads_.empty())
+        return 0.0f;
+
+    const Vector2 point(worldX, worldZ);
+    float carve = 0.0f;
+    for (const RoadDesc& road : desc.roads_)
+    {
+        for (unsigned i = 0; i + 1 < road.points_.size(); ++i)
+        {
+            const Vector2 from = road.points_[i];
+            const Vector2 axis = road.points_[i + 1] - from;
+            if (axis.LengthSquared() < M_EPSILON)
+                continue;
+
+            // Clamped to the segment so a road ends where its last point is rather than continuing.
+            const float along = Clamp((point - from).DotProduct(axis) / axis.LengthSquared(), 0.0f, 1.0f);
+            const float distance = (point - (from + axis * along)).Length();
+            if (distance >= road.width_)
+                continue;
+
+            const float t = distance / road.width_;
+            carve = Max(carve, road.depth_ * 0.5f * (1.0f + cosf(t * M_PI)));
+        }
+    }
+    return carve;
+}
+
 float TerrainHeightAt(const TerrainDesc& desc, int x, int z)
 {
     const int quads = desc.size_ > 1 ? desc.size_ : 1;
@@ -226,17 +275,39 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
     image->SetSize(vertices, vertices, 2);
     unsigned char* pixels = image->GetData();
 
+    // A site is damped towards the middle height, but "the middle of the noise" is not a number a
+    // level author can write down. These track what the site actually came out at so the base's
+    // reference ground can be set to the ground it is standing on.
+    float siteMin = 0.0f;
+    float siteMax = 0.0f;
+    float siteSum = 0.0f;
+    unsigned siteCount = 0;
+    float centreHeight = 0.0f;
+    float centreDistance = M_LARGE_VALUE;
+
     for (int z = 0; z < vertices; ++z)
     {
         for (int x = 0; x < vertices; ++x)
         {
             // 0 at the description's y datum, 1 at amplitude above it.
             float unit = (heights[(unsigned)(z * vertices + x)] - lowest) / spread;
-            // The carve is applied here rather than before the rescale, so its depth is the number of
-            // metres asked for instead of being squashed along with the noise.
             const float worldX = desc.position_.x_ + (float)x * desc.spacing_;
             const float worldZ = desc.position_.z_ + (float)z * desc.spacing_;
-            unit = Clamp(unit - CarveAt(desc, worldX, worldZ) / desc.amplitude_, 0.0f, 1.0f);
+
+            // Damp the relief around a built base. Scaling the deviation from the middle height keeps
+            // the courtyard uneven; flattening it would make the base sit on a table.
+            const float relief = SiteReliefScale(desc, worldX, worldZ);
+            unit = 0.5f + (unit - 0.5f) * relief;
+
+            // Carve after the damping, so a road knows how much relief it is cutting through. Roads
+            // fade out inside the site, or the road nearest the gate would dig a pit in the courtyard.
+            const float roadWeight = desc.site_
+                ? Clamp((relief - desc.siteScale_) / Max(1.0f - desc.siteScale_, M_EPSILON), 0.0f, 1.0f)
+                : 1.0f;
+            const float carved = CarveAt(desc, worldX, worldZ) + RoadCarveAt(desc, worldX, worldZ) * roadWeight;
+            // Applied here rather than before the rescale, so its depth is the number of metres asked
+            // for instead of being squashed along with the noise.
+            unit = Clamp(unit - carved / desc.amplitude_, 0.0f, 1.0f);
             // The pad levels the site after the carve, so a base never fights a valley that happens
             // to run through it. Its height is absolute in world metres, converted into the same
             // 0..1 unit the rest of this loop works in.
@@ -246,6 +317,30 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
                     Clamp((desc.padHeight_ - desc.position_.y_) / desc.amplitude_, 0.0f, 1.0f);
                 unit = Lerp(unit, padUnit, PadWeightAt(desc, worldX, worldZ));
             }
+
+            if (desc.site_)
+            {
+                const float height = desc.position_.y_ + unit * desc.amplitude_;
+                const float distance = (Vector2(worldX, worldZ) - desc.siteCentre_).Length();
+                if (distance <= desc.siteInnerRadius_)
+                {
+                    if (siteCount == 0)
+                        siteMin = siteMax = height;
+                    else
+                    {
+                        siteMin = Min(siteMin, height);
+                        siteMax = Max(siteMax, height);
+                    }
+                    siteSum += height;
+                    ++siteCount;
+                }
+                if (distance < centreDistance)
+                {
+                    centreDistance = distance;
+                    centreHeight = height;
+                }
+            }
+
             // Image row 0 is the north edge and Terrain flips the rows on load; writing the grid
             // bottom-up here keeps vertex (x, 0) at the description's own corner.
             const int row = vertices - 1 - z;
@@ -254,6 +349,13 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
             pixel[0] = (unsigned char)(sample >> 8);
             pixel[1] = (unsigned char)(sample & 0xffu);
         }
+    }
+
+    if (desc.site_ && siteCount > 0)
+    {
+        URHO3D_LOGINFO("Terrain '{}': site spans {:.1f}..{:.1f} m, mean {:.1f}, centre {:.1f}; set the "
+            "base's \"ground\" to a flat spot inside that range",
+            desc.name_.c_str(), siteMin, siteMax, siteSum / (float)siteCount, centreHeight);
     }
 
     auto* terrain = node->CreateComponent<Terrain>();

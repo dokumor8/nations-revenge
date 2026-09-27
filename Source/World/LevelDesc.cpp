@@ -91,6 +91,36 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
         terrain.pad_ = terrain.padSize_.x_ > 0.0f && terrain.padSize_.y_ > 0.0f;
     }
 
+    const JSONValue& site = entry.Get("site");
+    if (site.IsObject())
+    {
+        terrain.siteCentre_ = ReadVector2(site.Get("position"), Vector2::ZERO);
+        terrain.siteInnerRadius_ = site.Get("innerRadius").GetFloat(terrain.siteInnerRadius_);
+        terrain.siteOuterRadius_ = site.Get("outerRadius").GetFloat(terrain.siteOuterRadius_);
+        terrain.siteScale_ = site.Get("scale").GetFloat(terrain.siteScale_);
+        terrain.site_ = terrain.siteOuterRadius_ > terrain.siteInnerRadius_;
+    }
+
+    const JSONValue& roads = entry.Get("roads");
+    if (roads.IsArray())
+    {
+        for (unsigned i = 0; i < roads.Size(); ++i)
+        {
+            const JSONValue& roadEntry = roads[i];
+            RoadDesc road;
+            const JSONValue& points = roadEntry.Get("points");
+            if (points.IsArray())
+            {
+                for (unsigned p = 0; p < points.Size(); ++p)
+                    road.points_.push_back(ReadVector2(points[p], Vector2::ZERO));
+            }
+            road.width_ = roadEntry.Get("width").GetFloat(road.width_);
+            road.depth_ = roadEntry.Get("depth").GetFloat(road.depth_);
+            if (road.points_.size() >= 2 && road.width_ > 0.0f && road.depth_ > 0.0f)
+                terrain.roads_.push_back(road);
+        }
+    }
+
     return terrain;
 }
 
@@ -143,38 +173,62 @@ void AddGatedWall(ea::vector<BoxDesc>& boxes, const ea::string& material, const 
 /// level format stays "a list of props", the extents and rendering paths need no changes, and the
 /// whole base is still tuned from a handful of numbers in the level file rather than from code.
 ///
-/// Shape, as asked for: a walled courtyard whose four walls each have a gateway, a hall in the middle
-/// with doors on the east and west so a skier can cross it in a straight line, and a ceiling held
-/// above the hall's walls so there is a jetpack-sized gap all the way round.
+/// Shape, as asked for and as the reference level shows: a walled courtyard whose four walls each
+/// have a gateway, corner towers, and a roofed hall in the middle with doors on the east and west so
+/// a skier can cross it in a straight line. The hall's only vertical way in is a hole in the middle
+/// of its roof, over the equipment.
+///
+/// Every wall is sunk by `foundation` below the reference ground. The courtyard is uneven ground, not
+/// a slab, so a wall that stopped at `ground` would float over every dip.
 void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
     ea::vector<CylinderDesc>& cylinders)
 {
     const Vector3 origin = ReadVector3(entry.Get("position"), Vector3::ZERO);
     const float ground = entry.Get("ground").GetFloat(0.0f);
+    const float foundation = entry.Get("foundation").GetFloat(14.0f);
 
     /// Courtyard. ///
     const JSONValue& courtyard = entry.Get("courtyard");
-    const Vector2 courtyardSize = ReadVector2(courtyard.Get("size"), Vector2(100.0f, 80.0f));
-    const float wallHeight = courtyard.Get("wallHeight").GetFloat(8.0f);
-    const float wallThickness = courtyard.Get("wallThickness").GetFloat(2.0f);
-    const float gateWidth = courtyard.Get("gateWidth").GetFloat(14.0f);
+    const Vector2 courtyardSize = ReadVector2(courtyard.Get("size"), Vector2(190.0f, 160.0f));
+    const float wallHeight = courtyard.Get("wallHeight").GetFloat(10.0f);
+    const float wallThickness = courtyard.Get("wallThickness").GetFloat(3.0f);
+    const float gateWidth = courtyard.Get("gateWidth").GetFloat(16.0f);
     const ea::string wallMaterial = ReadString(courtyard.Get("material"), "tower");
 
     const float halfX = courtyardSize.x_ * 0.5f;
     const float halfZ = courtyardSize.y_ * 0.5f;
-    const float wallY = ground + wallHeight * 0.5f;
+    // One combined height from the buried foot to the wall walk; the height in the file is the part
+    // that stands above the reference ground.
+    const float wallTotal = wallHeight + foundation;
+    const float wallY = ground + (wallHeight - foundation) * 0.5f;
     // The wall sits outside the courtyard's inner face, so the size asked for is the usable space.
     const float wallOffsetX = halfX + wallThickness * 0.5f;
     const float wallOffsetZ = halfZ + wallThickness * 0.5f;
 
     AddGatedWall(boxes, wallMaterial, Vector3(origin.x_ + wallOffsetX, wallY, origin.z_), true,
-        courtyardSize.y_, gateWidth, wallThickness, wallHeight);
+        courtyardSize.y_, gateWidth, wallThickness, wallTotal);
     AddGatedWall(boxes, wallMaterial, Vector3(origin.x_ - wallOffsetX, wallY, origin.z_), true,
-        courtyardSize.y_, gateWidth, wallThickness, wallHeight);
+        courtyardSize.y_, gateWidth, wallThickness, wallTotal);
     AddGatedWall(boxes, wallMaterial, Vector3(origin.x_, wallY, origin.z_ + wallOffsetZ), false,
-        courtyardSize.x_, gateWidth, wallThickness, wallHeight);
+        courtyardSize.x_, gateWidth, wallThickness, wallTotal);
     AddGatedWall(boxes, wallMaterial, Vector3(origin.x_, wallY, origin.z_ - wallOffsetZ), false,
-        courtyardSize.x_, gateWidth, wallThickness, wallHeight);
+        courtyardSize.x_, gateWidth, wallThickness, wallTotal);
+
+    // Corner towers, as in the reference: they read the compound from a distance and give the walls
+    // something to run into. Decoration, but cheap and structural to the silhouette.
+    const float towerSize = wallThickness * 4.0f;
+    const float towerTop = ground + wallHeight + 5.0f;
+    const float towerHeight = towerTop - (ground - foundation);
+    for (int signX = -1; signX <= 1; signX += 2)
+    {
+        for (int signZ = -1; signZ <= 1; signZ += 2)
+        {
+            AddSolidBox(boxes, "BaseCornerTower", wallMaterial,
+                Vector3(origin.x_ + (float)signX * wallOffsetX, towerTop - towerHeight * 0.5f,
+                    origin.z_ + (float)signZ * wallOffsetZ),
+                Vector3(towerSize, towerHeight, towerSize));
+        }
+    }
 
     /// Turret pedestals, on the walls named in the block. Decorative for now: the turret mechanic
     /// does not exist, so these mark where it goes rather than pretending to be one. One per wall
@@ -208,13 +262,13 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
 
     /// The hall. ///
     const JSONValue& building = entry.Get("building");
-    const Vector2 buildingSize = ReadVector2(building.Get("size"), Vector2(36.0f, 28.0f));
-    const float hallHeight = building.Get("wallHeight").GetFloat(8.0f);
-    const float hallThickness = building.Get("wallThickness").GetFloat(1.5f);
-    const float doorWidth = building.Get("doorWidth").GetFloat(12.0f);
-    const float doorHeight = building.Get("doorHeight").GetFloat(6.5f);
-    const float ceilingHeight = building.Get("ceilingHeight").GetFloat(11.0f);
-    const float ceilingThickness = building.Get("ceilingThickness").GetFloat(1.0f);
+    const Vector2 buildingSize = ReadVector2(building.Get("size"), Vector2(40.0f, 32.0f));
+    const float hallHeight = building.Get("wallHeight").GetFloat(9.0f);
+    const float hallThickness = building.Get("wallThickness").GetFloat(2.0f);
+    const float doorWidth = building.Get("doorWidth").GetFloat(14.0f);
+    const float doorHeight = building.Get("doorHeight").GetFloat(7.0f);
+    const float roofThickness = building.Get("roofThickness").GetFloat(1.5f);
+    const float roofHole = building.Get("roofHole").GetFloat(12.0f);
     const ea::string hallMaterial = ReadString(building.Get("material"), "structure");
     const ea::string ceilingMaterial = ReadString(building.Get("ceilingMaterial"), "tower");
 
@@ -222,7 +276,9 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
     const float hallHalfZ = buildingSize.y_ * 0.5f;
     const float hallOffsetX = hallHalfX - hallThickness * 0.5f;
     const float hallOffsetZ = hallHalfZ - hallThickness * 0.5f;
-    const float hallY = ground + hallHeight * 0.5f;
+    // Same buried-foot treatment as the courtyard walls.
+    const float hallTotal = hallHeight + foundation;
+    const float hallY = ground + (hallHeight - foundation) * 0.5f;
 
     // East and west walls: two segments each with the doorway between them, plus a lintel above the
     // opening up to the wall top. The doorway is the "wide corridor" the level is skied through.
@@ -233,9 +289,9 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
     {
         const float x = origin.x_ + (float)sign * hallOffsetX;
         AddSolidBox(boxes, "BaseHallWall", hallMaterial,
-            Vector3(x, hallY, origin.z_ + doorFlank), Vector3(hallThickness, hallHeight, doorSegment));
+            Vector3(x, hallY, origin.z_ + doorFlank), Vector3(hallThickness, hallTotal, doorSegment));
         AddSolidBox(boxes, "BaseHallWall", hallMaterial,
-            Vector3(x, hallY, origin.z_ - doorFlank), Vector3(hallThickness, hallHeight, doorSegment));
+            Vector3(x, hallY, origin.z_ - doorFlank), Vector3(hallThickness, hallTotal, doorSegment));
         if (lintelHeight > 0.0f)
         {
             AddSolidBox(boxes, "BaseHallLintel", hallMaterial,
@@ -244,51 +300,38 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
         }
     }
 
-    // North and south walls: solid, so the only ways in are the two doors and the clerestory gap.
+    // North and south walls: solid, so the only ways in are the two doors and the hole in the roof.
     for (int sign = -1; sign <= 1; sign += 2)
     {
         AddSolidBox(boxes, "BaseHallWall", hallMaterial,
             Vector3(origin.x_, hallY, origin.z_ + (float)sign * hallOffsetZ),
-            Vector3(buildingSize.x_, hallHeight, hallThickness));
+            Vector3(buildingSize.x_, hallTotal, hallThickness));
     }
 
-    // The ceiling, slightly larger than the hall so it reads as a lid. Its underside is ceilingHeight
-    // above the ground, which is what leaves the gap between it and the wall top.
-    AddSolidBox(boxes, "BaseHallCeiling", ceilingMaterial,
-        Vector3(origin.x_, ground + ceilingHeight + ceilingThickness * 0.5f, origin.z_),
-        Vector3(buildingSize.x_ + 2.0f, ceilingThickness, buildingSize.y_ + 2.0f));
-
-    // Posts standing on the wall between the wall top and the ceiling. They connect the roof to the
-    // walls, and they divide the gap into window-like openings instead of one long slot.
-    const float postHeight = ceilingHeight - hallHeight;
-    if (postHeight > 0.0f)
+    // The roof: a solid lid on the walls with one square opening in the middle, over the equipment.
+    // The reference level is roofed like this, and it makes the room a dark defensible box whose only
+    // vertical way in is a hole the player has to line up - which is a better problem than a slot.
+    // Four slabs leave the hole open: the hole is the gap between them.
+    const float roofY = ground + hallHeight + roofThickness * 0.5f;
+    const float roofHalfX = hallHalfX + 1.0f;
+    const float roofHalfZ = hallHalfZ + 1.0f;
+    const float holeHalf = Clamp(roofHole * 0.5f, 0.0f, Min(roofHalfX, roofHalfZ) - 1.0f);
+    const float stripX = roofHalfZ - holeHalf;
+    const float stripZ = roofHalfX - holeHalf;
+    if (stripX > 0.0f && stripZ > 0.0f)
     {
-        constexpr float postSize = 1.2f;
-        constexpr float postSpacing = 8.0f;
-        const float postY = ground + hallHeight + postHeight * 0.5f;
-
-        for (float x = -hallHalfX + postSize; x <= hallHalfX - postSize + 0.01f; x += postSpacing)
-        {
-            for (int sign = -1; sign <= 1; sign += 2)
-            {
-                AddSolidBox(boxes, "BaseHallPost", ceilingMaterial,
-                    Vector3(origin.x_ + x, postY, origin.z_ + (float)sign * hallOffsetZ),
-                    Vector3(postSize, postHeight, postSize));
-            }
-        }
-
-        for (float z = -hallHalfZ + postSize; z <= hallHalfZ - postSize + 0.01f; z += postSpacing)
-        {
-            // Nothing stands in a doorway.
-            if (Abs(z) < doorWidth * 0.5f + postSize * 0.5f)
-                continue;
-            for (int sign = -1; sign <= 1; sign += 2)
-            {
-                AddSolidBox(boxes, "BaseHallPost", ceilingMaterial,
-                    Vector3(origin.x_ + (float)sign * hallOffsetX, postY, origin.z_ + z),
-                    Vector3(postSize, postHeight, postSize));
-            }
-        }
+        AddSolidBox(boxes, "BaseHallRoof", ceilingMaterial,
+            Vector3(origin.x_, roofY, origin.z_ - (roofHalfZ + holeHalf) * 0.5f),
+            Vector3(roofHalfX * 2.0f, roofThickness, stripX));
+        AddSolidBox(boxes, "BaseHallRoof", ceilingMaterial,
+            Vector3(origin.x_, roofY, origin.z_ + (roofHalfZ + holeHalf) * 0.5f),
+            Vector3(roofHalfX * 2.0f, roofThickness, stripX));
+        AddSolidBox(boxes, "BaseHallRoof", ceilingMaterial,
+            Vector3(origin.x_ - (roofHalfX + holeHalf) * 0.5f, roofY, origin.z_),
+            Vector3(stripZ, roofThickness, roofHole));
+        AddSolidBox(boxes, "BaseHallRoof", ceilingMaterial,
+            Vector3(origin.x_ + (roofHalfX + holeHalf) * 0.5f, roofY, origin.z_),
+            Vector3(stripZ, roofThickness, roofHole));
     }
 }
 
