@@ -1,6 +1,6 @@
 {
   "name": "Defense Prototype",
-  "description": "Development prototype of the base-defense mode. One walled, roofed compound with a central hall and a canopy over its roof hole, sitting in dramatic terrain. Valleys radiate from the gates and are the routes the enemy will march. The generator and the turrets are places, not mechanics, for now. The map edge is an invisible barrier.",
+  "description": "Development prototype of the base-defense mode. One walled, roofed compound with a central hall and a canopy over its roof hole, sitting in dramatic terrain. Waves of enemies march the radiating valleys, fight the player, and attack the generator: hold for every wave to win, lose the generator to lose. The turrets are still places, not mechanics, and the map edge is an invisible barrier.",
 
   "spawn": { "position": [0, 4, -10], "yaw": 0 },
 
