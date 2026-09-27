@@ -65,6 +65,7 @@ public:
         parser.add_option("--fov", fov_, "Field of view for --camera, in degrees (default 78)");
         parser.add_option("--ortho", ortho_,
             "Make --camera orthographic with this size in metres, for plan views");
+        parser.add_flag("--minimap", minimap_, "Start with the minimap open (for screenshots)");
     }
 
     void Start() override
@@ -105,6 +106,7 @@ public:
         }
         options.floatingCameraFov_ = fov_;
         options.floatingCameraOrthoSize_ = ortho_;
+        options.minimap_ = minimap_;
 
         if (!telemetry_.empty())
         {
@@ -155,6 +157,7 @@ private:
     std::string camera_;
     float fov_{78.0f};
     float ortho_{};
+    bool minimap_{};
 
     SharedPtr<Nr::Game> game_;
 };

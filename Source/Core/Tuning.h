@@ -16,7 +16,7 @@ namespace Tuning
 /// @{
 /// Must match the gravity given to the character controller, since the controller integrates the
 /// vertical axis internally (see Movement/PlayerController.cpp for the split of responsibility).
-inline constexpr float Gravity = 24.0f;
+inline constexpr float Gravity = 14.0f;
 /// @}
 
 /// Player body. ///
@@ -115,7 +115,7 @@ inline constexpr float AirDrag = 0.02f;
 /// feel is (JetpackAscentAccel - Gravity). Anything at or below Gravity cannot lift off at all, so
 /// check that constant before tuning this one. This is the single most important number for how the
 /// jetpack feels.
-inline constexpr float JetpackAscentAccel = 35.0f;
+inline constexpr float JetpackAscentAccel = 25.0f;
 /// Terminal climb rate, so thrust cannot accelerate forever. Rarely reached: the tank usually runs
 /// out first.
 inline constexpr float JetpackMaxAscentSpeed = 1000.0f;

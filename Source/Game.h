@@ -26,14 +26,17 @@ using namespace Urho3D;
 
 class DebugOverlay;
 class Health;
+class HudMessages;
 class InputSource;
 class MaterialLibrary;
 class MetricsRunner;
+class Minimap;
 class PlayerController;
 class RepairPack;
 class ScriptedInputSource;
 class StationMenu;
 class Structure;
+class WaveDirector;
 class WeaponHolder;
 
 // Named but not included: Loadout.h needs LogicComponent in scope before it, and Game.h is included
@@ -82,6 +85,9 @@ struct GameOptions
     /// When positive, the floating camera is orthographic with this size in metres (a plan view).
     float floatingCameraOrthoSize_{};
 
+    /// Start with the minimap held open, for screenshots.
+    bool minimap_{};
+
 };
 
 class Game : public Object
@@ -110,6 +116,12 @@ private:
     void FireTestShot(const Vector3& direction);
     /// The station prompt, the loadout menu, and the handover of input between the two of them.
     void UpdateStationMenu();
+    /// The base alerts: enemies entering the courtyard or the hall, and the generator's health.
+    void UpdateAlerts(float timeStep);
+    /// Push an alert to the HUD, or to the log when there is no HUD.
+    void Alert(const ea::string& text);
+    /// Which alert ring a world position is in: 0 outside, 1 the courtyard, 2 the hall.
+    int ZoneOf(const Vector3& position) const;
     /// Every station the player is standing in, as the menu wants them.
     void CollectStationCandidates(ea::vector<StationCandidate>& candidates);
     /// Where the player is looking from, and at what. The camera is the eye whenever it exists.
@@ -125,6 +137,10 @@ private:
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
 
     void ResetToSpawn();
+
+    /// The mission's two endings. Each is set once; both stop the waves.
+    void WinMission();
+    void LoseMission();
 
     /// Start recording movement telemetry. Called from --telemetry and from the record key.
     /// Switch the camera between the character's eyes and floating behind it.
@@ -150,6 +166,9 @@ private:
     SharedPtr<DebugOverlay> overlay_;
     SharedPtr<StationMenu> menu_;
     SharedPtr<MetricsRunner> metrics_;
+    SharedPtr<WaveDirector> waves_;
+    SharedPtr<HudMessages> messages_;
+    SharedPtr<Minimap> minimap_;
 
     PlayerController* player_{};
     Health* health_{};
@@ -160,6 +179,21 @@ private:
     Structure* generator_{};
     LevelDesc level_;
     ea::string title_;
+
+    /// How the run ended. Playing until one of the two endings fires.
+    enum class MissionState
+    {
+        Playing,
+        Won,
+        Lost,
+    };
+    MissionState mission_{MissionState::Playing};
+
+    /// Alert pacing: a group walking in together should produce one line, not six.
+    float courtyardAlertTimer_{};
+    float baseAlertTimer_{};
+    /// The lowest generator threshold announced so far, so each 20% is announced once, downward only.
+    int lastGeneratorThreshold_{100};
 
     /// The armour class the player is wearing. Armour is not switchable yet, so it only travels with
     /// the loadout and is shown by the menu.

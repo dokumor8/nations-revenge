@@ -117,6 +117,12 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
             }
             road.width_ = roadEntry.Get("width").GetFloat(road.width_);
             road.depth_ = roadEntry.Get("depth").GetFloat(road.depth_);
+            const JSONValue& approach = roadEntry.Get("approach");
+            if (approach.IsArray())
+            {
+                for (unsigned a = 0; a < approach.Size(); ++a)
+                    road.approach_.push_back(ReadVector2(approach[a], Vector2::ZERO));
+            }
             if (road.points_.size() >= 2 && road.width_ > 0.0f && road.depth_ > 0.0f)
                 terrain.roads_.push_back(road);
         }
@@ -182,7 +188,7 @@ void AddGatedWall(ea::vector<BoxDesc>& boxes, const ea::string& material, const 
 /// Every wall is sunk by `foundation` below the reference ground. The courtyard is uneven ground, not
 /// a slab, so a wall that stopped at `ground` would float over every dip.
 void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
-    ea::vector<CylinderDesc>& cylinders)
+    ea::vector<CylinderDesc>& cylinders, BaseZoneDesc& zone)
 {
     const Vector3 origin = ReadVector3(entry.Get("position"), Vector3::ZERO);
     const float ground = entry.Get("ground").GetFloat(0.0f);
@@ -198,6 +204,9 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
 
     const float halfX = courtyardSize.x_ * 0.5f;
     const float halfZ = courtyardSize.y_ * 0.5f;
+    // The alert rings, for whoever is watching the base.
+    zone.centre_ = origin;
+    zone.courtyardHalf_ = Vector2(halfX, halfZ);
     // One combined height from the buried foot to the wall walk; the height in the file is the part
     // that stands above the reference ground.
     const float wallTotal = wallHeight + foundation;
@@ -275,6 +284,8 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
 
     const float hallHalfX = buildingSize.x_ * 0.5f;
     const float hallHalfZ = buildingSize.y_ * 0.5f;
+    zone.buildingHalf_ = Vector2(Max(hallHalfX - hallThickness, 1.0f),
+        Max(hallHalfZ - hallThickness, 1.0f));
     const float hallOffsetX = hallHalfX - hallThickness * 0.5f;
     const float hallOffsetZ = hallHalfZ - hallThickness * 0.5f;
     // Same buried-foot treatment as the courtyard walls.
@@ -669,7 +680,10 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
     // everything downstream (extents, rendering, collision) treats it as level geometry.
     const JSONValue& defenseBase = root.Get("defenseBase");
     if (defenseBase.IsObject())
-        ExpandDefenseBase(defenseBase, boxes_, cylinders_);
+    {
+        ExpandDefenseBase(defenseBase, boxes_, cylinders_, baseZone_);
+        hasBaseZone_ = true;
+    }
 
     const JSONValue& targets = root.Get("targets");
     if (targets.IsArray())
@@ -719,6 +733,18 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
         generator_.size_ = ReadVector3(generator.Get("size"), generator_.size_);
         generator_.health_ = generator.Get("health").GetFloat(generator_.health_);
         hasGenerator_ = true;
+    }
+
+    const JSONValue& waves = root.Get("waves");
+    if (waves.IsObject())
+    {
+        waves_.waveCount_ = waves.Get("count").GetInt(waves_.waveCount_);
+        waves_.firstWaveDelay_ = waves.Get("firstDelay").GetFloat(waves_.firstWaveDelay_);
+        waves_.waveInterval_ = waves.Get("interval").GetFloat(waves_.waveInterval_);
+        waves_.firstGroupSize_ = waves.Get("firstGroup").GetInt(waves_.firstGroupSize_);
+        waves_.groupGrowth_ = waves.Get("groupGrowth").GetInt(waves_.groupGrowth_);
+        waves_.spawnStagger_ = waves.Get("stagger").GetFloat(waves_.spawnStagger_);
+        waves_.spawnDistance_ = waves.Get("spawnDistance").GetFloat(waves_.spawnDistance_);
     }
 
     // A level with no ground at all is almost always a format mistake rather than an intention,

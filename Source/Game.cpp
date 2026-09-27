@@ -35,8 +35,12 @@
 #include "Test/Maneuvers.h"
 #include "Test/MetricsRunner.h"
 #include "Ui/DebugOverlay.h"
+#include "Ui/HudMessages.h"
+#include "Ui/Minimap.h"
 #include "Ui/StationMenu.h"
+#include "World/Enemy.h"
 #include "World/Structure.h"
+#include "World/WaveDirector.h"
 
 namespace Nr
 {
@@ -70,6 +74,7 @@ void Game::Start()
     EnsureRegistered<KnockbackReceiver>(context_);
     EnsureRegistered<RepairPack>(context_);
     EnsureRegistered<Structure>(context_);
+    EnsureRegistered<Enemy>(context_);
     EnsureRegistered<WeaponHolder>(context_);
 
     scene_ = MakeShared<Scene>(context_);
@@ -100,6 +105,21 @@ void Game::Start()
     }
     if (!generator_)
         URHO3D_LOGWARNING("Level has no critical structure: there is nothing to lose");
+
+    // Waves. The routes come from the level's roads, so an enemy walks the same valleys the player
+    // can see, and each route ends inside the hall by the generator.
+    if (generator_)
+    {
+        const WaveSettings& waveSettings = level_.waves_;
+        waves_ = MakeShared<WaveDirector>(context_);
+        waves_->Setup(scene_, generator_->GetNode(), BuildEnemyPaths(level_, waveSettings.spawnDistance_),
+            waveSettings, materials_->Get("goal"));
+        waves_->onWaveStarted = [this](const ea::string& direction, int wave, int total)
+        {
+            Alert(Format("Enemy wave %d of %d from the %s", wave, total, direction.c_str()));
+        };
+        waves_->onCompleted = [this]() { WinMission(); };
+    }
 
     // The input source decides how the player is driven: by the keyboard, or by a script when the
     // metrics harness or a self test is running.
@@ -529,6 +549,19 @@ void Game::CreateOverlay()
     overlay_ = MakeShared<DebugOverlay>(context_);
     overlay_->Start();
 
+    // Alerts are HUD, so they are built with the rest of it. In a headless run there is no HUD and
+    // Alert() falls back to the log, which is what makes the wave test readable.
+    messages_ = MakeShared<HudMessages>(context_);
+    messages_->Start();
+
+    // The minimap needs somewhere to be looking. A level that built a base tells us where; a level
+    // without one gets no minimap rather than one pointing at nothing.
+    if (level_.hasBaseZone_)
+    {
+        minimap_ = MakeShared<Minimap>(context_);
+        minimap_->Start(scene_, level_.baseZone_.centre_);
+    }
+
     // The station menu is part of the HUD, so it is built here rather than before there is anything
     // to draw on. It guards itself against a missing UI subsystem, which is the headless case.
     if (menu_)
@@ -549,6 +582,16 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     // Directly after combat, because combat is what reads the use key: the menu and its prompt are
     // then working from this frame's intent rather than the last one's.
     UpdateStationMenu();
+
+    // The wave schedule. Runs on the frame, like combat: it spawns things and starts alerts, and
+    // neither is physics. The enemies themselves think on the fixed step.
+    if (waves_ && mission_ == MissionState::Playing)
+        waves_->Update(timeStep);
+
+    // Base alerts run even after the mission ends, so the last state is still readable.
+    UpdateAlerts(timeStep);
+    if (messages_)
+        messages_->Update(timeStep);
 
     // Replay the metrics maneuvers as fast as the machine allows. The engine's own physics update
     // still runs each frame with the real timestep, so this only adds steps; every fixed step is
@@ -580,6 +623,14 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     if (overlay_ && player_)
     {
         overlay_->Refresh(*player_, title_, timeStep, holder_, health_, generator_, repair_);
+    }
+
+    // Hold TAB for the minimap. Read from the engine input rather than the input source: it is a HUD
+    // key, not player intent, and it should work even while the source is switched off behind a menu.
+    if (minimap_)
+    {
+        auto* engineInput = GetSubsystem<Input>();
+        minimap_->SetVisible(options_.minimap_ || (engineInput && engineInput->GetKeyDown(KEY_TAB)));
     }
 }
 
@@ -669,7 +720,16 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
     using namespace HealthDestroyed;
 
     Node* node = static_cast<Node*>(eventData[P_NODE].GetPtr());
-    if (!node || !player_ || node != player_->GetNode())
+    if (!node)
+        return;
+
+    if (generator_ && node == generator_->GetNode())
+    {
+        LoseMission();
+        return;
+    }
+
+    if (!player_ || node != player_->GetNode())
         return;
 
     // Stopgap until the level's death policy exists (02-gameplay-design.md has three of them): the
@@ -681,6 +741,110 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
     ResetToSpawn();
     if (health_)
         health_->SetMax(health_->GetMax(), true);
+}
+
+void Game::WinMission()
+{
+    if (mission_ != MissionState::Playing)
+        return;
+
+    mission_ = MissionState::Won;
+    URHO3D_LOGINFO("Mission complete: every wave is cleared");
+    Alert("MISSION COMPLETE");
+    if (messages_)
+        messages_->SetBanner("MISSION COMPLETE");
+}
+
+void Game::LoseMission()
+{
+    if (mission_ != MissionState::Playing)
+        return;
+
+    mission_ = MissionState::Lost;
+    URHO3D_LOGINFO("Mission failed: the generator is destroyed");
+    Alert("GENERATOR DESTROYED");
+    if (messages_)
+        messages_->SetBanner("GENERATOR DESTROYED");
+}
+
+void Game::Alert(const ea::string& text)
+{
+    if (messages_)
+        messages_->Add(text);
+    else
+        URHO3D_LOGINFO("[alert] {}", text.c_str());
+}
+
+int Game::ZoneOf(const Vector3& position) const
+{
+    if (!level_.hasBaseZone_)
+        return 0;
+
+    const BaseZoneDesc& zone = level_.baseZone_;
+    const float x = Abs(position.x_ - zone.centre_.x_);
+    const float z = Abs(position.z_ - zone.centre_.z_);
+    if (x <= zone.buildingHalf_.x_ && z <= zone.buildingHalf_.y_)
+        return 2;
+    if (x <= zone.courtyardHalf_.x_ && z <= zone.courtyardHalf_.y_)
+        return 1;
+    return 0;
+}
+
+void Game::UpdateAlerts(float timeStep)
+{
+    courtyardAlertTimer_ = Max(0.0f, courtyardAlertTimer_ - timeStep);
+    baseAlertTimer_ = Max(0.0f, baseAlertTimer_ - timeStep);
+
+    if (!scene_ || !level_.hasBaseZone_)
+        return;
+
+    ea::vector<Node*> nodes;
+    scene_->GetChildrenWithComponent(nodes, Enemy::GetTypeStatic(), true);
+
+    for (Node* node : nodes)
+    {
+        auto* enemy = node ? node->GetComponent<Enemy>() : nullptr;
+        if (!enemy || !enemy->IsAlive())
+            continue;
+
+        // Only a step inward is news. An enemy that stays in the courtyard is not a new arrival, and
+        // the cooldown keeps a whole group from producing a line each.
+        const int zone = ZoneOf(node->GetWorldPosition());
+        const int previous = enemy->GetZone();
+        enemy->SetZone(zone);
+        if (zone <= previous)
+            continue;
+
+        if (zone == 1 && courtyardAlertTimer_ <= 0.0f)
+        {
+            Alert("Enemies in the courtyard");
+            courtyardAlertTimer_ = 10.0f;
+        }
+        if (zone == 2 && baseAlertTimer_ <= 0.0f)
+        {
+            Alert("Enemies in the base");
+            baseAlertTimer_ = 5.0f;
+        }
+    }
+
+    // Generator health, announced on the way down through each 20% and never on the way back up:
+    // a repair is good news the bar already tells the player.
+    if (generator_)
+    {
+        const float percent = generator_->GetFraction() * 100.0f;
+        const int thresholds[] = { 80, 60, 40, 20 };
+        int crossed = 0;
+        for (const int threshold : thresholds)
+        {
+            if (percent <= (float)threshold && lastGeneratorThreshold_ > threshold)
+                crossed = threshold;
+        }
+        if (crossed > 0)
+        {
+            lastGeneratorThreshold_ = crossed;
+            Alert(Format("Generator HP %d%%", crossed));
+        }
+    }
 }
 
 void Game::HandleEndFrame(StringHash eventType, VariantMap& eventData)

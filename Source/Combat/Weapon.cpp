@@ -360,7 +360,11 @@ Node* SpawnProjectile(const WeaponContext& context, const WeaponDesc& desc, unsi
         body->SetGravityOverride(physics->GetGravity() * desc.gravityScale_);
     body->SetLinearVelocity(context.direction_ * desc.projectileSpeed_);
     body->SetAngularFactor(Vector3::ZERO);
-    body->SetCollisionLayerAndMask(Layer::Projectile, Layer::World | Layer::Enemy);
+    // The projectile collides with whatever the shooter's shots are allowed to hit. That is what
+    // keeps an enemy's grenade from bouncing off the enemies it was fired over, and the player's
+    // disc from stopping on the player's own layer.
+    const unsigned resolvedMask = ResolveHitMask(hitMask);
+    body->SetCollisionLayerAndMask(Layer::Projectile, resolvedMask);
 
     auto* shape = node->CreateComponent<CollisionShape>();
     shape->SetSphere(CombatTuning::ProjectileRadius * 2.0f);

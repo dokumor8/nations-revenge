@@ -88,12 +88,45 @@ struct GeneratorDesc
     float health_{400.0f};
 };
 
+/// The wave schedule. Level data, because "how the enemies come" is the level's shape as much as its
+/// terrain is, and a defense mission is designed by varying exactly these numbers.
+struct WaveSettings
+{
+    int waveCount_{5};
+    /// Seconds from the start of the mission to the first wave.
+    float firstWaveDelay_{25.0f};
+    /// Seconds between waves.
+    float waveInterval_{55.0f};
+    /// Enemies in the first wave; each wave after this adds groupGrowth_.
+    int firstGroupSize_{4};
+    int groupGrowth_{1};
+    /// Seconds between two enemies of the same group walking in.
+    float spawnStagger_{0.8f};
+    /// How far from the base a wave appears along its road, in metres.
+    float spawnDistance_{260.0f};
+};
+
+/// The two rings around a base that the alerts care about: the courtyard and the building. Filled in
+/// by the base generator, which is the only thing that knows the numbers it was asked for.
+struct BaseZoneDesc
+{
+    Vector3 centre_;
+    /// Half-extents of the courtyard's interior.
+    Vector2 courtyardHalf_;
+    /// Half-extents of the building's interior.
+    Vector2 buildingHalf_;
+};
+
 /// One carved road: a valley the enemy can march along, given as a polyline so it can bend around
 /// the map's high ground rather than running straight to the base.
 struct RoadDesc
 {
-    /// Points in world x and z. Straight segments between them; at least two are needed.
+    /// Points in world x and z. Straight segments between them; at least two are needed. Ordered
+    /// outer end first, so an enemy walks them in reverse to come in from the map edge.
     ea::vector<Vector2> points_;
+    /// Waypoints after the gate: the route from the road's inner end to the generator. Authored in
+    /// the level because it is routing through the base's doors, not something to guess at.
+    ea::vector<Vector2> approach_;
     /// Half-width of the valley in metres.
     float width_{60.0f};
     /// How far the valley floor is cut below the noise at its centre, in metres.
@@ -221,6 +254,11 @@ struct LevelDesc
     /// The critical structure. One per level is enough for now.
     GeneratorDesc generator_;
     bool hasGenerator_{};
+    /// The wave schedule.
+    WaveSettings waves_;
+    /// The alert rings around the base, when the level builds one.
+    BaseZoneDesc baseZone_;
+    bool hasBaseZone_{};
 
     /// Load a level from a JSON file in the resource cache (for example
     /// "Levels/_dev_sandbox.json"). Logs what went wrong and returns false on failure.
