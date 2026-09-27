@@ -17,6 +17,7 @@ namespace Urho3D
 class BorderImage;
 class Node;
 class Scene;
+class Text;
 class Texture2D;
 }
 
@@ -37,6 +38,10 @@ public:
     void SetVisible(bool visible);
     bool IsVisible() const { return visible_; }
 
+    /// Place the player's marker and the letter showing the way they are facing. The map is north-up
+    /// and east-right, so the letter is a compass point the player can act on.
+    void UpdateMarker(const Vector3& worldPosition, float yaw);
+
     /// Metres across the short axis of the map. Big enough to see a wave leave its spawn.
     static constexpr float ViewSize = 760.0f;
 
@@ -44,6 +49,8 @@ private:
     SharedPtr<Texture2D> texture_;
     SharedPtr<Node> cameraNode_;
     SharedPtr<BorderImage> frame_;
+    SharedPtr<Text> marker_;
+    Vector3 centre_;
     bool visible_{};
 };
 

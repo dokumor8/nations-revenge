@@ -210,11 +210,14 @@ ea::vector<EnemyPath> BuildEnemyPaths(const LevelDesc& level, float spawnDistanc
                 continue;
 
             path.spawn_ = path.points_.front();
+            // +z is north and +x is east. That matches the minimap, which looks straight down with
+            // the world's +x to the right and +z up the screen, so "north" on the alert is up on the
+            // map and "east" is right. Getting this backwards makes the alerts worse than useless.
             const Vector2 outer = road.points_[spawnIndex];
             if (Abs(outer.x_) >= Abs(outer.y_))
                 path.direction_ = outer.x_ >= 0.0f ? "east" : "west";
             else
-                path.direction_ = outer.y_ >= 0.0f ? "south" : "north";
+                path.direction_ = outer.y_ >= 0.0f ? "north" : "south";
 
             paths.push_back(path);
         }

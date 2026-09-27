@@ -15,6 +15,7 @@
 #include <Urho3D/Math/Ray.h>
 #include <Urho3D/Math/Sphere.h>
 #include <Urho3D/Physics/CollisionShape.h>
+#include <Urho3D/Physics/PhysicsEvents.h>
 #include <Urho3D/Physics/PhysicsWorld.h>
 #include <Urho3D/Physics/RigidBody.h>
 #include <Urho3D/Resource/ResourceCache.h>
@@ -211,10 +212,29 @@ public:
         age_ = 0.0f;
         travelled_ = 0.0f;
         previousPosition_ = node_ ? node_->GetWorldPosition() : Vector3::ZERO;
+
+        // Subscribed to this node's own contacts, not the global event: a global subscription would
+        // deliver every collision in the scene to every projectile.
+        // The swept ray catches a shot that tunnelled, but a shot that grazes the ground at a shallow
+        // angle is stopped and deflected by the solver before the ray ever sees it, so the solver's
+        // answer has to count too.
+        if (node_)
+            SubscribeToEvent(node_, E_NODECOLLISION, URHO3D_HANDLER(ProjectileBody, HandleNodeCollision));
     }
 
     void FixedUpdate(float timeStep) override
     {
+        // A contact the solver found is dealt with here, on the pre-step, rather than inside the
+        // collision callback: the blast builds a scene node and queries the physics world.
+        if (pendingHit_ && !dead_)
+        {
+            const WeakPtr<Node> hit = pendingHitNode_;
+            pendingHit_ = false;
+            pendingHitNode_ = nullptr;
+            Detonate(hit, pendingPosition_);
+            return;
+        }
+
         if (dead_ || !node_ || timeStep <= 0.0f)
             return;
 
@@ -302,6 +322,30 @@ private:
             node_->Remove();
     }
 
+    void HandleNodeCollision(StringHash eventType, VariantMap& eventData)
+    {
+        if (dead_ || pendingHit_)
+            return;
+
+        using namespace NodeCollision;
+        auto* other = static_cast<RigidBody*>(eventData[P_OTHERBODY].GetPtr());
+        if (!other || (other->GetCollisionLayer() & hitMask_) == 0)
+            return;
+
+        // Recorded, not detonated: this runs inside the physics step, and building an explosion
+        // (a scene node, a material, a splash query) there is not safe. The next pre-step does it.
+        pendingHit_ = true;
+        pendingHitNode_ = other->GetNode();
+        pendingPosition_ = node_ ? node_->GetWorldPosition() : Vector3::ZERO;
+
+        // Stop dead so the blast is at the contact rather than a step further along.
+        if (node_)
+        {
+            if (auto* body = node_->GetComponent<RigidBody>())
+                body->SetLinearVelocity(Vector3::ZERO);
+        }
+    }
+
     WeaponDesc desc_;
     WeakPtr<Node> owner_;
     unsigned hitMask_{};
@@ -309,6 +353,11 @@ private:
     float travelled_{};
     Vector3 previousPosition_;
     bool dead_{};
+
+    /// A contact the solver found last step, waiting for a safe moment to explode.
+    bool pendingHit_{};
+    WeakPtr<Node> pendingHitNode_;
+    Vector3 pendingPosition_;
 };
 
 /// Build the projectile node: something to look at, something to collide with, and the component

@@ -630,7 +630,10 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     if (minimap_)
     {
         auto* engineInput = GetSubsystem<Input>();
-        minimap_->SetVisible(options_.minimap_ || (engineInput && engineInput->GetKeyDown(KEY_TAB)));
+        const bool shown = options_.minimap_ || (engineInput && engineInput->GetKeyDown(KEY_TAB));
+        minimap_->SetVisible(shown);
+        if (shown && player_)
+            minimap_->UpdateMarker(player_->GetPosition(), player_->GetYaw());
     }
 }
 
