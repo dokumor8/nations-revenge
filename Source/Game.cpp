@@ -221,15 +221,26 @@ void Game::StartLevel(const ea::string& levelPath)
     baseAlertTimer_ = 0.0f;
     lastGeneratorThreshold_ = 100;
 
-    // Headless runs have no graphics device, so no viewport, no overlay and no mouse capture.
-    if (!options_.headless_)
-    {
-        auto* input = GetSubsystem<Input>();
-        if (input)
-            input->SetMouseMode(MM_RELATIVE);
-    }
+    SetMouseCaptured(true);
 
     URHO3D_LOGINFO("Game started: {} (headless {})", title_.c_str(), options_.headless_);
+}
+
+void Game::SetMouseCaptured(bool captured)
+{
+    auto* input = GetSubsystem<Input>();
+    if (!input || options_.headless_)
+        return;
+
+    if (captured)
+        input->SetMouseMode(MM_RELATIVE);
+    else
+    {
+        // Both, and in this order: MM_FREE only asks for a free cursor, it does not make one appear.
+        // Visibility starts off and is what the UI reads before it will hover or click anything.
+        input->SetMouseMode(MM_FREE);
+        input->SetMouseVisible(true);
+    }
 }
 
 void Game::ReleaseLevel()
@@ -289,11 +300,7 @@ void Game::ShowMainMenu()
 
     menuScreen_->Show("NATIONS REVENGE", "Choose a level", items);
 
-    if (auto* input = GetSubsystem<Input>())
-    {
-        mouseModeBeforeMenu_ = input->GetMouseMode();
-        input->SetMouseMode(MM_FREE);
-    }
+    SetMouseCaptured(false);
     if (input_)
         input_->SetEnabled(false);
     SetPaused(true);
@@ -308,11 +315,7 @@ void Game::TogglePause()
     {
         menuScreen_->Hide();
         SetPaused(false);
-        if (!options_.headless_)
-        {
-            if (auto* input = GetSubsystem<Input>())
-                input->SetMouseMode(MM_RELATIVE);
-        }
+        SetMouseCaptured(true);
         if (input_)
             input_->SetEnabled(true);
         return;
@@ -326,11 +329,7 @@ void Game::TogglePause()
 
     menuScreen_->Show(title_, "Paused", items);
 
-    if (auto* input = GetSubsystem<Input>())
-    {
-        mouseModeBeforeMenu_ = input->GetMouseMode();
-        input->SetMouseMode(MM_FREE);
-    }
+    SetMouseCaptured(false);
     if (input_)
         input_->SetEnabled(false);
     SetPaused(true);
@@ -574,20 +573,10 @@ void Game::UpdateStationMenu()
     if (input_)
         input_->SetEnabled(!menuOwnsInput);
 
-    // MM_RELATIVE is how the game captures the mouse while playing; a menu whose rows are clicked
-    // needs the opposite, and the cursor back. What the player had before is remembered rather than
-    // assumed, so that an ESC-released cursor is not silently recaptured by the menu closing.
-    auto* engineInput = GetSubsystem<Input>();
-    if (engineInput && !options_.headless_)
-    {
-        if (menuOwnsInput)
-        {
-            mouseModeBeforeMenu_ = engineInput->GetMouseMode();
-            engineInput->SetMouseMode(MM_FREE);
-        }
-        else
-            engineInput->SetMouseMode(mouseModeBeforeMenu_);
-    }
+    // The station menu's rows are clicked, so it needs the cursor back; closing it puts the mouse
+    // back in the game's hands. Both directions go through the same helper as the main and pause
+    // screens, because getting this half-right is what leaves a menu with no cursor.
+    SetMouseCaptured(!menuOwnsInput);
 
     if (menuOwnsInput)
     {
@@ -787,7 +776,7 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     {
         auto* engineInput = GetSubsystem<Input>();
         if (engineInput && engineInput->IsMouseVisible() && engineInput->GetMouseButtonPress(MOUSEB_LEFT))
-            engineInput->SetMouseMode(MM_RELATIVE);
+            SetMouseCaptured(true);
     }
 
     // Combat runs in every mode, including headless: it is scene state, not presentation, and a

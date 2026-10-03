@@ -121,6 +121,11 @@ private:
     /// exists. Without a viewport the engine draws no UI at all, so the main menu needs one.
     void CreateMenuViewport();
 
+    /// Give the mouse to the game (captured, invisible) or back to the desktop (free, visible).
+    /// Mode and visibility are separate flags in this engine and visibility starts off, so a screen
+    /// that only sets MM_FREE leaves the player with no cursor and no way to click a button.
+    void SetMouseCaptured(bool captured);
+
     void LoadLevel();
     void CreatePlayer();
     /// The level-inspection camera, when the options asked for one.
@@ -233,10 +238,6 @@ private:
     bool menuOwnsInput_{};
     /// True while the pause screen is up: the scene stops updating, so nothing in the world moves.
     bool paused_{};
-
-    /// The mouse mode the player had before the menu took the cursor, so that leaving the menu puts it
-    /// back the way it was rather than assuming the game always had it captured.
-    MouseMode mouseModeBeforeMenu_{MM_RELATIVE};
 
     bool viewportCreated_{};
     bool overlayCreated_{};
