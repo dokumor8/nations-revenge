@@ -2,6 +2,7 @@
 
 #include <Urho3D/Input/Input.h>
 #include <Urho3D/Resource/ResourceCache.h>
+#include <Urho3D/UI/BorderImage.h>
 #include <Urho3D/UI/Button.h>
 #include <Urho3D/UI/Font.h>
 #include <Urho3D/UI/Text.h>
@@ -66,13 +67,14 @@ void Menu::Start()
     }
 
     // A dim over the whole screen, so the menu reads as being in front of the game rather than part
-    // of it. Sized on show, because the window can be resized.
-    dim_ = ui->GetRoot()->CreateChild<UIElement>();
+    // of it. Sized on show, because the window can be resized. BorderImage, not UIElement: the base
+    // element draws nothing at all, so a plain UIElement here would be an invisible menu.
+    dim_ = ui->GetRoot()->CreateChild<BorderImage>();
     dim_->SetAlignment(HA_LEFT, VA_TOP);
     dim_->SetColor(DimColor);
     dim_->SetVisible(false);
 
-    panel_ = ui->GetRoot()->CreateChild<UIElement>();
+    panel_ = ui->GetRoot()->CreateChild<BorderImage>();
     panel_->SetAlignment(HA_CENTER, VA_CENTER);
     panel_->SetColor(PanelColor);
     panel_->SetVisible(false);
