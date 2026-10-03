@@ -17,7 +17,6 @@ namespace Urho3D
 class BorderImage;
 class Node;
 class Scene;
-class Text;
 class Texture2D;
 }
 
@@ -33,23 +32,27 @@ class Minimap : public Object
 public:
     explicit Minimap(Context* context);
 
-    /// Build the camera, the render target and the frame. Must not be called headless.
+    /// Build the camera, the render target, the frame and the player's arrow. Not called headless.
     void Start(Scene* scene, const Vector3& centre);
     void SetVisible(bool visible);
     bool IsVisible() const { return visible_; }
 
-    /// Place the player's marker and the letter showing the way they are facing. The map is north-up
-    /// and east-right, so the letter is a compass point the player can act on.
+    /// Place the player's arrow and turn it to face the way the player is looking.
     void UpdateMarker(const Vector3& worldPosition, float yaw);
 
     /// Metres across the short axis of the map. Big enough to see a wave leave its spawn.
     static constexpr float ViewSize = 760.0f;
 
+    /// The arrow is drawn into the scene, because rbfx's UI has no rotation and a compass that can
+    /// only point eight ways is not a compass. It carries this view bit alone, so the player's camera
+    /// never draws it and the minimap's always does.
+    static constexpr unsigned MarkerViewBit = 1u << 7;
+
 private:
     SharedPtr<Texture2D> texture_;
     SharedPtr<Node> cameraNode_;
     SharedPtr<BorderImage> frame_;
-    SharedPtr<Text> marker_;
+    SharedPtr<Node> markerNode_;
     Vector3 centre_;
     bool visible_{};
 };

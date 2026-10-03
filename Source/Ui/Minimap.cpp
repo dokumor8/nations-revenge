@@ -1,9 +1,14 @@
 #include "Ui/Minimap.h"
 
 #include <Urho3D/Graphics/Camera.h>
+#include <Urho3D/Graphics/Material.h>
+#include <Urho3D/Graphics/Model.h>
 #include <Urho3D/Graphics/RenderSurface.h>
+#include <Urho3D/Graphics/StaticModel.h>
+#include <Urho3D/Graphics/Technique.h>
 #include <Urho3D/Graphics/Texture2D.h>
 #include <Urho3D/Math/MathDefs.h>
+#include <Urho3D/Resource/Image.h>
 #include <Urho3D/Resource/ResourceCache.h>
 #include <Urho3D/Scene/Node.h>
 #include <Urho3D/Scene/Scene.h>
@@ -11,6 +16,8 @@
 #include <Urho3D/UI/Font.h>
 #include <Urho3D/UI/Text.h>
 #include <Urho3D/UI/UI.h>
+
+#include "Core/MaterialLibrary.h"
 
 namespace Nr
 {
@@ -21,19 +28,66 @@ namespace
 /// The render target and the on-screen frame. Small on purpose: it is a map, not a window.
 constexpr int MapWidth = 360;
 constexpr int MapHeight = 260;
-/// How high the camera sits. Inside the level's light zone: above it there is no ambient and the map
-/// comes out black.
+/// How high the minimap camera sits. Inside the level's light zone: above it there is no ambient and
+/// the map comes out black.
 constexpr float CameraHeight = 460.0f;
+/// How high the player's arrow floats. Above the terrain and the roofs, and with an orthographic
+/// camera straight down the height costs no accuracy: x and z land where they should.
+constexpr float MarkerHeight = 300.0f;
+/// How wide the arrow is drawn on the ground, in metres. A 760 m map is 260 px tall, so this is a
+/// little over twenty pixels.
+constexpr float MarkerSize = 62.0f;
+/// Turns the arrow texture onto the map's compass. The texture points up the image; this is the
+/// rotation that makes "up the image" mean north.
+constexpr float ArrowYawOffset = 180.0f;
 
-/// The compass point a yaw is closest to, given yaw 0 faces +z and +z is north. The map is drawn
-/// north-up, so "N" means up on the map, which is the whole point of printing it.
-const char* CompassPoint(float yaw)
+/// A triangle pointing up the image, on transparency. Generated rather than authored: it is a debug
+/// compass, and a 64x64 arrow does not need a file.
+SharedPtr<Image> BuildArrowImage(Context* context)
 {
-    static const char* points[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
-    int index = (int)roundf(yaw / 45.0f) % 8;
-    if (index < 0)
-        index += 8;
-    return points[index];
+    constexpr int size = 64;
+    const float apexX = size * 0.5f;
+    const float apexY = 4.0f;
+    const float leftX = 10.0f;
+    const float rightX = size - 10.0f;
+    const float baseY = size - 6.0f;
+
+    const auto edge = [](float px, float py, float x0, float y0, float x1, float y1)
+    {
+        return (px - x0) * (y1 - y0) - (py - y0) * (x1 - x0);
+    };
+
+    SharedPtr<Image> image = MakeShared<Image>(context);
+    image->SetSize(size, size, 4);
+    unsigned char* pixels = image->GetData();
+
+    for (int y = 0; y < size; ++y)
+    {
+        for (int x = 0; x < size; ++x)
+        {
+            const float px = (float)x + 0.5f;
+            const float py = (float)y + 0.5f;
+            const float e0 = edge(px, py, apexX, apexY, leftX, baseY);
+            const float e1 = edge(px, py, leftX, baseY, rightX, baseY);
+            const float e2 = edge(px, py, rightX, baseY, apexX, apexY);
+            const bool inside = (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f)
+                || (e0 <= 0.0f && e1 <= 0.0f && e2 <= 0.0f);
+
+            unsigned char* pixel = pixels + (y * size + x) * 4;
+            if (inside)
+            {
+                pixel[0] = 255;
+                pixel[1] = 235;
+                pixel[2] = 60;
+                pixel[3] = 255;
+            }
+            else
+            {
+                pixel[0] = pixel[1] = pixel[2] = pixel[3] = 0;
+            }
+        }
+    }
+    return image;
 }
 
 }
@@ -46,7 +100,8 @@ Minimap::Minimap(Context* context)
 void Minimap::Start(Scene* scene, const Vector3& centre)
 {
     auto* ui = GetSubsystem<UI>();
-    if (!scene || !ui)
+    auto* cache = GetSubsystem<ResourceCache>();
+    if (!scene || !ui || !cache)
         return;
 
     texture_ = MakeShared<Texture2D>(context_);
@@ -90,11 +145,38 @@ void Minimap::Start(Scene* scene, const Vector3& centre)
 
     centre_ = centre;
 
+    // The player's arrow. Drawn into the scene so it can point anywhere, on a view bit the player's
+    // own camera does not have.
+    SharedPtr<Image> arrow = BuildArrowImage(context_);
+    SharedPtr<Texture2D> arrowTexture = MakeShared<Texture2D>(context_);
+    if (arrow && arrowTexture->SetData(arrow))
+    {
+        SharedPtr<Material> material = MaterialLibrary::CreateSolid(context_, Color::WHITE, 1.0f);
+        if (material)
+        {
+            // The library's materials are PBR; the define has to go or it overrides the unlit
+            // technique and the arrow samples the missing-albedo checker instead.
+            material->SetVertexShaderDefines("");
+            material->SetPixelShaderDefines("");
+            material->SetTechnique(0, cache->GetResource<Technique>("Techniques/DiffUnlitAlpha.xml"));
+            material->SetTexture("Albedo", arrowTexture);
+            material->SetShaderParameter("MatDiffColor", Color(1.0f, 0.92f, 0.24f, 0.95f));
+
+            markerNode_ = scene->CreateChild("MinimapMarker");
+            markerNode_->SetPosition(Vector3(centre.x_, MarkerHeight, centre.z_));
+            markerNode_->SetScale(Vector3(MarkerSize, 1.0f, MarkerSize));
+
+            auto* model = markerNode_->CreateComponent<StaticModel>();
+            model->SetModel(cache->GetResource<Model>("Models/Plane.mdl"));
+            model->SetMaterial(material);
+            model->SetViewMask(MarkerViewBit);
+            model->SetCastShadows(false);
+        }
+    }
+
     // The compass. Without it "a wave from the east" is a direction the player has to work out from
     // the terrain, which is exactly the complaint this answers.
-    auto* font = GetSubsystem<ResourceCache>()
-        ? GetSubsystem<ResourceCache>()->GetResource<Font>("Fonts/Anonymous Pro.ttf")
-        : nullptr;
+    auto* font = cache->GetResource<Font>("Fonts/Anonymous Pro.ttf");
     const auto addLabel = [this, font](const ea::string& text, float x, float y, const Color& color)
     {
         auto* label = frame_->CreateChild<Text>();
@@ -111,37 +193,19 @@ void Minimap::Start(Scene* scene, const Vector3& centre)
     addLabel("E", MapWidth - 18.0f, MapHeight * 0.5f - 8.0f, edge);
     addLabel("W", 6.0f, MapHeight * 0.5f - 8.0f, edge);
 
-    // The player's own marker: a compass letter, bright enough to find at a glance.
-    marker_ = frame_->CreateChild<Text>();
-    marker_->SetFont(font, 16);
-    marker_->SetText("N");
-    marker_->SetColor(Color(1.0f, 0.92f, 0.25f));
-    marker_->SetTextEffect(TE_SHADOW);
-    marker_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.95f));
-
     URHO3D_LOGINFO("Minimap ready at ({:.0f},{:.0f}) over {:.0f} m", centre.x_, centre.z_, ViewSize);
 }
 
 void Minimap::UpdateMarker(const Vector3& worldPosition, float yaw)
 {
-    if (!marker_)
+    if (!markerNode_)
         return;
 
-    // The camera looks straight down with world +x to the right and world +z up the screen, so the
-    // map is a plain linear projection of x and z.
-    const float halfHeight = ViewSize * 0.5f;
-    const float halfWidth = halfHeight * ((float)MapWidth / (float)MapHeight);
-
-    const float u = (worldPosition.x_ - centre_.x_) / (2.0f * halfWidth) + 0.5f;
-    const float v = 0.5f - (worldPosition.z_ - centre_.z_) / (2.0f * halfHeight);
-
-    // Clamped to the frame: a player outside the window should still see the edge their marker is
-    // hanging off, rather than lose it entirely.
-    const float x = Clamp(u, 0.02f, 0.98f);
-    const float y = Clamp(v, 0.02f, 0.98f);
-
-    marker_->SetPosition(x * MapWidth - 8.0f, y * MapHeight - 10.0f);
-    marker_->SetText(CompassPoint(yaw));
+    // An orthographic camera straight down puts x and z exactly where they are, so the arrow only has
+    // to be taken there and turned. The height is out of everyone's way.
+    markerNode_->SetPosition(Vector3(worldPosition.x_, MarkerHeight, worldPosition.z_));
+    // The texture points up the image; the offset turns that into the map's north.
+    markerNode_->SetRotation(Quaternion(yaw + ArrowYawOffset, Vector3::UP));
 }
 
 void Minimap::SetVisible(bool visible)
@@ -152,6 +216,8 @@ void Minimap::SetVisible(bool visible)
     visible_ = visible;
     if (frame_)
         frame_->SetVisible(visible);
+    if (markerNode_)
+        markerNode_->SetEnabled(visible);
 }
 
 }

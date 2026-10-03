@@ -6,6 +6,7 @@
 #include <Urho3D/Core/CoreEvents.h>
 #include <Urho3D/Graphics/Octree.h>
 #include <Urho3D/Graphics/Renderer.h>
+#include <Urho3D/Graphics/Zone.h>
 #include <Urho3D/Input/Input.h>
 #include <Urho3D/Input/InputEvents.h>
 #include <Urho3D/IO/File.h>
@@ -36,6 +37,7 @@
 #include "Test/MetricsRunner.h"
 #include "Ui/DebugOverlay.h"
 #include "Ui/HudMessages.h"
+#include "Ui/Menu.h"
 #include "Ui/Minimap.h"
 #include "Ui/StationMenu.h"
 #include "World/Enemy.h"
@@ -57,6 +59,21 @@ void EnsureRegistered(Context* context)
         T::RegisterObject(context);
 }
 
+/// The levels the menu offers, in the order the design documents them: movement, then combat, then
+/// the base. Everything here is a shipped level, so the menu and the command line can never disagree
+/// about what exists.
+struct LevelChoice
+{
+    const char* name_;
+    const char* path_;
+};
+
+const LevelChoice LevelChoices[] = {
+    { "Movement Testing", "Levels/_dev_sandbox.json" },
+    { "Combat Mechanics", "Levels/_dev_combat.json" },
+    { "Base Defense", "Levels/defense_base.json" },
+};
+
 }
 
 Game::Game(Context* context, const GameOptions& options)
@@ -77,6 +94,58 @@ void Game::Start()
     EnsureRegistered<Enemy>(context_);
     EnsureRegistered<WeaponHolder>(context_);
 
+    // Registered as a subsystem as well as being owned here, because a projectile has to resolve its
+    // material by name and the weapon interfaces have nowhere to pass a library through. It belongs
+    // to the game rather than to a level, so it survives switching levels.
+    materials_ = MakeShared<MaterialLibrary>(context_);
+    context_->RegisterSubsystem(materials_);
+
+    // The input source decides how the player is driven: by the keyboard, or by a script when the
+    // metrics harness or a self test is running. It outlives a level as well.
+    if (!options_.metricsPath_.empty())
+    {
+        scriptedInput_ = MakeShared<ScriptedInputSource>(context_);
+        input_ = scriptedInput_;
+    }
+    else
+    {
+        input_ = MakeShared<LocalInputSource>(context_);
+    }
+
+    // The menus are one object in every mode, headless included: they are state machines first and
+    // screens second, and the screens are built with the rest of the HUD once there is a viewport.
+    menu_ = MakeShared<StationMenu>(context_);
+    // Built here rather than only alongside the HUD: UpdateStationMenu runs before CreateOverlay in
+    // the frame, so without this the very first frame could open a menu that had no panel to show.
+    if (menu_)
+        menu_->Start();
+    menuScreen_ = MakeShared<Menu>(context_);
+    menuScreen_->Start();
+
+    SubscribeToEvent(E_UPDATE, URHO3D_HANDLER(Game, HandleUpdate));
+    SubscribeToEvent(E_KEYDOWN, URHO3D_HANDLER(Game, HandleKeyDown));
+    SubscribeToEvent(E_HEALTH_DESTROYED, URHO3D_HANDLER(Game, HandleHealthDestroyed));
+
+    if (!options_.screenshotPath_.empty())
+        SubscribeToEvent(E_ENDFRAME, URHO3D_HANDLER(Game, HandleEndFrame));
+
+    // With a level named on the command line the game goes straight into it, which is what makes
+    // testing a level a one-liner. With nothing named it opens on the menu and waits to be told.
+    if (options_.startInMenu_)
+        ShowMainMenu();
+    else
+        StartLevel(options_.level_);
+}
+
+void Game::StartLevel(const ea::string& levelPath)
+{
+    ReleaseLevel();
+    options_.level_ = levelPath;
+
+    if (menuScreen_)
+        menuScreen_->Hide();
+    SetPaused(false);
+
     scene_ = MakeShared<Scene>(context_);
     // The Octree is what the renderer queries for visible drawables.
     scene_->CreateComponent<Octree>();
@@ -85,13 +154,13 @@ void Game::Start()
     // between physics steps, which makes measuring the player's velocity from it impossible.
     physics->SetInterpolation(false);
 
-    // Registered as a subsystem as well as being owned here, because a projectile has to resolve its
-    // material by name and the weapon interfaces have nowhere to pass a library through.
-    materials_ = MakeShared<MaterialLibrary>(context_);
-    context_->RegisterSubsystem(materials_);
-
     LoadLevel();
+    if (!scene_ || title_.empty())
+        return;
+
     CreatePlayer();
+    if (input_)
+        player_->SetInputSource(input_);
 
     // The generator is the mission's critical structure. Looked up once, by the flag that marks it,
     // rather than by a name in the level file that could be edited out from under this.
@@ -121,31 +190,10 @@ void Game::Start()
         waves_->onCompleted = [this]() { WinMission(); };
     }
 
-    // The input source decides how the player is driven: by the keyboard, or by a script when the
-    // metrics harness or a self test is running.
-    if (!options_.metricsPath_.empty())
-    {
-        scriptedInput_ = MakeShared<ScriptedInputSource>(context_);
-        input_ = scriptedInput_;
-    }
-    else
-    {
-        input_ = MakeShared<LocalInputSource>(context_);
-    }
-    player_->SetInputSource(input_);
-
     // A level-inspection camera, when one was asked for. Built before the viewport first exists, so
     // the very first frame already looks through it rather than at the player.
     if (options_.hasFloatingCamera_)
         CreateFloatingCamera();
-
-    // The menu is one object in every mode, headless included: it is a state machine first and a
-    // screen second, and the screen is created with the rest of the HUD once there is a viewport.
-    menu_ = MakeShared<StationMenu>(context_);
-    // Built here rather than only alongside the HUD: UpdateStationMenu runs before CreateOverlay in
-    // the frame, so without this the very first frame could open a menu that had no panel to show.
-    if (menu_)
-        menu_->Start();
 
     if (!options_.metricsPath_.empty())
     {
@@ -155,9 +203,6 @@ void Game::Start()
         URHO3D_LOGINFO("Metrics mode: {} maneuvers will be replayed", BuildSandboxManeuvers().size());
     }
 
-    SubscribeToEvent(E_UPDATE, URHO3D_HANDLER(Game, HandleUpdate));
-    SubscribeToEvent(E_KEYDOWN, URHO3D_HANDLER(Game, HandleKeyDown));
-    SubscribeToEvent(E_HEALTH_DESTROYED, URHO3D_HANDLER(Game, HandleHealthDestroyed));
     SubscribeToEvent(scene_->GetComponent<PhysicsWorld>(), E_PHYSICSPRESTEP,
         URHO3D_HANDLER(Game, HandlePhysicsPreStep));
 
@@ -167,8 +212,14 @@ void Game::Start()
     if (!options_.telemetryPath_.empty())
         StartTelemetry(options_.telemetryPath_, options_.telemetrySeconds_);
 
-    if (!options_.screenshotPath_.empty())
-        SubscribeToEvent(E_ENDFRAME, URHO3D_HANDLER(Game, HandleEndFrame));
+    // Everything drawn for the level is rebuilt against the new scene.
+    viewportCreated_ = false;
+    overlayCreated_ = false;
+    debugMenuOpened_ = false;
+    mission_ = MissionState::Playing;
+    courtyardAlertTimer_ = 0.0f;
+    baseAlertTimer_ = 0.0f;
+    lastGeneratorThreshold_ = 100;
 
     // Headless runs have no graphics device, so no viewport, no overlay and no mouse capture.
     if (!options_.headless_)
@@ -179,6 +230,148 @@ void Game::Start()
     }
 
     URHO3D_LOGINFO("Game started: {} (headless {})", title_.c_str(), options_.headless_);
+}
+
+void Game::ReleaseLevel()
+{
+    if (telemetryActive_)
+        StopTelemetry();
+
+    metrics_.Reset();
+    waves_.Reset();
+    messages_.Reset();
+    minimap_.Reset();
+    overlay_.Reset();
+    if (menu_)
+        menu_->Close();
+
+    player_ = nullptr;
+    health_ = nullptr;
+    holder_ = nullptr;
+    repair_ = nullptr;
+    generator_ = nullptr;
+
+    menuOwnsInput_ = false;
+    previousUse_ = false;
+    usePressed_ = false;
+
+    floatingCameraNode_.Reset();
+    bodyNode_.Reset();
+    scene_.Reset();
+
+    viewportCreated_ = false;
+    overlayCreated_ = false;
+    frameCount_ = 0;
+
+    if (auto* renderer = GetSubsystem<Renderer>())
+        renderer->SetViewport(0, nullptr);
+
+    if (input_)
+        input_->SetEnabled(true);
+}
+
+void Game::ShowMainMenu()
+{
+    if (!menuScreen_)
+        return;
+
+    ea::vector<Menu::Item> items;
+    for (const LevelChoice& choice : LevelChoices)
+    {
+        items.push_back(Menu::Item{ choice.name_,
+            [this, path = ea::string(choice.path_)]() { StartLevel(path); }, true });
+    }
+    items.push_back(Menu::Item{ "Quit", [this]() { Quit(); }, true });
+
+    // The menu needs something to be drawn over: the engine draws no UI at all without a viewport,
+    // and no level is loaded yet.
+    CreateMenuViewport();
+
+    menuScreen_->Show("NATIONS REVENGE", "Choose a level", items);
+
+    if (auto* input = GetSubsystem<Input>())
+    {
+        mouseModeBeforeMenu_ = input->GetMouseMode();
+        input->SetMouseMode(MM_FREE);
+    }
+    if (input_)
+        input_->SetEnabled(false);
+    SetPaused(true);
+}
+
+void Game::TogglePause()
+{
+    if (!menuScreen_ || !scene_)
+        return;
+
+    if (menuScreen_->IsOpen())
+    {
+        menuScreen_->Hide();
+        SetPaused(false);
+        if (!options_.headless_)
+        {
+            if (auto* input = GetSubsystem<Input>())
+                input->SetMouseMode(MM_RELATIVE);
+        }
+        if (input_)
+            input_->SetEnabled(true);
+        return;
+    }
+
+    ea::vector<Menu::Item> items;
+    items.push_back(Menu::Item{ "Resume", [this]() { TogglePause(); }, true });
+    items.push_back(Menu::Item{ "Restart Level", [this]() { StartLevel(options_.level_); }, true });
+    items.push_back(Menu::Item{ "Main Menu", [this]() { ReleaseLevel(); ShowMainMenu(); }, true });
+    items.push_back(Menu::Item{ "Quit", [this]() { Quit(); }, true });
+
+    menuScreen_->Show(title_, "Paused", items);
+
+    if (auto* input = GetSubsystem<Input>())
+    {
+        mouseModeBeforeMenu_ = input->GetMouseMode();
+        input->SetMouseMode(MM_FREE);
+    }
+    if (input_)
+        input_->SetEnabled(false);
+    SetPaused(true);
+}
+
+void Game::SetPaused(bool paused)
+{
+    paused_ = paused;
+    if (scene_)
+        scene_->SetUpdateEnabled(!paused);
+}
+
+void Game::CreateMenuViewport()
+{
+    auto* renderer = GetSubsystem<Renderer>();
+    if (!renderer || options_.headless_)
+        return;
+
+    if (!menuScene_)
+    {
+        menuScene_ = MakeShared<Scene>(context_);
+        menuCameraNode_ = menuScene_->CreateChild("MenuCamera");
+        menuCameraNode_->SetPosition(Vector3(0.0f, 0.0f, -10.0f));
+        auto* camera = menuCameraNode_->CreateComponent<Camera>();
+        camera->SetFarClip(64.0f);
+        camera->SetFov(60.0f);
+
+        // A backdrop rather than a view of anything: dense fog in a dark zone, so the screen behind
+        // the menu is a deliberate colour instead of whatever the device clears to.
+        Node* zoneNode = menuScene_->CreateChild("Zone");
+        auto* zone = zoneNode->CreateComponent<Zone>();
+        zone->SetBoundingBox(BoundingBox(-100.0f, 100.0f));
+        zone->SetAmbientColor(Color(0.05f, 0.06f, 0.09f));
+        zone->SetFogColor(Color(0.05f, 0.06f, 0.09f));
+        zone->SetFogStart(1.0f);
+        zone->SetFogEnd(2.0f);
+    }
+
+    renderer->SetViewport(0, MakeShared<Viewport>(context_, menuScene_,
+        menuCameraNode_->GetComponent<Camera>()));
+    viewportCreated_ = true;
 }
 
 void Game::LoadLevel()
@@ -523,6 +716,10 @@ void Game::CreateViewport()
     if (!camera)
         return;
 
+    // The minimap's player arrow lives in the scene on a view bit of its own, so the player's camera
+    // must not carry that bit - otherwise a large yellow triangle hangs over the level.
+    camera->SetViewMask(camera->GetViewMask() & ~Minimap::MarkerViewBit);
+
     // The player's eye needs a known field of view and far plane; the floating camera was configured
     // from its own options and must not have either overwritten here.
     if (!floatingCameraNode_)
@@ -574,6 +771,24 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
 {
     using namespace Update;
     const float timeStep = eventData[P_TIMESTEP].GetFloat();
+
+    // The screen owns the frame while it is up. The scene's own update is switched off while paused,
+    // which freezes the physics, the player and the enemies together rather than one at a time. The
+    // call is unconditional so a click queued last frame is still acted on after the screen closes.
+    if (menuScreen_)
+        menuScreen_->Update();
+
+    if (paused_)
+        return;
+
+    // The cursor can slip to another window without the game noticing, and then the view spins off
+    // the desktop. A click in the world is the player asking for it back.
+    if (!options_.headless_ && !(menu_ && menu_->IsOpen()))
+    {
+        auto* engineInput = GetSubsystem<Input>();
+        if (engineInput && engineInput->IsMouseVisible() && engineInput->GetMouseButtonPress(MOUSEB_LEFT))
+            engineInput->SetMouseMode(MM_RELATIVE);
+    }
 
     // Combat runs in every mode, including headless: it is scene state, not presentation, and a
     // headless run that quietly did not fire would be a different game from the one being played.
@@ -672,7 +887,6 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
     using namespace KeyDown;
 
     const int key = eventData[P_KEY].GetInt();
-    auto* input = GetSubsystem<Input>();
 
     // The menu owns the keyboard while it is up, which is what lets ESC there mean "leave without
     // changing anything" instead of the ESC that releases the cursor.
@@ -682,12 +896,18 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
         return;
     }
 
-    if (key == KEY_ESCAPE && input)
+    if (key == KEY_ESCAPE)
     {
-        const bool visible = input->IsMouseVisible();
-        input->SetMouseMode(visible ? MM_RELATIVE : MM_FREE);
+        // The first key most players try. In a level it opens the pause screen; with nothing loaded
+        // there is nothing to pause and TogglePause does nothing.
+        TogglePause();
+        return;
     }
-    else if (key == KEY_BACKSPACE)
+
+    if (paused_)
+        return;
+
+    if (key == KEY_BACKSPACE)
     {
         // The respawn key is deliberately not next to the fire button and not a letter the hand rests
         // on: a respawn key beside the trigger is a mistake the player makes once and remembers.

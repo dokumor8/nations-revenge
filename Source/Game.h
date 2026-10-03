@@ -29,6 +29,7 @@ class Health;
 class HudMessages;
 class InputSource;
 class MaterialLibrary;
+class Menu;
 class MetricsRunner;
 class Minimap;
 class PlayerController;
@@ -88,6 +89,10 @@ struct GameOptions
     /// Start with the minimap held open, for screenshots.
     bool minimap_{};
 
+    /// Start on the main menu instead of loading a level. Set when no level was named on the command
+    /// line: naming one goes straight there, which is what makes testing a level a one-liner.
+    bool startInMenu_{};
+
 };
 
 class Game : public Object
@@ -101,6 +106,21 @@ public:
     void Start();
 
 private:
+    /// Drop whatever level is loaded and go to the named one. The one path into a level, whether it
+    /// was named on the command line or chosen from the menu.
+    void StartLevel(const ea::string& levelPath);
+    /// Tear down the current level, leaving the game with no scene. The menus and the material
+    /// library survive it; everything built from the level does not.
+    void ReleaseLevel();
+    /// The screen shown when nothing is loaded: pick a level, or leave.
+    void ShowMainMenu();
+    /// ESC in a level. Opens the pause screen, or closes it and resumes.
+    void TogglePause();
+    void SetPaused(bool paused);
+    /// A backdrop and a camera, so there is something for the UI to be drawn over before a level
+    /// exists. Without a viewport the engine draws no UI at all, so the main menu needs one.
+    void CreateMenuViewport();
+
     void LoadLevel();
     void CreatePlayer();
     /// The level-inspection camera, when the options asked for one.
@@ -169,6 +189,11 @@ private:
     SharedPtr<WaveDirector> waves_;
     SharedPtr<HudMessages> messages_;
     SharedPtr<Minimap> minimap_;
+    /// The main and pause screens. Separate from the station menu, which is a loadout screen.
+    SharedPtr<Menu> menuScreen_;
+    /// A camera and a backdrop to draw the menu over, before any level has been loaded.
+    SharedPtr<Scene> menuScene_;
+    SharedPtr<Node> menuCameraNode_;
 
     PlayerController* player_{};
     Health* health_{};
@@ -206,6 +231,9 @@ private:
     bool usePressed_{};
     /// True while the menu owns the mouse and the input source, so the switch happens exactly once.
     bool menuOwnsInput_{};
+    /// True while the pause screen is up: the scene stops updating, so nothing in the world moves.
+    bool paused_{};
+
     /// The mouse mode the player had before the menu took the cursor, so that leaving the menu puts it
     /// back the way it was rather than assuming the game always had it captured.
     MouseMode mouseModeBeforeMenu_{MM_RELATIVE};

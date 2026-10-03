@@ -66,6 +66,7 @@ public:
         parser.add_option("--ortho", ortho_,
             "Make --camera orthographic with this size in metres, for plan views");
         parser.add_flag("--minimap", minimap_, "Start with the minimap open (for screenshots)");
+        parser.add_flag("--menu", menu_, "Open the main menu even when a level was named");
     }
 
     void Start() override
@@ -78,6 +79,11 @@ public:
         options.headless_ = engineParameters_[EP_HEADLESS].GetBool() || !GetSubsystem<Graphics>();
         if (!level_.empty())
             options.level_ = ea::string(level_.c_str());
+        // With no level named the game opens on the menu. Named levels, metrics runs, screenshot runs
+        // and headless runs all go straight where they were pointed: a menu in an unattended run
+        // would sit there forever waiting for a click. --menu forces it back on for screenshots.
+        options.startInMenu_ = !options.headless_
+            && (menu_ || (level_.empty() && metricsPath_.empty() && screenshotPath_.empty()));
         if (!metricsPath_.empty())
             options.metricsPath_ = ea::string(metricsPath_.c_str());
         if (!screenshotPath_.empty())
@@ -158,6 +164,7 @@ private:
     float fov_{78.0f};
     float ortho_{};
     bool minimap_{};
+    bool menu_{};
 
     SharedPtr<Nr::Game> game_;
 };
