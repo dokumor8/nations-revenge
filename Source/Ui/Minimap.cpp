@@ -37,9 +37,11 @@ constexpr float MarkerHeight = 300.0f;
 /// How wide the arrow is drawn on the ground, in metres. A 760 m map is 260 px tall, so this is a
 /// little over twenty pixels.
 constexpr float MarkerSize = 62.0f;
-/// Turns the arrow texture onto the map's compass. The texture points up the image; this is the
-/// rotation that makes "up the image" mean north.
-constexpr float ArrowYawOffset = 180.0f;
+/// Turns the arrow texture onto the map's compass. The texture's apex sits at v = 0, and Plane.mdl
+/// puts v = 0 at its own +z (checked against the model's vertices: v0 is at (+0.5, 0, +0.5) with
+/// uv (1, 0) and v1 at (-0.5, 0, -0.5) with uv (0, 1)). Yaw 0 is also +z, so no correction is
+/// needed and the two agree by construction rather than by luck.
+constexpr float ArrowYawOffset = 0.0f;
 
 /// A triangle pointing up the image, on transparency. Generated rather than authored: it is a debug
 /// compass, and a 64x64 arrow does not need a file.
