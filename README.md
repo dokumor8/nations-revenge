@@ -1,9 +1,9 @@
 # Nations Revenge
 
-A single-player FPS on [rbfx](https://github.com/rbfx/rbfx): jetpack-and-ski movement, enemy bases
-you can attack from any direction, and a loadout you choose at physical stations in the level.
+A single-player FPS on [rbfx](https://github.com/rbfx/rbfx): jetpack-and-ski movement, a base to
+defend, and a loadout you choose at physical stations in the level.
 
-Design and planning live in `../planning`.
+Design and planning live in `../planning` — read `../planning/README.md` first.
 
 ## Build
 
@@ -17,45 +17,65 @@ Script/build.sh Debug fresh      # wipe the build directory first
 ```
 
 The first build compiles the engine and takes several minutes; afterwards only the game recompiles.
+`Script/ccache.sh` keeps a project-local ccache in `Cache/ccache`.
 
 ## Run
 
 ```bash
-Script/run.sh
-Script/run.sh --level Levels/_dev_sandbox.json
-Script/run.sh --headless --screenshot Cache/shot.png --frames 120
+Script/run.sh                                          # opens the main menu
+Script/run.sh --level Levels/defense_base.json         # straight into the defense mission
+Script/run.sh --level Levels/_dev_sandbox.json         # the movement sandbox
 ```
 
-Controls (Tribes-like): `W A S D` move, **`SPACE`** ski (hold), **right mouse** jetpack
-(hold), `LCTRL` jump, mouse look.
+A named `--level` skips the menu; `--menu` forces it back on.
 
-Combat: **left mouse** fire, `R` reload, `Q` swap weapon, `E` use a loadout station
-(which opens the loadout menu - pick exactly two weapons).
+## Controls
 
-`ESC` releases the cursor, `BACKSPACE` returns to spawn, `F1` toggles the readout.
-
-Note that `KEY_SHIFT` in this engine is `SDLK_LSHIFT`, so a right-shift binding silently does
-nothing — one reason the bindings avoid modifier keys.
+| key | action |
+| --- | --- |
+| `W A S D` | move |
+| mouse | look |
+| `SPACE` | ski (hold) |
+| right mouse | jetpack (hold) |
+| `LCTRL` | jump |
+| left mouse | fire |
+| `Q` | swap weapon |
+| `E` | use a loadout station (pick two weapons) |
+| `F` | repair pack |
+| `Z` | third-person camera |
+| `TAB` | minimap |
+| `F1` | debug readout |
+| `F2` | record 5 s of movement telemetry |
+| `BACKSPACE` | back to spawn |
+| `ESC` | pause menu / release the cursor |
 
 ## Movement metrics
 
-The tuning harness for the movement pillar. It replays fixed maneuvers headlessly and reports the
-numbers the design documents specify as feel targets.
+The tuning harness for the movement pillar. It replays fixed manoeuvres headlessly and reports
+speeds, distances, peak heights and energy.
 
 ```bash
 Script/metrics.sh
 ```
 
-It replays fixed maneuvers — including two in the basin, which exist to answer whether a bowl returns
-the speed you put into it (it does, which is what makes pumping with the jetpack build speed). Runs
-use `--fast-forward` so a minute of simulation takes a couple of seconds; the numbers are identical
-either way.
+It writes `Cache/metrics.json` and prints a table. Runs use `--fast-forward`, so a minute of
+simulation takes a couple of seconds; the numbers are identical either way. Run it before and after
+a tuning change: the difference is the effect of the change.
 
-For looking at a specific place, the screenshot mode takes a spawn override:
+`Script/analyze_trace.py LOG [MANEUVER]` reads a telemetry CSV (`--telemetry PATH`, or F2 in play)
+and reports airborne share and velocity smoothness.
+
+## Looking at things
 
 ```bash
-Script/run.sh --screenshot Cache/basin.png --frames 25 --spawn 135,-31,-150,90
+Script/run.sh --level Levels/defense_base.json --screenshot Cache/shot.png --frames 90
+Script/run.sh --level Levels/_dev_sandbox.json --screenshot Cache/basin.png --frames 25 --spawn 135,-31,-150,90
 ```
+
+Screenshots need a window (a display is attached) — the game renders a few frames, writes the PNG
+and quits. Useful flags: `--spawn x,y,z,yaw`, `--inspect x,y,z,tx,ty,tz`, `--menu`, `--debug-menu`,
+`--minimap`, `--third-person`. `--headless` runs the logic with no window; a headless run does not
+exit by itself, so bound it with `timeout`.
 
 ## Checks
 
@@ -66,29 +86,25 @@ Script/check.sh Source/Movement/PlayerController.cpp   # fast syntax check of on
 Useful when you want to know a file compiles without touching the shared build directory. It borrows
 the engine's flags, strips the precompiled header (which otherwise hides errors), and takes a second.
 
-The build uses `ccache` when it is installed, through `Script/ccache.sh`, which keeps the cache in
-`Cache/ccache` — ccache's default location under `$HOME` is not writable everywhere, and that fails
-the build rather than merely missing the cache. With ccache, giving a subagent its own build
-directory costs seconds instead of a full engine rebuild.
-
-The report is written to `Cache/metrics-<model>.json` and printed as a table in the log. Running it
-before and after a tuning change is the point: the difference is the effect of the change.
-
 ## Layout
 
 ```
 Source/
     Main.cpp            engine parameters and command line
-    Game.{h,cpp}        scene, level, player, run modes
-    Core/               tuning constants, collision layers, runtime materials
-    Input/              player intent, from keyboard or from a script
+    Game.{h,cpp}        scene, level, player, modes (menu / play / pause / won / lost)
+    Core/               Tuning.h, collision layers, runtime materials
+    Input/              player intent, from the keyboard or from a script
     Movement/           the ski/jetpack player controller
-    World/              level files and level geometry
-    Ui/                 debug overlay
-    Test/               maneuvers and the metrics harness
+    Combat/             weapons, damage, knockback, repair pack, CombatTuning.h
+    Loadout/            armour, presets, stations and their menu
+    World/              level files, terrain, structures, enemies, waves
+    Ui/                 debug overlay, HUD messages, menu, minimap
+    Test/               manoeuvres and the metrics harness
 Data/Levels/            level files (JSON)
 tools/assetcook/        headless .glb -> .mdl converter (asset pipeline)
-Script/                 build, run, metrics
+tools/blender/          headless asset generators
+Script/                 build, run, metrics, checks
 ```
 
-All movement numbers live in one file: `Source/Core/Tuning.h`.
+All movement numbers live in `Source/Core/Tuning.h`; all combat numbers in
+`Source/Combat/CombatTuning.h`.
