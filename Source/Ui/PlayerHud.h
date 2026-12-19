@@ -1,0 +1,54 @@
+//
+// The player's own status, always on screen: hit points and jetpack fuel.
+//
+// Both are read without looking away from the middle of the screen, so they are bars first and
+// numbers second: a bar is read in a glance while moving, the number is there when the exact value
+// matters. Kept to the bottom-left corner, out of the crosshair and off the minimap's side.
+//
+#pragma once
+
+#include <Urho3D/Container/Ptr.h>
+#include <Urho3D/Core/Object.h>
+
+namespace Urho3D
+{
+class BorderImage;
+class Text;
+class UIElement;
+}
+
+namespace Nr
+{
+
+using namespace Urho3D;
+
+class Health;
+
+class PlayerHud : public Object
+{
+    URHO3D_OBJECT(PlayerHud, Object);
+
+public:
+    explicit PlayerHud(Context* context);
+
+    /// Create the UI elements. Must not be called headless; a no-op without a UI subsystem.
+    void Start();
+
+    void SetVisible(bool visible);
+    bool IsVisible() const { return visible_; }
+
+    /// Refresh the bars for this frame. Called every frame; a null health means zero, not "unknown",
+    /// so a run without a player still has a well-defined HUD.
+    void Refresh(const Health* health, float fuelFraction);
+
+private:
+    SharedPtr<UIElement> root_;
+    SharedPtr<BorderImage> healthTrack_;
+    SharedPtr<BorderImage> healthFill_;
+    SharedPtr<Text> healthText_;
+    SharedPtr<BorderImage> fuelTrack_;
+    SharedPtr<BorderImage> fuelFill_;
+    bool visible_{true};
+};
+
+}

@@ -100,6 +100,8 @@ struct WaveDesc
     int count_{1};
     /// "mixed" (every third enemy carries the grenade launcher), "chaingun" or "grenade".
     ea::string weapon_{"mixed"};
+    /// Which body this wave spawns: "trooper" (default) or "heavy". Heavy waves ignore weapon_.
+    ea::string type_{"trooper"};
     /// Seconds between two enemies of this wave. Negative means the schedule's default.
     float stagger_{-1.0f};
     /// Whether this wave gets an alert line. A trickle of one or two should stay quiet.

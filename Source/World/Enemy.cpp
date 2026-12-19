@@ -17,6 +17,7 @@
 #include "Combat/Health.h"
 #include "Combat/Weapon.h"
 #include "Core/CollisionLayers.h"
+#include "Core/MaterialLibrary.h"
 #include "Core/Tuning.h"
 #include "Movement/PlayerController.h"
 
@@ -34,6 +35,10 @@ constexpr float EnemyEyeHeight = 1.5f;
 constexpr float GroundProbeUp = 6.0f;
 /// How far the ground probe reaches.
 constexpr float GroundProbeDown = 400.0f;
+/// A heavy is a walking tank, so its body and collision capsule are deliberately larger than a
+/// trooper's. Both dimensions are diameters/heights in metres, matching CollisionShape::SetCapsule.
+constexpr float HeavyDiameter = 1.1f;
+constexpr float HeavyHeight = 2.5f;
 
 /// The launch direction that lands a projectile of this speed on a target, at this gravity.
 ///
@@ -82,6 +87,10 @@ void Enemy::Setup(const EnemyDesc& desc, const ea::vector<Vector3>& path, Node* 
     inside_ = false;
     phase_ = Phase::Walking;
     phaseTimer_ = 0.0f;
+    heavyPhase_ = HeavyPhase::Ignoring;
+    patienceTimer_ = desc_.heavyPatience_;
+    lostSightTimer_ = 0.0f;
+    lastHealth_ = -1.0f;
     dead_ = false;
     deathTimer_ = 0.0f;
 }
@@ -90,6 +99,7 @@ void Enemy::Start()
 {
     health_ = node_->GetComponent<Health>();
     holder_ = node_->GetComponent<WeaponHolder>();
+    lastHealth_ = health_ ? health_->GetCurrent() : -1.0f;
 
     if (holder_)
     {
@@ -258,10 +268,27 @@ void Enemy::FixedUpdate(float timeStep)
         return;
     }
 
+    // Health has no damaged event, so the heavy notices being hurt by watching its own bar drop
+    // between fixed steps. A dead enemy is caught by IsAlive() above, so any drop here is real.
+    bool tookDamage = false;
+    if (health_)
+    {
+        const float current = health_->GetCurrent();
+        if (lastHealth_ >= 0.0f && current < lastHealth_)
+            tookDamage = true;
+        lastHealth_ = current;
+    }
+
     // Inside the base the player stops mattering: walk the last step, then work on the generator.
     if (inside_)
     {
         ShootAt(generator_);
+        return;
+    }
+
+    if (desc_.kind_ == EnemyKind::Heavy)
+    {
+        FixedUpdateHeavy(timeStep, tookDamage);
         return;
     }
 
@@ -321,6 +348,81 @@ void Enemy::FixedUpdate(float timeStep)
     }
 }
 
+void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage)
+{
+    const bool visible = player_ && CanSee(PlayerAimPoint());
+
+    switch (heavyPhase_)
+    {
+    case HeavyPhase::Ignoring:
+        // Normal march: the player is scenery until the patience timer runs out or the tank is hurt.
+        HoldFire();
+        Walk(timeStep);
+        if (tookDamage)
+        {
+            // Super-aggro: damage skips the patience wait entirely.
+            heavyPhase_ = HeavyPhase::Engaging;
+            lostSightTimer_ = 0.0f;
+        }
+        else if (visible)
+        {
+            patienceTimer_ -= timeStep;
+            if (patienceTimer_ <= 0.0f)
+            {
+                heavyPhase_ = HeavyPhase::Engaging;
+                lostSightTimer_ = 0.0f;
+            }
+        }
+        else
+        {
+            // Lost sight before patience elapsed: re-arm and stay unaware.
+            patienceTimer_ = desc_.heavyPatience_;
+        }
+        break;
+
+    case HeavyPhase::Engaging:
+        // It never stops to duel: keep walking the road while shooting.
+        Walk(timeStep);
+        if (tookDamage)
+            lostSightTimer_ = 0.0f;
+        if (visible)
+        {
+            ShootAt(player_);
+            lostSightTimer_ = 0.0f;
+        }
+        else
+        {
+            HoldFire();
+            heavyPhase_ = HeavyPhase::Cooling;
+            lostSightTimer_ = 0.0f;
+        }
+        break;
+
+    case HeavyPhase::Cooling:
+        // Keep walking; aggro only drops after heavyCalm seconds without a line of sight.
+        Walk(timeStep);
+        HoldFire();
+        if (tookDamage)
+            lostSightTimer_ = 0.0f;
+        if (visible)
+        {
+            heavyPhase_ = HeavyPhase::Engaging;
+            lostSightTimer_ = 0.0f;
+            ShootAt(player_);
+        }
+        else
+        {
+            lostSightTimer_ += timeStep;
+            if (lostSightTimer_ >= desc_.heavyCalm_)
+            {
+                heavyPhase_ = HeavyPhase::Ignoring;
+                patienceTimer_ = desc_.heavyPatience_;
+            }
+        }
+        break;
+    }
+}
+
 void Enemy::HandleEndFrame(StringHash eventType, VariantMap& eventData)
 {
     if (dead_ && deathTimer_ <= 0.0f && node_)
@@ -348,18 +450,22 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
     node->SetWorldPosition(spawn);
 
     // The same capsule the player shows in third person, in the enemy's colour. A body the player can
-    // see and hit without an authored asset.
-    const float radius = Tuning::PlayerDiameter * 0.5f;
-    const float cylinderHeight = Max(0.05f, Tuning::PlayerHeight - Tuning::PlayerDiameter);
+    // see and hit without an authored asset. A heavy is a walking tank: wider and taller, with dark
+    // armour plates that break its silhouette away from the troopers'.
+    const bool heavy = desc.kind_ == EnemyKind::Heavy;
+    const float diameter = heavy ? HeavyDiameter : Tuning::PlayerDiameter;
+    const float height = heavy ? HeavyHeight : Tuning::PlayerHeight;
+    const float radius = diameter * 0.5f;
+    const float cylinderHeight = Max(0.05f, height - diameter);
 
     Node* body = node->CreateChild("Body");
-    body->SetPosition(Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
+    body->SetPosition(Vector3(0.0f, height * 0.5f, 0.0f));
 
     Node* trunk = body->CreateChild("Trunk");
     auto* trunkModel = trunk->CreateComponent<StaticModel>();
     trunkModel->SetModel(cache->GetResource<Model>("Models/Cylinder.mdl"));
     trunkModel->SetMaterial(material);
-    trunk->SetScale(Vector3(Tuning::PlayerDiameter, cylinderHeight, Tuning::PlayerDiameter));
+    trunk->SetScale(Vector3(diameter, cylinderHeight, diameter));
 
     for (int i = 0; i < 2; ++i)
     {
@@ -367,8 +473,28 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
         auto* capModel = cap->CreateComponent<StaticModel>();
         capModel->SetModel(cache->GetResource<Model>("Models/Sphere.mdl"));
         capModel->SetMaterial(material);
-        cap->SetScale(Vector3(Tuning::PlayerDiameter, Tuning::PlayerDiameter, Tuning::PlayerDiameter));
+        cap->SetScale(Vector3(diameter, diameter, diameter));
         cap->SetPosition(Vector3(0.0f, (i == 0 ? -0.5f : 0.5f) * cylinderHeight, 0.0f));
+    }
+
+    if (heavy)
+    {
+        // Shoulder/chest plates from the material library's dark "structure" stock, so the tank reads
+        // as armoured at a glance even when its main body carries the same enemy colour.
+        Material* armorMaterial = material;
+        if (auto* materials = scene->GetContext()->GetSubsystem<MaterialLibrary>())
+            armorMaterial = materials->Get("structure");
+
+        Model* boxModel = cache->GetResource<Model>("Models/Box.mdl");
+        for (int side = -1; side <= 1; side += 2)
+        {
+            Node* plate = body->CreateChild("ArmorPlate");
+            auto* plateModel = plate->CreateComponent<StaticModel>();
+            plateModel->SetModel(boxModel);
+            plateModel->SetMaterial(armorMaterial);
+            plate->SetScale(Vector3(diameter * 0.5f, cylinderHeight * 0.6f, diameter * 1.45f));
+            plate->SetPosition(Vector3((float)side * (diameter * 0.5f + diameter * 0.12f), 0.0f, 0.0f));
+        }
     }
 
     // A head, so the silhouette reads as a person rather than a pill.
@@ -377,7 +503,7 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
     headModel->SetModel(cache->GetResource<Model>("Models/Sphere.mdl"));
     headModel->SetMaterial(material);
     head->SetScale(Vector3(radius * 1.6f, radius * 1.6f, radius * 1.6f));
-    head->SetPosition(Vector3(0.0f, Tuning::PlayerHeight - radius, 0.0f));
+    head->SetPosition(Vector3(0.0f, height - radius, 0.0f));
 
     // Hit points before the Enemy component, whose Start() reads them.
     auto* hitPoints = node->CreateComponent<Health>();
@@ -390,14 +516,16 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
         Layer::World | Layer::Player | Layer::Enemy | Layer::Projectile);
 
     auto* shape = node->CreateComponent<CollisionShape>();
-    shape->SetCapsule(Tuning::PlayerDiameter, Tuning::PlayerHeight,
-        Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
+    shape->SetCapsule(diameter, height, Vector3(0.0f, height * 0.5f, 0.0f));
 
     auto* holder = node->CreateComponent<WeaponHolder>();
-    // The enemy carries its own weapon rows (CombatTuning::EnemyChaingun / EnemyGrenadeLauncher):
-    // weaker, slower and wider than the player's copy of the same shape.
-    WeaponDesc weapon = desc.weapon_ == EnemyWeapon::Chaingun ? CombatTuning::EnemyChaingun()
-                                                              : CombatTuning::EnemyGrenadeLauncher();
+    // The enemy carries its own weapon rows (CombatTuning::EnemyChaingun / EnemyGrenadeLauncher /
+    // HeavyCannon): weaker, slower and wider than the player's copy of the same shape.
+    WeaponDesc weapon = CombatTuning::EnemyChaingun();
+    if (desc.weapon_ == EnemyWeapon::GrenadeLauncher)
+        weapon = CombatTuning::EnemyGrenadeLauncher();
+    else if (desc.weapon_ == EnemyWeapon::HeavyCannon)
+        weapon = CombatTuning::HeavyCannon();
     holder->SetWeapon(0, weapon);
     holder->SelectSlot(0);
     // Shots hit the world and the player. Deliberately not Enemy: enemies do not shoot each other.

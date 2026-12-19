@@ -79,7 +79,7 @@ private:
     };
 
     unsigned ResolvePath(unsigned waveIndex, const ea::string& from) const;
-    void SpawnOne(unsigned pathIndex, const ea::string& weapon, int ordinal);
+    void SpawnOne(unsigned pathIndex, const ea::string& weapon, const ea::string& type, int ordinal);
     int CountLiveEnemies() const;
     /// Log how the waves are progressing. A headless run is otherwise blind to it, and "are they
     /// moving?" is the first question when something looks wrong.

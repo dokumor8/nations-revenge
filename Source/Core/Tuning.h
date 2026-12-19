@@ -128,7 +128,10 @@ inline constexpr float JetpackFlyMaxSpeed = 0.0f;
 /// @}
 inline constexpr float JetpackMaxEnergy = 100.0f;
 inline constexpr float JetpackDrainPerSecond = 20.0f;
-inline constexpr float JetpackRegenPerSecond = 100.0f; // Temp value to wait less while debugging. Should be smaller than drain.
+/// Fuel comes back slowly: a full tank takes ten seconds on the ground, twice the burn time, so
+/// altitude is paid for with waiting or with the next slope. (Was 100 — a debug value that made
+/// the tank effectively infinite.)
+inline constexpr float JetpackRegenPerSecond = 10.0f;
 inline constexpr float JetpackRegenDelay = 0.3f;
 /// @}
 
@@ -148,6 +151,31 @@ inline constexpr float JumpCooldown = 0.30f;
 inline constexpr float MouseSensitivity = 0.11f;
 inline constexpr float MaxPitchDegrees = 89.0f;
 /// @}
+
+/// Game rules. ///
+
+/// How long the player waits at the spawn after being killed. A hero-defense death is a timeout,
+/// not a lost mission.
+inline constexpr float RespawnSeconds = 5.0f;
+
+/// Gun emplacements. ///
+
+/// How close the player's eye has to be to a turret's to climb in, and how much height difference
+/// still counts (standing on the wall walk next to the pedestal).
+inline constexpr float TurretReachHorizontal = 4.5f;
+inline constexpr float TurretReachVertical = 3.0f;
+/// Field of view through the turret: resting, and while the zoom is held.
+inline constexpr float TurretBaseFov = 78.0f;
+inline constexpr float TurretZoomFov = 32.0f;
+/// The gun cannot be pointed straight up or into the floor of the platform.
+inline constexpr float TurretMinPitch = -70.0f;
+inline constexpr float TurretMaxPitch = 60.0f;
+/// How long the zoom key has to be held (or released) before the zoom actually changes. A mouse
+/// button read under relative capture can drop a frame; without this the view flickers.
+inline constexpr float TurretZoomDebounce = 0.12f;
+/// How often the "E — climb into the turret" line may be shown while crossing the edge of a
+/// turret's reach.
+inline constexpr float TurretPromptCooldown = 8.0f;
 
 /// Landing hard.
 ///

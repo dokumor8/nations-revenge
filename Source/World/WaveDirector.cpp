@@ -132,8 +132,9 @@ void WaveDirector::Update(float timeStep)
             ++wavesStarted_;
 
             const ea::string& direction = paths_[state.pathIndex_].direction_;
+            const bool heavyWave = wave.type_ == "heavy";
             URHO3D_LOGINFO("Wave {} of {} from the {} ({} enemies, {})", i + 1, total,
-                direction.c_str(), wave.count_, wave.weapon_.c_str());
+                direction.c_str(), wave.count_, heavyWave ? "heavy" : wave.weapon_.c_str());
 
             if (wave.announce_ && onWaveStarted)
                 onWaveStarted(direction, i + 1, total);
@@ -141,7 +142,7 @@ void WaveDirector::Update(float timeStep)
 
         while (state.spawned_ < wave.count_ && elapsed_ >= state.nextSpawnAt_)
         {
-            SpawnOne(state.pathIndex_, wave.weapon_, state.spawned_);
+            SpawnOne(state.pathIndex_, wave.weapon_, wave.type_, state.spawned_);
             ++state.spawned_;
             state.nextSpawnAt_ += state.stagger_;
         }
@@ -170,13 +171,33 @@ void WaveDirector::Update(float timeStep)
     }
 }
 
-void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, int ordinal)
+namespace
+{
+
+/// Heavy stats. A tank is a wall that walks: much more health, slower than a trooper, and with the
+/// same long sight range so it notices the player as soon as the line opens up.
+constexpr float HeavyHealth = 320.0f;
+constexpr float HeavySpeed = 2.6f;
+constexpr float HeavySightRange = 70.0f;
+
+}
+
+void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const ea::string& type,
+    int ordinal)
 {
     if (pathIndex >= paths_.size() || paths_[pathIndex].points_.empty())
         return;
 
     EnemyDesc desc;
-    if (weapon == "chaingun")
+    if (type == "heavy")
+    {
+        desc.kind_ = EnemyKind::Heavy;
+        desc.weapon_ = EnemyWeapon::HeavyCannon;
+        desc.health_ = HeavyHealth;
+        desc.speed_ = HeavySpeed;
+        desc.sightRange_ = HeavySightRange;
+    }
+    else if (weapon == "chaingun")
         desc.weapon_ = EnemyWeapon::Chaingun;
     else if (weapon == "grenade")
         desc.weapon_ = EnemyWeapon::GrenadeLauncher;

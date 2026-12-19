@@ -162,6 +162,29 @@ inline WeaponDesc EnemyGrenadeLauncher()
     return desc;
 }
 
+/// The heavy's main gun: a slow, heavy, lobbed shell with a wide blast. The long fire interval and
+/// heavy arc are what let the player read and dodge the shot, and the blast is big enough to make
+/// missing it near the player still matter.
+inline WeaponDesc HeavyCannon()
+{
+    WeaponDesc desc;
+    desc.name_ = "Heavy Cannon";
+    desc.fireInterval_ = 1.6f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 35.0f;
+    desc.projectileSpeed_ = 45.0f;
+    desc.splashRadius_ = 6.0f;
+    desc.knockback_ = 18.0f;
+    // A tank that kills itself with its own shell is not a threat worth the walk.
+    desc.selfDamageScale_ = 0.0f;
+    desc.range_ = 320.0f;
+    desc.spreadDegrees_ = 0.0f;
+    desc.gravityScale_ = 1.0f;
+    desc.lifetime_ = 8.0f;
+    desc.projectileMaterial_ = "goal";
+    return desc;
+}
+
 /// The gun on a manned emplacement: a chaingun with a longer reach, a single projectile stream and
 /// no pool to run dry. It is what makes sitting still in one place worth the trade.
 inline WeaponDesc TurretGun()

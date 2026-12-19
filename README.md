@@ -44,7 +44,7 @@ A named `--level` skips the menu; `--menu` forces it back on.
 | `F` | repair pack |
 | `Z` | third-person camera |
 | `TAB` | minimap |
-| `F1` | debug readout |
+| `F1` | swap the HUD: player bars ↔ tuning readout |
 | `F2` | record 5 s of movement telemetry |
 | `BACKSPACE` | back to spawn |
 | `ESC` | pause menu / release the cursor |
@@ -74,11 +74,15 @@ Script/run.sh --level Levels/_dev_sandbox.json --screenshot Cache/basin.png --fr
 
 Screenshots need a window (a display is attached) — the game renders a few frames, writes the PNG
 and quits. Useful flags: `--spawn x,y,z,yaw`, `--camera x,y,z,tx,ty,tz`, `--menu`, `--debug-menu`,
-`--debug-turret`, `--minimap`, `--third-person`. `--headless` runs the logic with no window; a
-headless run does not exit by itself, so bound it with `timeout`.
+`--debug-turret`, `--minimap`, `--third-person`, `--hud player|debug`, `--run-seconds N`.
+`--headless` runs the logic with no window; give it `--run-seconds N` so it ends itself (otherwise
+bound it with `timeout`).
 
 A level's waves are a script: the `waves` list in `Data/Levels/*.json` gives each wave its time,
-direction, size and weapon (see `planning/design.md`).
+direction, size, type (`trooper` or `heavy`) and weapon (see `planning/design.md`).
+
+The HUD has two modes: the player bars (default) and the tuning readout; `F1` swaps them and
+`--hud debug` starts on the readout.
 
 ## Checks
 

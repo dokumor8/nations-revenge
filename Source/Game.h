@@ -34,6 +34,7 @@ class Menu;
 class MetricsRunner;
 class Minimap;
 class PlayerController;
+class PlayerHud;
 class RepairPack;
 class ScriptedInputSource;
 class StationMenu;
@@ -94,6 +95,13 @@ struct GameOptions
     /// Start with the minimap held open, for screenshots.
     bool minimap_{};
 
+    /// Start with the tuning readout instead of the player HUD (see --hud).
+    bool hudDebug_{};
+
+    /// Quit after this many seconds of play. Zero means run until something else ends it. A bounded
+    /// run is what makes a headless smoke test a plain command instead of `timeout` and a kill.
+    float runSeconds_{};
+
     /// Start on the main menu instead of loading a level. Set when no level was named on the command
     /// line: naming one goes straight there, which is what makes testing a level a one-liner.
     bool startInMenu_{};
@@ -139,6 +147,8 @@ private:
     void CreateOverlay();
     /// Build the level's gun emplacements.
     void CreateTurrets();
+    /// Show exactly one of the two HUDs: the player's bars (release) or the tuning readout (debug).
+    void ApplyHudMode();
 
     /// What the player starts with, before any station is visited.
     void InstallStartingLoadout();
@@ -149,7 +159,7 @@ private:
     /// The station prompt, the loadout menu, and the handover of input between the two of them.
     void UpdateStationMenu();
     /// Turret mounts: the use key climbs into a turret within reach, and climbs out again.
-    void UpdateTurret();
+    void UpdateTurret(float timeStep);
     void MountTurret(Turret* turret);
     void DismountTurret();
     /// The countdown after a death. Runs the clock and puts the player back at the spawn.
@@ -203,6 +213,10 @@ private:
     SharedPtr<InputSource> input_;
     SharedPtr<ScriptedInputSource> scriptedInput_;
     SharedPtr<DebugOverlay> overlay_;
+    /// The player-facing HUD: health and jetpack fuel bars. Shown instead of the debug readout.
+    SharedPtr<PlayerHud> playerHud_;
+    /// True while the tuning readout is the one on screen.
+    bool hudDebug_{};
     SharedPtr<StationMenu> menu_;
     SharedPtr<MetricsRunner> metrics_;
     SharedPtr<WaveDirector> waves_;
@@ -229,6 +243,13 @@ private:
     bool previousTurretUse_{};
     /// True once the "E - climb into the turret" line has been shown for the current turret.
     bool nearTurretPrompted_{};
+    /// Seconds before the turret prompt may be shown again.
+    float turretPromptCooldown_{};
+    /// Zoom state while mounted, and how long the mouse button has disagreed with it.
+    bool turretZoomed_{};
+    float zoomHold_{};
+    /// Seconds of play so far, for the --run-seconds bound.
+    float runTime_{};
     /// True while the player is down and waiting out the respawn timer.
     bool playerDown_{};
     float respawnTimer_{};

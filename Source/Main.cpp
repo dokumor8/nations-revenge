@@ -69,6 +69,10 @@ public:
             "Make --camera orthographic with this size in metres, for plan views");
         parser.add_flag("--minimap", minimap_, "Start with the minimap open (for screenshots)");
         parser.add_flag("--menu", menu_, "Open the main menu even when a level was named");
+        parser.add_option("--run-seconds", runSeconds_,
+            "Quit after this many seconds of play (a bounded headless run)");
+        parser.add_option("--hud", hud_,
+            "HUD to start with: 'player' (health and fuel bars) or 'debug' (the tuning readout)");
     }
 
     void Start() override
@@ -116,18 +120,18 @@ public:
         options.floatingCameraFov_ = fov_;
         options.floatingCameraOrthoSize_ = ortho_;
         options.minimap_ = minimap_;
+        if (hud_ == "debug")
+            options.hudDebug_ = true;
+        else if (!hud_.empty() && hud_ != "player")
+            URHO3D_LOGERROR("--hud expects 'player' or 'debug'");
 
         if (!telemetry_.empty())
         {
             options.telemetryPath_ = ea::string(telemetry_.c_str());
             options.telemetrySeconds_ = telemetrySeconds_;
         }
-
-        if (!telemetry_.empty())
-        {
-            options.telemetryPath_ = ea::string(telemetry_.c_str());
-            options.telemetrySeconds_ = telemetrySeconds_;
-        }
+        if (runSeconds_ > 0.0f)
+            options.runSeconds_ = runSeconds_;
 
         if (!spawn_.empty())
         {
@@ -169,6 +173,8 @@ private:
     float ortho_{};
     bool minimap_{};
     bool menu_{};
+    float runSeconds_{};
+    std::string hud_;
 
     SharedPtr<Nr::Game> game_;
 };

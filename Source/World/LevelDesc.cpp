@@ -762,10 +762,16 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
             wave.from_ = ReadString(entry.Get("from"), "");
             wave.count_ = entry.Get("count").GetInt(wave.count_);
             wave.weapon_ = ReadString(entry.Get("weapon"), wave.weapon_);
+            wave.type_ = ReadString(entry.Get("type"), wave.type_);
             wave.stagger_ = entry.Get("stagger").GetFloat(wave.stagger_);
             wave.announce_ = entry.Get("announce").GetBool(wave.announce_);
 
             for (char& c : wave.weapon_)
+            {
+                if (c >= 'A' && c <= 'Z')
+                    c = (char)(c - 'A' + 'a');
+            }
+            for (char& c : wave.type_)
             {
                 if (c >= 'A' && c <= 'Z')
                     c = (char)(c - 'A' + 'a');

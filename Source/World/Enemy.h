@@ -5,6 +5,10 @@
 // snaps to the ground, which is all the defence mode needs from it and all that can be made stable
 // cheaply. The interesting part is its firing cycle, not its feet.
 //
+// Two forms share that body: a trooper stops to duel the player and then pauses to walk on, while a
+// heavy is a slow tank that never stops walking the road, even while it fires.
+// The heavy's state machine is separate so the trooper's duel cycle stays exactly as it was.
+//
 #pragma once
 
 #include <EASTL/vector.h>
@@ -32,12 +36,23 @@ enum class EnemyWeapon
 {
     Chaingun,
     GrenadeLauncher,
+    HeavyCannon,
+};
+
+/// Which body and behaviour an enemy uses. Chosen by data per wave.
+enum class EnemyKind
+{
+    /// Stops to duel the player, then ignores them for a while as it walks on.
+    Trooper,
+    /// Slow walking tank: never stops, ignores the player until teased or hurt, then fires on the move.
+    Heavy,
 };
 
 /// Everything that distinguishes one enemy from another. Three forms, expanded by data, as the
 /// design asks.
 struct EnemyDesc
 {
+    EnemyKind kind_{EnemyKind::Trooper};
     EnemyWeapon weapon_{EnemyWeapon::Chaingun};
     float health_{60.0f};
     /// Walking speed in metres per second. Slower than the player, on purpose.
@@ -49,6 +64,10 @@ struct EnemyDesc
     float moveSeconds_{7.0f};
     /// How close counts as reaching a waypoint.
     float waypointRadius_{3.0f};
+    /// Heavy only: seconds it keeps walking after first seeing the player before opening fire.
+    float heavyPatience_{6.0f};
+    /// Heavy only: seconds without line of sight before it drops aggro and re-arms patience.
+    float heavyCalm_{5.0f};
 };
 
 class Enemy : public LogicComponent
@@ -87,6 +106,19 @@ private:
         Ignoring,
     };
 
+    /// The heavy's own state machine. It stays in these while walking; arriving hands it over to the
+    /// generator, and it never stops walking the road to hold a firing position.
+    enum class HeavyPhase
+    {
+        /// Walking and ignoring the player; patience counts down only while the player is in sight.
+        Ignoring,
+        /// Shooting the player while still walking the path.
+        Engaging,
+        /// Lost sight of the player; walking while the calm timer runs out before aggro drops.
+        Cooling,
+    };
+
+    void FixedUpdateHeavy(float timeStep, bool tookDamage);
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
     void Walk(float timeStep);
     /// Point the weapon at a world point and decide whether to fire. Returns the direction used.
@@ -104,6 +136,13 @@ private:
     bool inside_{};
     Phase phase_{Phase::Walking};
     float phaseTimer_{};
+
+    /// Heavy state and timers. Ignored by troopers.
+    HeavyPhase heavyPhase_{HeavyPhase::Ignoring};
+    float patienceTimer_{};
+    float lostSightTimer_{};
+    /// Last health reading seen, for detecting damage without a damaged event.
+    float lastHealth_{-1.0f};
 
     /// Set on death; the node is removed at the end of the frame it died in.
     bool dead_{};

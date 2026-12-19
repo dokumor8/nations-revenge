@@ -39,6 +39,7 @@
 #include "Ui/HudMessages.h"
 #include "Ui/Menu.h"
 #include "Ui/Minimap.h"
+#include "Ui/PlayerHud.h"
 #include "Ui/StationMenu.h"
 #include "World/Enemy.h"
 #include "World/Structure.h"
@@ -53,7 +54,7 @@ namespace
 
 /// How long the player waits at the spawn after being killed. A hero-defense death is a timeout,
 /// not a lost mission.
-constexpr float PlayerRespawnSeconds = 5.0f;
+constexpr float PlayerRespawnSeconds = Tuning::RespawnSeconds;
 
 /// Registering the same type twice is an error in the engine's own log, and the level builder
 /// registers some of these too, so every registration goes through here.
@@ -89,6 +90,8 @@ Game::Game(Context* context, const GameOptions& options)
 
 void Game::Start()
 {
+    hudDebug_ = options_.hudDebug_;
+
     // Game components must be registered before the scene is asked to create one; without this
     // CreateComponent logs "unknown component type" and hands back a null pointer.
     PlayerController::RegisterObject(context_);
@@ -233,6 +236,10 @@ void Game::StartLevel(const ea::string& levelPath)
     mountedTurret_ = nullptr;
     previousTurretUse_ = false;
     nearTurretPrompted_ = false;
+    turretPromptCooldown_ = 0.0f;
+    turretZoomed_ = false;
+    zoomHold_ = 0.0f;
+    runTime_ = 0.0f;
     playerDown_ = false;
     respawnTimer_ = 0.0f;
 
@@ -268,6 +275,7 @@ void Game::ReleaseLevel()
     messages_.Reset();
     minimap_.Reset();
     overlay_.Reset();
+    playerHud_.Reset();
     if (menu_)
         menu_->Close();
 
@@ -646,7 +654,7 @@ void Game::CreateTurrets()
         URHO3D_LOGINFO("{} gun emplacements ready (E to climb in)", turrets_.size());
 }
 
-void Game::UpdateTurret()
+void Game::UpdateTurret(float timeStep)
 {
     if (!input_ || !player_)
         return;
@@ -663,7 +671,22 @@ void Game::UpdateTurret()
         // --debug-turret also holds the trigger, so a screenshot run exercises the gun as well as
         // the mount.
         mountedTurret_->SetTrigger(state.fire_ || options_.debugTurret_);
-        mountedTurret_->SetZoom(state.jetpack_);
+
+        // Zoom is held, but a mouse button read under relative capture can drop for a frame; the
+        // change only lands once the button has been steady for a moment.
+        if (state.jetpack_ != turretZoomed_)
+        {
+            zoomHold_ += timeStep;
+            if (zoomHold_ >= Tuning::TurretZoomDebounce)
+            {
+                turretZoomed_ = state.jetpack_;
+                mountedTurret_->SetZoom(turretZoomed_);
+                zoomHold_ = 0.0f;
+            }
+        }
+        else
+            zoomHold_ = 0.0f;
+
         if (usePressed)
             DismountTurret();
         return;
@@ -687,9 +710,16 @@ void Game::UpdateTurret()
     }
 
     // Say once that a turret is within reach: a player who walks past one without ever being told
-    // the key would not know it can be climbed into.
-    if (inReach && !nearTurretPrompted_)
+    // the key would not know it can be climbed into. A cooldown keeps the line from stacking when
+    // the player crosses the edge of the reach radius more than once.
+    if (turretPromptCooldown_ > 0.0f)
+        turretPromptCooldown_ -= timeStep;
+
+    if (inReach && !nearTurretPrompted_ && turretPromptCooldown_ <= 0.0f)
+    {
         Alert("E — climb into the turret");
+        turretPromptCooldown_ = Tuning::TurretPromptCooldown;
+    }
     nearTurretPrompted_ = inReach != nullptr;
 
     if (!inReach || (!usePressed && !options_.debugTurret_))
@@ -710,6 +740,8 @@ void Game::MountTurret(Turret* turret)
     mountedTurret_ = turret;
     player_->SetFrozen(true);
     player_->SetLook(turret->GetYaw(), turret->GetPitch());
+    turretZoomed_ = false;
+    zoomHold_ = 0.0f;
     if (holder_)
         holder_->SetTriggerHeld(false);
 
@@ -730,6 +762,8 @@ void Game::DismountTurret()
     mountedTurret_->SetTrigger(false);
     mountedTurret_->SetZoom(false);
     mountedTurret_ = nullptr;
+    turretZoomed_ = false;
+    zoomHold_ = 0.0f;
 
     if (player_)
     {
@@ -895,6 +929,12 @@ void Game::CreateOverlay()
     overlay_ = MakeShared<DebugOverlay>(context_);
     overlay_->Start();
 
+    // The player-facing HUD (health and fuel bars). Which of the two is on screen is one switch:
+    // F1 swaps them, and --hud picks the one a run starts with.
+    playerHud_ = MakeShared<PlayerHud>(context_);
+    playerHud_->Start();
+    ApplyHudMode();
+
     // Alerts are HUD, so they are built with the rest of it. In a headless run there is no HUD and
     // Alert() falls back to the log, which is what makes the wave test readable.
     messages_ = MakeShared<HudMessages>(context_);
@@ -916,6 +956,14 @@ void Game::CreateOverlay()
     overlayCreated_ = true;
 }
 
+void Game::ApplyHudMode()
+{
+    if (overlay_)
+        overlay_->SetVisible(hudDebug_);
+    if (playerHud_)
+        playerHud_->SetVisible(!hudDebug_);
+}
+
 void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
 {
     using namespace Update;
@@ -929,6 +977,19 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
 
     if (paused_)
         return;
+
+    // --run-seconds: a bounded run, so a headless smoke test is a plain command that ends itself
+    // rather than something a script has to time out and kill.
+    if (options_.runSeconds_ > 0.0f)
+    {
+        runTime_ += timeStep;
+        if (runTime_ >= options_.runSeconds_)
+        {
+            URHO3D_LOGINFO("Run time reached ({:.0f} s): quitting", options_.runSeconds_);
+            Quit();
+            return;
+        }
+    }
 
     // The cursor can slip to another window without the game noticing, and then the view spins off
     // the desktop. A click in the world is the player asking for it back.
@@ -944,7 +1005,7 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     UpdateCombat();
 
     // The turret and the respawn clock read the same frame of intent that combat just did.
-    UpdateTurret();
+    UpdateTurret(timeStep);
     UpdateRespawn(timeStep);
 
     // After combat, because combat is what reads the use key: the menu and its prompt are then
@@ -988,9 +1049,13 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     if (!overlayCreated_ && viewportCreated_)
         CreateOverlay();
 
-    if (overlay_ && player_)
+    if (overlay_ && player_ && hudDebug_)
     {
         overlay_->Refresh(*player_, title_, timeStep, holder_, health_, generator_, repair_);
+    }
+    if (playerHud_ && player_ && !hudDebug_)
+    {
+        playerHud_->Refresh(health_, player_->GetEnergyFraction());
     }
 
     // Hold TAB for the minimap. Read from the engine input rather than the input source: it is a HUD
@@ -1077,7 +1142,11 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
     }
     else if (key == KEY_F1 && overlay_)
     {
-        overlay_->Toggle();
+        // Two faces of the same corner of the screen: the bars a player reads while playing, and the
+        // tuning readout. The crosshair belongs to neither — it stays in both.
+        hudDebug_ = !hudDebug_;
+        ApplyHudMode();
+        URHO3D_LOGINFO("HUD: {}", hudDebug_ ? "debug" : "player");
     }
     else if (key == KEY_K && generator_)
     {
