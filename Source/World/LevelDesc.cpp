@@ -188,7 +188,7 @@ void AddGatedWall(ea::vector<BoxDesc>& boxes, const ea::string& material, const 
 /// Every wall is sunk by `foundation` below the reference ground. The courtyard is uneven ground, not
 /// a slab, so a wall that stopped at `ground` would float over every dip.
 void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
-    ea::vector<CylinderDesc>& cylinders, BaseZoneDesc& zone)
+    ea::vector<CylinderDesc>& cylinders, ea::vector<TurretDesc>& turrets, BaseZoneDesc& zone)
 {
     const Vector3 origin = ReadVector3(entry.Get("position"), Vector3::ZERO);
     const float ground = entry.Get("ground").GetFloat(0.0f);
@@ -240,22 +240,28 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
         }
     }
 
-    /// Turret pedestals, on the walls named in the block. Decorative for now: the turret mechanic
-    /// does not exist, so these mark where it goes rather than pretending to be one. One per wall
-    /// segment, so a pair flanks each gateway.
-    const JSONValue& turrets = entry.Get("turrets");
-    if (turrets.IsArray())
+    /// Gun emplacements, on the walls named in the block: a pedestal on the wall walk and a turret
+    /// above it that the player can climb into. One per wall segment, so a pair flanks each gateway.
+    const JSONValue& turretSides = entry.Get("turrets");
+    if (turretSides.IsArray())
     {
         const float segment = (courtyardSize.y_ - gateWidth) * 0.5f;
         const float flank = gateWidth * 0.5f + segment * 0.5f;
-        for (unsigned i = 0; i < turrets.Size(); ++i)
+        for (unsigned i = 0; i < turretSides.Size(); ++i)
         {
-            const ea::string side = ReadString(turrets[i], "");
+            const ea::string side = ReadString(turretSides[i], "");
             float x = origin.x_;
+            float yaw = 0.0f;
             if (side == "east")
+            {
                 x = origin.x_ + wallOffsetX;
+                yaw = 90.0f;
+            }
             else if (side == "west")
+            {
                 x = origin.x_ - wallOffsetX;
+                yaw = -90.0f;
+            }
             else
                 continue;
 
@@ -264,8 +270,11 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
                 const float z = origin.z_ + (float)sign * flank;
                 AddSolidCylinder(cylinders, "BaseTurretBase", "tower",
                     Vector3(x, ground + wallHeight + 0.6f, z), 1.6f, 1.2f);
-                AddSolidBox(boxes, "BaseTurret", "accent",
-                    Vector3(x, ground + wallHeight + 2.0f, z), Vector3(2.4f, 1.6f, 2.4f));
+
+                TurretDesc turret;
+                turret.position_ = Vector3(x, ground + wallHeight + 2.0f, z);
+                turret.yaw_ = yaw;
+                turrets.push_back(turret);
             }
         }
     }
@@ -681,7 +690,7 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
     const JSONValue& defenseBase = root.Get("defenseBase");
     if (defenseBase.IsObject())
     {
-        ExpandDefenseBase(defenseBase, boxes_, cylinders_, baseZone_);
+        ExpandDefenseBase(defenseBase, boxes_, cylinders_, turrets_, baseZone_);
         hasBaseZone_ = true;
     }
 
@@ -735,17 +744,44 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
         hasGenerator_ = true;
     }
 
-    const JSONValue& waves = root.Get("waves");
-    if (waves.IsObject())
+    const JSONValue& waveDefaults = root.Get("waveDefaults");
+    if (waveDefaults.IsObject())
     {
-        waves_.waveCount_ = waves.Get("count").GetInt(waves_.waveCount_);
-        waves_.firstWaveDelay_ = waves.Get("firstDelay").GetFloat(waves_.firstWaveDelay_);
-        waves_.waveInterval_ = waves.Get("interval").GetFloat(waves_.waveInterval_);
-        waves_.firstGroupSize_ = waves.Get("firstGroup").GetInt(waves_.firstGroupSize_);
-        waves_.groupGrowth_ = waves.Get("groupGrowth").GetInt(waves_.groupGrowth_);
-        waves_.spawnStagger_ = waves.Get("stagger").GetFloat(waves_.spawnStagger_);
-        waves_.spawnDistance_ = waves.Get("spawnDistance").GetFloat(waves_.spawnDistance_);
+        waves_.defaultStagger_ = waveDefaults.Get("stagger").GetFloat(waves_.defaultStagger_);
+        waves_.spawnDistance_ = waveDefaults.Get("spawnDistance").GetFloat(waves_.spawnDistance_);
     }
+
+    const JSONValue& waves = root.Get("waves");
+    if (waves.IsArray())
+    {
+        for (unsigned i = 0; i < waves.Size(); ++i)
+        {
+            const JSONValue& entry = waves[i];
+            WaveDesc wave;
+            wave.at_ = entry.Get("at").GetFloat(wave.at_);
+            wave.from_ = ReadString(entry.Get("from"), "");
+            wave.count_ = entry.Get("count").GetInt(wave.count_);
+            wave.weapon_ = ReadString(entry.Get("weapon"), wave.weapon_);
+            wave.stagger_ = entry.Get("stagger").GetFloat(wave.stagger_);
+            wave.announce_ = entry.Get("announce").GetBool(wave.announce_);
+
+            for (char& c : wave.weapon_)
+            {
+                if (c >= 'A' && c <= 'Z')
+                    c = (char)(c - 'A' + 'a');
+            }
+
+            if (wave.count_ <= 0)
+            {
+                URHO3D_LOGWARNING("Wave {} has no enemies; skipped", i);
+                continue;
+            }
+            waves_.waves_.push_back(wave);
+        }
+    }
+    else if (waves.IsObject())
+        URHO3D_LOGWARNING("Level '{}' has the old formula 'waves' object; the wave script is a list now "
+                          "('waves': [ { at, from, count, ... } ]) and nothing was read from it", name_);
 
     // A level with no ground at all is almost always a format mistake rather than an intention,
     // and the symptom (everything falls forever) is far from the cause. Say so loudly. A heightmap

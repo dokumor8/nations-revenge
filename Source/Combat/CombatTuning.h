@@ -123,6 +123,63 @@ inline WeaponDesc LaserRifle()
     return desc;
 }
 
+/// The enemy's sidearms. Their own rows, not the player's: a PvE enemy should be a threat in numbers
+/// and a nuisance alone, so its guns do less, fire slower and spray wider than the ones in your
+/// hands. Every projectile is drawn with the "goal" material (orange) so a shot coming at you reads
+/// as one at a glance.
+inline WeaponDesc EnemyChaingun()
+{
+    WeaponDesc desc;
+    desc.name_ = "Enemy Chaingun";
+    desc.fireInterval_ = 0.20f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 4.0f;
+    desc.projectileSpeed_ = 220.0f;
+    desc.range_ = 260.0f;
+    desc.spreadDegrees_ = 2.6f;
+    desc.gravityScale_ = 0.0f;
+    desc.lifetime_ = 1.6f;
+    desc.projectileMaterial_ = "goal";
+    return desc;
+}
+
+inline WeaponDesc EnemyGrenadeLauncher()
+{
+    WeaponDesc desc;
+    desc.name_ = "Enemy Grenade Launcher";
+    desc.fireInterval_ = 2.0f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 45.0f;
+    desc.projectileSpeed_ = 30.0f;
+    desc.splashRadius_ = 5.0f;
+    desc.knockback_ = 10.0f;
+    // An enemy that blows itself up with its own grenade is funny once.
+    desc.selfDamageScale_ = 0.0f;
+    desc.range_ = 300.0f;
+    desc.gravityScale_ = 1.0f;
+    desc.lifetime_ = 8.0f;
+    desc.projectileMaterial_ = "goal";
+    return desc;
+}
+
+/// The gun on a manned emplacement: a chaingun with a longer reach, a single projectile stream and
+/// no pool to run dry. It is what makes sitting still in one place worth the trade.
+inline WeaponDesc TurretGun()
+{
+    WeaponDesc desc;
+    desc.name_ = "Turret Gun";
+    desc.fireInterval_ = 0.13f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 30.0f;
+    desc.projectileSpeed_ = 320.0f;
+    desc.range_ = 420.0f;
+    desc.spreadDegrees_ = 0.4f;
+    desc.gravityScale_ = 0.0f;
+    desc.lifetime_ = 1.6f;
+    desc.projectileMaterial_ = "accent";
+    return desc;
+}
+
 /// The loadout the player spawns with, before visiting a station. Medium because it is the one that
 /// does not commit the player to a style they have not chosen yet.
 inline const char* DefaultLoadoutPreset = "medium-trooper";

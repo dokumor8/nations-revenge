@@ -7,6 +7,7 @@
 
 #include <Urho3D/Container/Ptr.h>
 #include <Urho3D/Core/Object.h>
+#include <Urho3D/Graphics/Viewport.h>
 #include <Urho3D/Input/Input.h>
 #include <Urho3D/Math/Vector3.h>
 #include <Urho3D/Scene/Scene.h>
@@ -37,6 +38,7 @@ class RepairPack;
 class ScriptedInputSource;
 class StationMenu;
 class Structure;
+class Turret;
 class WaveDirector;
 class WeaponHolder;
 
@@ -69,6 +71,9 @@ struct GameOptions
     /// runs cannot inject input and the menu is otherwise impossible to look at from a script, which
     /// is how its layout shipped broken once already.
     bool debugMenu_{};
+    /// Climb into a turret as soon as one is in reach, without needing a key press. The mirror of
+    /// debugMenu_ for the emplacements.
+    bool debugTurret_{};
     /// Record per-frame movement telemetry here. Empty means no recording.
     /// Start in the floating camera rather than at the character's eyes.
     bool thirdPerson_{};
@@ -132,6 +137,8 @@ private:
     void CreateFloatingCamera();
     void CreateViewport();
     void CreateOverlay();
+    /// Build the level's gun emplacements.
+    void CreateTurrets();
 
     /// What the player starts with, before any station is visited.
     void InstallStartingLoadout();
@@ -141,6 +148,13 @@ private:
     void FireTestShot(const Vector3& direction);
     /// The station prompt, the loadout menu, and the handover of input between the two of them.
     void UpdateStationMenu();
+    /// Turret mounts: the use key climbs into a turret within reach, and climbs out again.
+    void UpdateTurret();
+    void MountTurret(Turret* turret);
+    void DismountTurret();
+    /// The countdown after a death. Runs the clock and puts the player back at the spawn.
+    void UpdateRespawn(float timeStep);
+    void RespawnPlayer();
     /// The base alerts: enemies entering the courtyard or the hall, and the generator's health.
     void UpdateAlerts(float timeStep);
     /// Push an alert to the HUD, or to the log when there is no HUD.
@@ -157,7 +171,7 @@ private:
     void HandleUpdate(StringHash eventType, VariantMap& eventData);
     void HandlePhysicsPreStep(StringHash eventType, VariantMap& eventData);
     void HandleKeyDown(StringHash eventType, VariantMap& eventData);
-    /// Stopgap death response for the player: back to the spawn with full health. See the definition.
+    /// Death: the player goes down, and the respawn countdown starts. See RespawnPlayer.
     void HandleHealthDestroyed(StringHash eventType, VariantMap& eventData);
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
 
@@ -199,6 +213,8 @@ private:
     /// A camera and a backdrop to draw the menu over, before any level has been loaded.
     SharedPtr<Scene> menuScene_;
     SharedPtr<Node> menuCameraNode_;
+    /// The level's viewport. Its camera is swapped when the player climbs into a turret.
+    SharedPtr<Viewport> viewport_;
 
     PlayerController* player_{};
     Health* health_{};
@@ -207,6 +223,15 @@ private:
     RepairPack* repair_{};
     /// The critical structure the mission is about.
     Structure* generator_{};
+    /// The level's gun emplacements, and the one the player is sitting in.
+    ea::vector<Turret*> turrets_;
+    Turret* mountedTurret_{};
+    bool previousTurretUse_{};
+    /// True once the "E - climb into the turret" line has been shown for the current turret.
+    bool nearTurretPrompted_{};
+    /// True while the player is down and waiting out the respawn timer.
+    bool playerDown_{};
+    float respawnTimer_{};
     LevelDesc level_;
     ea::string title_;
 

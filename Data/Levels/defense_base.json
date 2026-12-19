@@ -57,9 +57,20 @@
     "turrets": ["east", "west"]
   },
 
-  "generator": { "name": "Generator", "position": [0, 5, 10], "size": [5, 5, 5], "health": 400 },
+  "generator": { "name": "Generator", "position": [0, 5, 10], "size": [5, 5, 5], "health": 4000 },
 
-  "waves": { "count": 5, "firstDelay": 25, "interval": 55, "firstGroup": 4, "groupGrowth": 1, "stagger": 0.8, "spawnDistance": 260 },
+  "waveDefaults": { "stagger": 0.8, "spawnDistance": 260 },
+
+  "waves": [
+    { "at": 25,  "from": "east",  "count": 4 },
+    { "at": 80,  "from": "west",  "count": 4 },
+    { "at": 140, "from": "south", "count": 5, "weapon": "chaingun" },
+    { "at": 200, "from": "north", "count": 3, "weapon": "grenade" },
+    { "at": 250, "from": "east",  "count": 5 },
+    { "at": 250, "from": "west",  "count": 5 },
+    { "at": 330, "from": "south", "count": 6 },
+    { "at": 330, "from": "north", "count": 6, "weapon": "grenade" }
+  ],
 
   "boxes": [
     { "name": "GeneratorPedestal", "material": "tower", "position": [0, 0, 10], "size": [9, 5, 9] },

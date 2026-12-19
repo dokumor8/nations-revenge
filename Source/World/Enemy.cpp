@@ -394,15 +394,10 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
         Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
 
     auto* holder = node->CreateComponent<WeaponHolder>();
-    WeaponDesc weapon = desc.weapon_ == EnemyWeapon::Chaingun ? CombatTuning::Chaingun()
-                                                              : CombatTuning::GrenadeLauncher();
-    // An enemy that blows itself up with its own grenade is funny once.
-    weapon.selfDamageScale_ = 0.0f;
-    if (desc.weapon_ == EnemyWeapon::GrenadeLauncher)
-    {
-        // One grenade per stop-and-throw, rather than one and a half.
-        weapon.fireInterval_ = 1.0f;
-    }
+    // The enemy carries its own weapon rows (CombatTuning::EnemyChaingun / EnemyGrenadeLauncher):
+    // weaker, slower and wider than the player's copy of the same shape.
+    WeaponDesc weapon = desc.weapon_ == EnemyWeapon::Chaingun ? CombatTuning::EnemyChaingun()
+                                                              : CombatTuning::EnemyGrenadeLauncher();
     holder->SetWeapon(0, weapon);
     holder->SelectSlot(0);
     // Shots hit the world and the player. Deliberately not Enemy: enemies do not shoot each other.

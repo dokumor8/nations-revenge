@@ -58,6 +58,8 @@ public:
         parser.add_flag("--third-person", thirdPerson_, "Start with the camera behind the character");
         parser.add_flag("--debug-menu", debugMenu_,
             "Open the station menu as soon as a station is in view (for screenshots and UI work)");
+        parser.add_flag("--debug-turret", debugTurret_,
+            "Climb into a turret as soon as one is in reach (for screenshots and UI work)");
         parser.add_option("--fast-forward", fastForward_,
             "Extra fixed physics steps per frame, to replay the metrics maneuvers faster than real time");
         parser.add_option("--camera", camera_,
@@ -94,6 +96,7 @@ public:
             options.fastForward_ = fastForward_;
 
         options.debugMenu_ = debugMenu_;
+        options.debugTurret_ = debugTurret_;
         options.thirdPerson_ = thirdPerson_;
 
         if (!camera_.empty())
@@ -157,6 +160,7 @@ private:
     int fastForward_{};
     std::string spawn_;
     bool debugMenu_{};
+    bool debugTurret_{};
     bool thirdPerson_{};
     std::string telemetry_;
     float telemetrySeconds_{};

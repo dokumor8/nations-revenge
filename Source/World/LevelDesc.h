@@ -88,22 +88,41 @@ struct GeneratorDesc
     float health_{400.0f};
 };
 
-/// The wave schedule. Level data, because "how the enemies come" is the level's shape as much as its
-/// terrain is, and a defense mission is designed by varying exactly these numbers.
-struct WaveSettings
+/// One wave, written by hand in the level file. The schedule is a list of these, each with its own
+/// time, so the author places beats on a timeline instead of a formula deciding for them.
+struct WaveDesc
 {
-    int waveCount_{5};
-    /// Seconds from the start of the mission to the first wave.
-    float firstWaveDelay_{25.0f};
-    /// Seconds between waves.
-    float waveInterval_{55.0f};
-    /// Enemies in the first wave; each wave after this adds groupGrowth_.
-    int firstGroupSize_{4};
-    int groupGrowth_{1};
-    /// Seconds between two enemies of the same group walking in.
-    float spawnStagger_{0.8f};
+    /// Seconds from the start of the mission to this wave's first enemy.
+    float at_{};
+    /// Which approach to use: "east", "west", "north" or "south". Empty means the next road in
+    /// order, which is what a level that did not care would get from the old formula.
+    ea::string from_;
+    int count_{1};
+    /// "mixed" (every third enemy carries the grenade launcher), "chaingun" or "grenade".
+    ea::string weapon_{"mixed"};
+    /// Seconds between two enemies of this wave. Negative means the schedule's default.
+    float stagger_{-1.0f};
+    /// Whether this wave gets an alert line. A trickle of one or two should stay quiet.
+    bool announce_{true};
+};
+
+/// The wave schedule. Level data, because "how the enemies come" is the level's shape as much as its
+/// terrain is, and a defense mission is designed by placing these beats.
+struct WaveSchedule
+{
+    ea::vector<WaveDesc> waves_;
+    /// Seconds between two enemies of the same wave unless the wave says otherwise.
+    float defaultStagger_{0.8f};
     /// How far from the base a wave appears along its road, in metres.
     float spawnDistance_{260.0f};
+};
+
+/// A gun emplacement the player can man. Position is the eye the player looks through while mounted.
+struct TurretDesc
+{
+    Vector3 position_;
+    /// Facing at rest, in degrees.
+    float yaw_{};
 };
 
 /// The two rings around a base that the alerts care about: the courtyard and the building. Filled in
@@ -255,7 +274,9 @@ struct LevelDesc
     GeneratorDesc generator_;
     bool hasGenerator_{};
     /// The wave schedule.
-    WaveSettings waves_;
+    WaveSchedule waves_;
+    /// Gun emplacements: where they are, and which way they face before anyone climbs in.
+    ea::vector<TurretDesc> turrets_;
     /// The alert rings around the base, when the level builds one.
     BaseZoneDesc baseZone_;
     bool hasBaseZone_{};

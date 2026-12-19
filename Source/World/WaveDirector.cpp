@@ -18,30 +18,78 @@ WaveDirector::WaveDirector(Context* context)
 }
 
 void WaveDirector::Setup(Scene* scene, Node* generator, const ea::vector<EnemyPath>& paths,
-    const WaveSettings& settings, Material* enemyMaterial)
+    const WaveSchedule& schedule, Material* enemyMaterial)
 {
     scene_ = scene;
     generator_ = generator;
     paths_ = paths;
-    settings_ = settings;
+    schedule_ = schedule;
     enemyMaterial_ = enemyMaterial;
 
-    started_ = false;
     complete_ = false;
-    wavesSpawned_ = 0;
-    pendingSpawns_ = 0;
-    spawnTimer_ = 0.0f;
-    nextWaveTimer_ = settings_.firstWaveDelay_;
+    allSpawned_ = false;
+    wavesStarted_ = 0;
+    elapsed_ = 0.0f;
     liveEnemies_ = 0;
-    spawnCounter_ = 0;
+    diagnosticTimer_ = 5.0f;
+
+    states_.clear();
+    for (unsigned i = 0; i < schedule_.waves_.size(); ++i)
+    {
+        const WaveDesc& wave = schedule_.waves_[i];
+        WaveState state;
+        state.pathIndex_ = ResolvePath(i, wave.from_);
+        state.stagger_ = wave.stagger_ >= 0.0f ? wave.stagger_ : schedule_.defaultStagger_;
+        states_.push_back(state);
+    }
+}
+
+unsigned WaveDirector::ResolvePath(unsigned waveIndex, const ea::string& from) const
+{
+    if (paths_.empty())
+        return 0;
+
+    if (!from.empty())
+    {
+        ea::string wanted = from;
+        for (char& c : wanted)
+        {
+            if (c >= 'A' && c <= 'Z')
+                c = (char)(c - 'A' + 'a');
+        }
+
+        ea::vector<unsigned> matches;
+        for (unsigned p = 0; p < paths_.size(); ++p)
+        {
+            if (paths_[p].direction_ == wanted)
+                matches.push_back(p);
+        }
+        if (!matches.empty())
+            return matches[waveIndex % matches.size()];
+
+        URHO3D_LOGWARNING("Wave {} wants '{}' but the level has no such road; using the next road in order",
+            waveIndex + 1, from.c_str());
+    }
+
+    return waveIndex % paths_.size();
 }
 
 float WaveDirector::GetTimeToNextWave() const
 {
-    if (complete_ || wavesSpawned_ >= settings_.waveCount_)
+    if (complete_)
         return -1.0f;
 
-    return nextWaveTimer_;
+    float best = -1.0f;
+    for (unsigned i = 0; i < states_.size(); ++i)
+    {
+        if (states_[i].started_)
+            continue;
+
+        const float remaining = schedule_.waves_[i].at_ - elapsed_;
+        if (best < 0.0f || remaining < best)
+            best = remaining;
+    }
+    return best;
 }
 
 void WaveDirector::Update(float timeStep)
@@ -49,82 +97,95 @@ void WaveDirector::Update(float timeStep)
     if (!scene_ || complete_)
         return;
 
+    elapsed_ += timeStep;
+
+    if (paths_.empty() && !schedule_.waves_.empty())
+    {
+        URHO3D_LOGWARNING("Wave director has no enemy paths: waves have nowhere to come from");
+        complete_ = true;
+        if (onCompleted)
+            onCompleted();
+        return;
+    }
+
+    const int total = (int)schedule_.waves_.size();
+    bool allDone = true;
+
+    // Each wave runs its own timeline against the mission clock, so two waves can be on the field
+    // together when the script says they arrive together.
+    for (unsigned i = 0; i < states_.size(); ++i)
+    {
+        const WaveDesc& wave = schedule_.waves_[i];
+        WaveState& state = states_[i];
+
+        if (!state.started_)
+        {
+            if (elapsed_ < wave.at_)
+            {
+                allDone = false;
+                continue;
+            }
+
+            state.started_ = true;
+            state.spawned_ = 0;
+            state.nextSpawnAt_ = wave.at_;
+            ++wavesStarted_;
+
+            const ea::string& direction = paths_[state.pathIndex_].direction_;
+            URHO3D_LOGINFO("Wave {} of {} from the {} ({} enemies, {})", i + 1, total,
+                direction.c_str(), wave.count_, wave.weapon_.c_str());
+
+            if (wave.announce_ && onWaveStarted)
+                onWaveStarted(direction, i + 1, total);
+        }
+
+        while (state.spawned_ < wave.count_ && elapsed_ >= state.nextSpawnAt_)
+        {
+            SpawnOne(state.pathIndex_, wave.weapon_, state.spawned_);
+            ++state.spawned_;
+            state.nextSpawnAt_ += state.stagger_;
+        }
+
+        if (state.spawned_ < wave.count_)
+            allDone = false;
+    }
+
+    allSpawned_ = allDone;
+
+    liveEnemies_ = CountLiveEnemies();
+    if (allSpawned_ && liveEnemies_ == 0)
+    {
+        complete_ = true;
+        URHO3D_LOGINFO("All {} waves cleared", total);
+        if (onCompleted)
+            onCompleted();
+        return;
+    }
+
     diagnosticTimer_ -= timeStep;
     if (diagnosticTimer_ <= 0.0f)
     {
         diagnosticTimer_ = 5.0f;
         ReportProgress();
     }
-
-    if (pendingSpawns_ > 0)
-    {
-        spawnTimer_ -= timeStep;
-        if (spawnTimer_ <= 0.0f)
-        {
-            SpawnOne(currentPath_);
-            --pendingSpawns_;
-            spawnTimer_ = settings_.spawnStagger_;
-        }
-        liveEnemies_ = CountLiveEnemies();
-        return;
-    }
-
-    if (wavesSpawned_ < settings_.waveCount_)
-    {
-        nextWaveTimer_ -= timeStep;
-        if (nextWaveTimer_ <= 0.0f)
-            StartNextWave();
-        liveEnemies_ = CountLiveEnemies();
-        return;
-    }
-
-    // Every wave is on the field. The mission is won when the field is clear.
-    liveEnemies_ = CountLiveEnemies();
-    if (liveEnemies_ == 0)
-    {
-        complete_ = true;
-        URHO3D_LOGINFO("All {} waves cleared", settings_.waveCount_);
-        if (onCompleted)
-            onCompleted();
-    }
 }
 
-void WaveDirector::StartNextWave()
+void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, int ordinal)
 {
-    if (paths_.empty())
-    {
-        URHO3D_LOGWARNING("Wave director has no enemy paths: waves have nowhere to come from");
-        complete_ = true;
-        return;
-    }
-
-    // Directions are cycled rather than random, so the player can learn the pattern and a headless
-    // test produces the same sequence every run.
-    currentPath_ = paths_[wavesSpawned_ % paths_.size()];
-    ++wavesSpawned_;
-    pendingSpawns_ = settings_.firstGroupSize_ + (wavesSpawned_ - 1) * settings_.groupGrowth_;
-    spawnTimer_ = 0.0f;
-    nextWaveTimer_ = settings_.waveInterval_;
-
-    URHO3D_LOGINFO("Wave {} of {} from the {}", wavesSpawned_, settings_.waveCount_,
-        currentPath_.direction_.c_str());
-
-    if (onWaveStarted)
-        onWaveStarted(currentPath_.direction_, wavesSpawned_, settings_.waveCount_);
-}
-
-void WaveDirector::SpawnOne(const EnemyPath& path)
-{
-    if (!scene_ || path.points_.empty())
+    if (pathIndex >= paths_.size() || paths_[pathIndex].points_.empty())
         return;
 
     EnemyDesc desc;
-    // Every third enemy carries the grenade launcher, so a group has something to lob with but is
-    // still mostly small arms.
-    desc.weapon_ = (spawnCounter_ % 3 == 2) ? EnemyWeapon::GrenadeLauncher : EnemyWeapon::Chaingun;
-    ++spawnCounter_;
+    if (weapon == "chaingun")
+        desc.weapon_ = EnemyWeapon::Chaingun;
+    else if (weapon == "grenade")
+        desc.weapon_ = EnemyWeapon::GrenadeLauncher;
+    else
+        // Mixed: every third enemy carries the grenade launcher, so a group has something to lob
+        // with but is still mostly small arms.
+        desc.weapon_ = (ordinal % 3 == 2) ? EnemyWeapon::GrenadeLauncher : EnemyWeapon::Chaingun;
 
-    CreateEnemy(scene_, desc, path.points_, generator_, enemyMaterial_.Get());
+    CreateEnemy(scene_, desc, paths_[pathIndex].points_, generator_, enemyMaterial_.Get());
 }
 
 int WaveDirector::CountLiveEnemies() const

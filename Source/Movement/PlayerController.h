@@ -53,6 +53,16 @@ public:
     void SetThirdPerson(bool enabled) { thirdPerson_ = enabled; }
     bool IsThirdPerson() const { return thirdPerson_; }
 
+    /// Hold the character still while something else owns it (a manned turret). The look is still
+    /// read, so the same mouse deltas steer whatever is in charge, but no movement is applied and
+    /// the character is held in place.
+    void SetFrozen(bool frozen) { frozen_ = frozen; }
+    bool IsFrozen() const { return frozen_; }
+
+    /// Point the view somewhere, in degrees. Used when ownership changes hands (climbing into a
+    /// turret hands the turret's facing to the player's look, and the way back returns it).
+    void SetLook(float yaw, float pitch);
+
     /// Place the player and clear all movement state. Used for spawning, respawns and by the
     /// metrics harness before every maneuver.
     void WarpTo(const Vector3& position, float yaw);
@@ -143,6 +153,8 @@ private:
     bool onGround_{};
     bool skiing_{};
     bool thrusting_{};
+    /// Set while something else owns the player: the input is read for its look, nothing else.
+    bool frozen_{};
     float slopeDegrees_{};
     float energy_{Tuning::JetpackMaxEnergy};
     float regenDelay_{};

@@ -43,12 +43,17 @@
 #include "World/Enemy.h"
 #include "World/Structure.h"
 #include "World/WaveDirector.h"
+#include "World/Turret.h"
 
 namespace Nr
 {
 
 namespace
 {
+
+/// How long the player waits at the spawn after being killed. A hero-defense death is a timeout,
+/// not a lost mission.
+constexpr float PlayerRespawnSeconds = 5.0f;
 
 /// Registering the same type twice is an error in the engine's own log, and the level builder
 /// registers some of these too, so every registration goes through here.
@@ -93,6 +98,7 @@ void Game::Start()
     EnsureRegistered<Structure>(context_);
     EnsureRegistered<Enemy>(context_);
     EnsureRegistered<WeaponHolder>(context_);
+    EnsureRegistered<Turret>(context_);
 
     // Registered as a subsystem as well as being owned here, because a projectile has to resolve its
     // material by name and the weapon interfaces have nowhere to pass a library through. It belongs
@@ -162,6 +168,8 @@ void Game::StartLevel(const ea::string& levelPath)
     if (input_)
         player_->SetInputSource(input_);
 
+    CreateTurrets();
+
     // The generator is the mission's critical structure. Looked up once, by the flag that marks it,
     // rather than by a name in the level file that could be edited out from under this.
     ea::vector<Node*> structures;
@@ -176,13 +184,15 @@ void Game::StartLevel(const ea::string& levelPath)
         URHO3D_LOGWARNING("Level has no critical structure: there is nothing to lose");
 
     // Waves. The routes come from the level's roads, so an enemy walks the same valleys the player
-    // can see, and each route ends inside the hall by the generator.
-    if (generator_)
+    // can see, and each route ends inside the hall by the generator. The schedule is the level
+    // file's list of waves (see WaveSchedule); a level with no schedule has nothing to win.
+    if (generator_ && !level_.waves_.waves_.empty())
     {
-        const WaveSettings& waveSettings = level_.waves_;
+        const WaveSchedule& waveSchedule = level_.waves_;
         waves_ = MakeShared<WaveDirector>(context_);
-        waves_->Setup(scene_, generator_->GetNode(), BuildEnemyPaths(level_, waveSettings.spawnDistance_),
-            waveSettings, materials_->Get("goal"));
+        waves_->Setup(scene_, generator_->GetNode(),
+            BuildEnemyPaths(level_, waveSchedule.spawnDistance_), waveSchedule,
+            materials_->Get("goal"));
         waves_->onWaveStarted = [this](const ea::string& direction, int wave, int total)
         {
             Alert(Format("Enemy wave %d of %d from the %s", wave, total, direction.c_str()));
@@ -220,6 +230,11 @@ void Game::StartLevel(const ea::string& levelPath)
     courtyardAlertTimer_ = 0.0f;
     baseAlertTimer_ = 0.0f;
     lastGeneratorThreshold_ = 100;
+    mountedTurret_ = nullptr;
+    previousTurretUse_ = false;
+    nearTurretPrompted_ = false;
+    playerDown_ = false;
+    respawnTimer_ = 0.0f;
 
     SetMouseCaptured(true);
 
@@ -261,6 +276,10 @@ void Game::ReleaseLevel()
     holder_ = nullptr;
     repair_ = nullptr;
     generator_ = nullptr;
+    turrets_.clear();
+    mountedTurret_ = nullptr;
+    playerDown_ = false;
+    respawnTimer_ = 0.0f;
 
     menuOwnsInput_ = false;
     previousUse_ = false;
@@ -446,6 +465,19 @@ void Game::UpdateCombat()
     if (!holder_ || !player_ || !input_)
         return;
 
+    // While a turret is manned the player's own weapons are stowed and the station prompt is not
+    // offered: the use key belongs to the turret. The edge detection still advances, so leaving a
+    // turret does not read the same press twice.
+    if (mountedTurret_)
+    {
+        holder_->SetTriggerHeld(false);
+        const InputState& state = input_->GetLastState();
+        previousUse_ = state.use_;
+        previousWeaponSwitch_ = state.weaponSwitch_;
+        usePressed_ = false;
+        return;
+    }
+
     // Aim through the camera rather than from the controller's yaw and pitch: the camera is what the
     // player is looking through, and if the two ever disagree the shot must follow what they saw. The
     // station prompt uses the same eye for the same reason.
@@ -503,7 +535,7 @@ void Game::FireTestShot(const Vector3& direction)
 
 void Game::UpdateStationMenu()
 {
-    if (!menu_ || !player_)
+    if (!menu_ || !player_ || mountedTurret_)
         return;
 
     if (menu_->IsOpen())
@@ -595,6 +627,125 @@ void Game::UpdateStationMenu()
         URHO3D_LOGINFO("Station menu closed without a change");
 }
 
+void Game::CreateTurrets()
+{
+    for (const TurretDesc& desc : level_.turrets_)
+    {
+        Node* node = scene_->CreateChild("Turret");
+        node->SetPosition(desc.position_);
+
+        auto* turret = node->CreateComponent<Turret>();
+        if (!turret)
+            continue;
+
+        turret->Setup(desc, *materials_);
+        turrets_.push_back(turret);
+    }
+
+    if (!turrets_.empty())
+        URHO3D_LOGINFO("{} gun emplacements ready (E to climb in)", turrets_.size());
+}
+
+void Game::UpdateTurret()
+{
+    if (!input_ || !player_)
+        return;
+
+    const InputState& state = input_->GetLastState();
+    const bool usePressed = state.use_ && !previousTurretUse_;
+    previousTurretUse_ = state.use_;
+
+    if (mountedTurret_)
+    {
+        // The player's own view drives the turret: the movement controller is frozen while mounted,
+        // so the look is all it applies, and the turret reads it back from there.
+        mountedTurret_->SetLook(player_->GetYaw(), player_->GetPitch());
+        // --debug-turret also holds the trigger, so a screenshot run exercises the gun as well as
+        // the mount.
+        mountedTurret_->SetTrigger(state.fire_ || options_.debugTurret_);
+        mountedTurret_->SetZoom(state.jetpack_);
+        if (usePressed)
+            DismountTurret();
+        return;
+    }
+
+    if (playerDown_ || (menu_ && menu_->IsOpen()))
+        return;
+
+    Vector3 eyePosition;
+    Vector3 eyeDirection;
+    GetEye(eyePosition, eyeDirection);
+
+    Turret* inReach = nullptr;
+    for (Turret* turret : turrets_)
+    {
+        if (turret && turret->InReach(eyePosition))
+        {
+            inReach = turret;
+            break;
+        }
+    }
+
+    // Say once that a turret is within reach: a player who walks past one without ever being told
+    // the key would not know it can be climbed into.
+    if (inReach && !nearTurretPrompted_)
+        Alert("E — climb into the turret");
+    nearTurretPrompted_ = inReach != nullptr;
+
+    if (!inReach || (!usePressed && !options_.debugTurret_))
+        return;
+
+    // From your feet only: a turret is a place you stand, not one you fly past.
+    if (!player_->IsOnGround())
+        return;
+
+    MountTurret(inReach);
+}
+
+void Game::MountTurret(Turret* turret)
+{
+    if (!turret || mountedTurret_ || !player_)
+        return;
+
+    mountedTurret_ = turret;
+    player_->SetFrozen(true);
+    player_->SetLook(turret->GetYaw(), turret->GetPitch());
+    if (holder_)
+        holder_->SetTriggerHeld(false);
+
+    if (viewport_)
+    {
+        if (Camera* camera = turret->GetCamera())
+            viewport_->SetCamera(camera);
+    }
+
+    URHO3D_LOGINFO("Mounted a turret (E to climb out)");
+}
+
+void Game::DismountTurret()
+{
+    if (!mountedTurret_)
+        return;
+
+    mountedTurret_->SetTrigger(false);
+    mountedTurret_->SetZoom(false);
+    mountedTurret_ = nullptr;
+
+    if (player_)
+    {
+        player_->SetFrozen(playerDown_);
+
+        if (viewport_)
+        {
+            Node* cameraNode = player_->GetNode()->GetChild("Camera", false);
+            if (Camera* camera = cameraNode ? cameraNode->GetComponent<Camera>() : nullptr)
+                viewport_->SetCamera(camera);
+        }
+    }
+
+    URHO3D_LOGINFO("Left the turret");
+}
+
 void Game::CollectStationCandidates(ea::vector<StationCandidate>& candidates)
 {
     candidates.clear();
@@ -622,6 +773,14 @@ void Game::CollectStationCandidates(ea::vector<StationCandidate>& candidates)
 
 void Game::GetEye(Vector3& position, Vector3& direction) const
 {
+    // Mounted: the eye is the turret's, because that is the view on screen.
+    if (mountedTurret_)
+    {
+        position = mountedTurret_->GetEye();
+        direction = mountedTurret_->GetDirection();
+        return;
+    }
+
     if (!player_)
     {
         position = Vector3::ZERO;
@@ -719,6 +878,7 @@ void Game::CreateViewport()
 
     SharedPtr<Viewport> viewport = MakeShared<Viewport>(context_, scene_, camera);
     renderer->SetViewport(0, viewport);
+    viewport_ = viewport;
     viewportCreated_ = true;
 }
 
@@ -783,8 +943,12 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     // headless run that quietly did not fire would be a different game from the one being played.
     UpdateCombat();
 
-    // Directly after combat, because combat is what reads the use key: the menu and its prompt are
-    // then working from this frame's intent rather than the last one's.
+    // The turret and the respawn clock read the same frame of intent that combat just did.
+    UpdateTurret();
+    UpdateRespawn(timeStep);
+
+    // After combat, because combat is what reads the use key: the menu and its prompt are then
+    // working from this frame's intent rather than the last one's.
     UpdateStationMenu();
 
     // The wave schedule. Runs on the frame, like combat: it spawns things and starts alerts, and
@@ -944,15 +1108,44 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
     if (!player_ || node != player_->GetNode())
         return;
 
-    // Stopgap until the level's death policy exists (02-gameplay-design.md has three of them): the
-    // player comes back at the spawn with full health rather than carrying on at zero. Self-damage
-    // from an explosion is the first thing in the game that can reach zero, so it needs somewhere to
-    // go. This is deliberately the cheapest possible answer and should be replaced by respawn or
-    // checkpoint rules when those are designed.
-    URHO3D_LOGINFO("Player died: respawning at the level spawn with full health");
-    ResetToSpawn();
+    // Hero-defense death: the player goes down for a few seconds and comes back at the spawn. The
+    // mission carries on without them — that is the clock the waves run against.
+    DismountTurret();
+    playerDown_ = true;
+    respawnTimer_ = PlayerRespawnSeconds;
+    player_->SetFrozen(true);
+    if (input_)
+        input_->SetEnabled(false);
+    Alert("You are down");
+    URHO3D_LOGINFO("Player died: respawning in {:.0f} s", PlayerRespawnSeconds);
+}
+
+void Game::UpdateRespawn(float timeStep)
+{
+    if (!playerDown_)
+        return;
+
+    respawnTimer_ -= timeStep;
+    if (respawnTimer_ <= 0.0f)
+        RespawnPlayer();
+}
+
+void Game::RespawnPlayer()
+{
+    playerDown_ = false;
+    respawnTimer_ = 0.0f;
+
+    if (player_)
+    {
+        player_->SetFrozen(false);
+        player_->WarpTo(level_.spawnPosition_, level_.spawnYaw_);
+    }
     if (health_)
         health_->SetMax(health_->GetMax(), true);
+    if (input_)
+        input_->SetEnabled(true);
+
+    URHO3D_LOGINFO("Respawned at the spawn");
 }
 
 void Game::WinMission()

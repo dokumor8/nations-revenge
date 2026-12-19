@@ -36,11 +36,11 @@ A named `--level` skips the menu; `--menu` forces it back on.
 | `W A S D` | move |
 | mouse | look |
 | `SPACE` | ski (hold) |
-| right mouse | jetpack (hold) |
+| right mouse | jetpack (hold); zoom while mounted on a turret |
 | `LCTRL` | jump |
 | left mouse | fire |
 | `Q` | swap weapon |
-| `E` | use a loadout station (pick two weapons) |
+| `E` | use a loadout station, or climb into / out of a gun emplacement |
 | `F` | repair pack |
 | `Z` | third-person camera |
 | `TAB` | minimap |
@@ -73,9 +73,12 @@ Script/run.sh --level Levels/_dev_sandbox.json --screenshot Cache/basin.png --fr
 ```
 
 Screenshots need a window (a display is attached) — the game renders a few frames, writes the PNG
-and quits. Useful flags: `--spawn x,y,z,yaw`, `--inspect x,y,z,tx,ty,tz`, `--menu`, `--debug-menu`,
-`--minimap`, `--third-person`. `--headless` runs the logic with no window; a headless run does not
-exit by itself, so bound it with `timeout`.
+and quits. Useful flags: `--spawn x,y,z,yaw`, `--camera x,y,z,tx,ty,tz`, `--menu`, `--debug-menu`,
+`--debug-turret`, `--minimap`, `--third-person`. `--headless` runs the logic with no window; a
+headless run does not exit by itself, so bound it with `timeout`.
+
+A level's waves are a script: the `waves` list in `Data/Levels/*.json` gives each wave its time,
+direction, size and weapon (see `planning/design.md`).
 
 ## Checks
 

@@ -153,6 +153,13 @@ void PlayerController::SetTestVelocity(const Vector3& velocity)
     SetVerticalVelocity(velocity.y_);
 }
 
+void PlayerController::SetLook(float yaw, float pitch)
+{
+    yaw_ = yaw;
+    pitch_ = Clamp(pitch, -Tuning::MaxPitchDegrees, Tuning::MaxPitchDegrees);
+    UpdateCamera();
+}
+
 void PlayerController::ResetMeasurements()
 {
     peakHeight_ = 0.0f;
@@ -198,6 +205,29 @@ void PlayerController::FixedUpdate(float timeStep)
         fallSpeed_ = Max(0.0f, -controller_->GetLinearVelocity().y_);
 
     const InputState input = input_ ? input_->Sample(timeStep) : InputState{};
+
+    // Frozen: something else owns the player (a manned turret, or a respawn wait). The look still
+    // feeds the player's own yaw and pitch — that is how the turret's aim is read — but no movement
+    // is applied and the character is held in place.
+    if (frozen_)
+    {
+        ApplyLook(input);
+
+        horizontalVelocity_ = Vector3::ZERO;
+        measuredVelocity_ = Vector3::ZERO;
+        previousPosition_ = position;
+        hasPreviousPosition_ = true;
+        fallSpeed_ = 0.0f;
+        skiing_ = false;
+        wasOnGround_ = onGround_;
+
+        if (controller_)
+        {
+            controller_->SetLinearVelocity(Vector3::ZERO);
+            controller_->SetWalkIncrement(Vector3::ZERO);
+        }
+        return;
+    }
 
     ApplyLook(input);
 
