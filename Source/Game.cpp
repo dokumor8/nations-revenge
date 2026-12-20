@@ -1272,6 +1272,10 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
     player_->SetFrozen(true);
     if (input_)
         input_->SetEnabled(false);
+    // While the player is down the hit body leaves the collision layers, so shots already in the
+    // air fly through the corpse instead of exploding on it; RespawnPlayer puts it back.
+    if (auto* body = player_->GetNode()->GetComponent<RigidBody>())
+        body->SetCollisionLayerAndMask(0, 0);
     Alert("You are down");
     URHO3D_LOGINFO("Player died: respawning in {:.0f} s", Tuning::RespawnSeconds);
 }
@@ -1295,6 +1299,8 @@ void Game::RespawnPlayer()
     {
         player_->SetFrozen(false);
         player_->WarpTo(level_.spawnPosition_, level_.spawnYaw_);
+        if (auto* body = player_->GetNode()->GetComponent<RigidBody>())
+            body->SetCollisionLayerAndMask(Layer::Player, Layer::World | Layer::Enemy | Layer::Projectile);
     }
     if (health_)
         health_->SetMax(health_->GetMax(), true);

@@ -55,7 +55,8 @@ public:
     /// Advance the schedule. Call once per frame.
     void Update(float timeStep);
 
-    /// True once every group of every wave has spawned and every enemy is dead or gone: the win condition.
+    /// True once every small wave of every wave has spawned and every enemy is dead or gone: the win
+    /// condition.
     bool IsComplete() const { return complete_; }
     /// Waves whose first enemy has appeared so far.
     int GetWavesStarted() const { return wavesStarted_; }
@@ -71,9 +72,9 @@ public:
     ea::function<void()> onCompleted;
 
 private:
-    /// Where one group is in its own timeline. Times are measured against the mission clock, so the
-    /// groups of a wave — and the next wave — can be on the field together.
-    struct GroupState
+    /// Where one small wave is in its own timeline. Times are measured against the mission clock, so
+    /// the small waves of one wave — and the next wave — can be on the field together.
+    struct SmallWaveState
     {
         unsigned pathIndex_{};
         int count_{};
@@ -85,7 +86,7 @@ private:
     struct WaveState
     {
         bool started_{};
-        ea::vector<GroupState> groups_;
+        ea::vector<SmallWaveState> smallWaves_;
     };
 
     unsigned ResolvePath(unsigned ordinal, const ea::string& from) const;

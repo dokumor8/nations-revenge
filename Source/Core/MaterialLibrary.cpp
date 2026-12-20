@@ -165,9 +165,11 @@ MaterialLibrary::MaterialLibrary(Context* context)
     // distance.
     materials_["enemyRookie"] = CreateSolid(context, Color(1.00f, 0.60f, 0.42f), 0.55f, 0.0f, Color(0.30f, 0.14f, 0.07f));
     materials_["enemyElite"] = CreateSolid(context, Color(0.68f, 0.24f, 0.06f), 0.50f, 0.1f, Color(0.20f, 0.06f, 0.01f));
-    // Enemy fire: grey bullets, red shells.
-    materials_["enemyBullet"] = CreateSolid(context, Color(0.78f, 0.79f, 0.82f), 0.45f, 0.0f, Color(0.32f, 0.33f, 0.36f));
-    materials_["enemyGrenade"] = CreateSolid(context, Color(0.95f, 0.14f, 0.10f), 0.40f, 0.0f, Color(0.55f, 0.05f, 0.03f));
+    // Fire and lobbed shells carry their weapon's colour on both sides: grey bullets for a chaingun,
+    // red for anything lobbed, blue for a spinfusor disc. The dropped boxes use the same code, so
+    // the colour you see a weapon fire is the colour of the box it leaves.
+    materials_["bullet"] = CreateSolid(context, Color(0.78f, 0.79f, 0.82f), 0.45f, 0.0f, Color(0.32f, 0.33f, 0.36f));
+    materials_["shell"] = CreateSolid(context, Color(0.95f, 0.14f, 0.10f), 0.40f, 0.0f, Color(0.55f, 0.05f, 0.03f));
     // Dropped weapon boxes: grey chaingun, red grenade launcher, blue spinfusor.
     materials_["dropGray"] = CreateSolid(context, Color(0.62f, 0.64f, 0.68f), 0.45f, 0.2f, Color(0.16f, 0.17f, 0.19f));
     materials_["dropRed"] = CreateSolid(context, Color(0.88f, 0.20f, 0.14f), 0.45f, 0.1f, Color(0.42f, 0.06f, 0.03f));

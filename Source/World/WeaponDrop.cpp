@@ -132,6 +132,12 @@ void WeaponDrop::Update(float timeStep)
     // not arm until the player has stepped away from it.
     if (distance > Tuning::WeaponDropPickupRadius)
         return;
+    if (ammo_ <= 0)
+    {
+        done_ = true;
+        node_->SetEnabled(false);
+        return;
+    }
 
     const unsigned active = holder->GetActiveSlot();
     Weapon* current = holder->GetWeapon(active);
@@ -155,7 +161,8 @@ void WeaponDrop::HandleEndFrame(StringHash eventType, VariantMap& eventData)
 Node* SpawnWeaponDrop(Scene* scene, const Vector3& position, const WeaponDesc& weapon, int ammo,
     bool requireArming)
 {
-    if (!scene || weapon.name_.empty())
+    // An empty box is litter that can only swap an empty gun into your hands.
+    if (!scene || weapon.name_.empty() || ammo <= 0)
         return nullptr;
 
     Vector3 place = position;

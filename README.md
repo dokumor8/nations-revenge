@@ -79,8 +79,8 @@ and quits. Useful flags: `--spawn x,y,z,yaw`, `--camera x,y,z,tx,ty,tz`, `--menu
 bound it with `timeout`).
 
 A level's waves are a script: the `waves` list in `Data/Levels/*.json` is a list of big waves (an
-`at` time, `announce`, and a `groups` list), each group naming its road (`from`), `count`, `type`
-(`rookie`, `elite` or `heavy`) and `weapon` — the gap between big waves is the breather (see
+`at` time, `announce`, and a `smallWaves` list), each small wave naming its road (`from`), `count`,
+`type` (`rookie`, `elite` or `heavy`) and `weapon` — the gap between big waves is the breather (see
 `planning/design.md`).
 
 The HUD has two modes: the player HUD (default — health and fuel bottom left, the two weapon slots

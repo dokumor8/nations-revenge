@@ -773,45 +773,45 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
             wave.at_ = entry.Get("at").GetFloat(wave.at_);
             wave.announce_ = entry.Get("announce").GetBool(wave.announce_);
 
-            // A wave's own weapon/type/stagger are defaults for its groups; a group can override.
+            // A wave's own weapon/type/stagger are defaults for its small waves; one can override.
             const ea::string weaponDefault = LowerAscii(ReadString(entry.Get("weapon"), "mixed"));
             const ea::string typeDefault = LowerAscii(ReadString(entry.Get("type"), ""));
             const float staggerDefault = entry.Get("stagger").GetFloat(-1.0f);
 
-            const JSONValue& groups = entry.Get("groups");
-            if (groups.IsArray())
+            const JSONValue& smallWaves = entry.Get("smallWaves");
+            if (smallWaves.IsArray())
             {
-                for (unsigned g = 0; g < groups.Size(); ++g)
+                for (unsigned g = 0; g < smallWaves.Size(); ++g)
                 {
-                    const JSONValue& group = groups[g];
-                    WaveGroupDesc desc;
-                    desc.from_ = ReadString(group.Get("from"), "");
-                    desc.count_ = group.Get("count").GetInt(desc.count_);
-                    desc.weapon_ = LowerAscii(ReadString(group.Get("weapon"), weaponDefault));
-                    desc.type_ = LowerAscii(ReadString(group.Get("type"), typeDefault));
-                    desc.stagger_ = group.Get("stagger").GetFloat(staggerDefault);
-                    desc.delay_ = group.Get("delay").GetFloat(0.0f);
+                    const JSONValue& small = smallWaves[g];
+                    SmallWaveDesc desc;
+                    desc.from_ = ReadString(small.Get("from"), "");
+                    desc.count_ = small.Get("count").GetInt(desc.count_);
+                    desc.weapon_ = LowerAscii(ReadString(small.Get("weapon"), weaponDefault));
+                    desc.type_ = LowerAscii(ReadString(small.Get("type"), typeDefault));
+                    desc.stagger_ = small.Get("stagger").GetFloat(staggerDefault);
+                    desc.delay_ = small.Get("delay").GetFloat(0.0f);
                     if (desc.count_ <= 0)
                         continue;
-                    wave.groups_.push_back(desc);
+                    wave.smallWaves_.push_back(desc);
                 }
             }
             else
             {
-                // A wave written as a single group: { "at": ..., "from": ..., "count": ... }.
-                WaveGroupDesc desc;
+                // A wave written as a single small wave: { "at": ..., "from": ..., "count": ... }.
+                SmallWaveDesc desc;
                 desc.from_ = ReadString(entry.Get("from"), "");
                 desc.count_ = entry.Get("count").GetInt(desc.count_);
                 desc.weapon_ = weaponDefault;
                 desc.type_ = typeDefault;
                 desc.stagger_ = staggerDefault;
                 if (desc.count_ > 0)
-                    wave.groups_.push_back(desc);
+                    wave.smallWaves_.push_back(desc);
             }
 
-            if (wave.groups_.empty())
+            if (wave.smallWaves_.empty())
             {
-                URHO3D_LOGWARNING("Wave {} has no groups with enemies; skipped", i);
+                URHO3D_LOGWARNING("Wave {} has no small waves with enemies; skipped", i);
                 continue;
             }
             waves_.waves_.push_back(wave);
@@ -819,7 +819,7 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
     }
     else if (waves.IsObject())
         URHO3D_LOGWARNING("Level '{}' has the old formula 'waves' object; the wave script is a list of waves now "
-                          "('waves': [ { at, groups: [ { from, count, ... } ] } ]) and nothing was read from it",
+                          "('waves': [ { at, smallWaves: [ { from, count, ... } ] } ]) and nothing was read from it",
             name_);
 
     // A level with no ground at all is almost always a format mistake rather than an intention,

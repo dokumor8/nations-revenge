@@ -75,7 +75,8 @@ inline WeaponDesc Chaingun()
     desc.spreadDegrees_ = 1.2f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.5f;
-    desc.projectileMaterial_ = "accent";
+    desc.projectileMaterial_ = "bullet";
+    desc.projectileRadius_ = 0.11f;
     desc.dropMaterial_ = "dropGray";
     return desc;
 }
@@ -98,7 +99,7 @@ inline WeaponDesc GrenadeLauncher()
     desc.spreadDegrees_ = 0.0f;
     desc.gravityScale_ = 1.0f;
     desc.lifetime_ = 8.0f;
-    desc.projectileMaterial_ = "goal";
+    desc.projectileMaterial_ = "shell";
     desc.dropMaterial_ = "dropRed";
     return desc;
 }
@@ -142,7 +143,7 @@ inline WeaponDesc EnemyChaingun()
     desc.spreadDegrees_ = 5.0f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.6f;
-    desc.projectileMaterial_ = "enemyBullet";
+    desc.projectileMaterial_ = "bullet";
     // Small and grey: a stream of bullets, not cannonballs.
     desc.projectileRadius_ = 0.11f;
     return desc;
@@ -163,7 +164,7 @@ inline WeaponDesc EnemyGrenadeLauncher()
     desc.range_ = 300.0f;
     desc.gravityScale_ = 1.0f;
     desc.lifetime_ = 8.0f;
-    desc.projectileMaterial_ = "enemyGrenade";
+    desc.projectileMaterial_ = "shell";
     return desc;
 }
 
@@ -208,7 +209,7 @@ inline WeaponDesc HeavyCannon()
     desc.spreadDegrees_ = 0.0f;
     desc.gravityScale_ = 1.0f;
     desc.lifetime_ = 8.0f;
-    desc.projectileMaterial_ = "enemyGrenade";
+    desc.projectileMaterial_ = "shell";
     desc.projectileRadius_ = 0.30f;
     return desc;
 }

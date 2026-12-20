@@ -88,8 +88,9 @@ struct GeneratorDesc
     float health_{400.0f};
 };
 
-/// One group of enemies inside a wave: a direction, a count, and what they carry.
-struct WaveGroupDesc
+/// One small wave: a group of enemies that comes in from one approach together. A wave is made of
+/// several small waves arriving at once, from one road each.
+struct SmallWaveDesc
 {
     /// Which approach: "east", "west", "north" or "south". Empty means the next road in order.
     ea::string from_;
@@ -106,14 +107,14 @@ struct WaveGroupDesc
 };
 
 /// One wave — a big wave: everything that arrives together. The breather is the gap to the next
-/// wave; several groups can come from different directions at the same time.
+/// wave; its small waves can come from different directions at the same time.
 struct WaveDesc
 {
-    /// Seconds from the start of the mission to this wave's first group.
+    /// Seconds from the start of the mission to this wave's first small wave.
     float at_{};
-    /// Whether this wave gets an alert line. A small wave can stay quiet.
+    /// Whether this wave gets an alert line. A wave can stay quiet.
     bool announce_{true};
-    ea::vector<WaveGroupDesc> groups_;
+    ea::vector<SmallWaveDesc> smallWaves_;
 };
 
 /// The wave schedule. Level data, because "how the enemies come" is the level's shape as much as its

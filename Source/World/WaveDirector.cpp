@@ -23,6 +23,9 @@ namespace
 constexpr float HeavyHealth = 320.0f;
 constexpr float HeavySpeed = 2.6f;
 constexpr float HeavySightRange = 70.0f;
+/// How far an elite looks. A rookie notices the player at the default 70 m; an elite covers the
+/// empty middle of the bowl, which is where a spinfusor is worth carrying.
+constexpr float EliteSightRange = 150.0f;
 
 }
 
@@ -51,14 +54,14 @@ void WaveDirector::Setup(Scene* scene, Node* generator, const ea::vector<EnemyPa
     for (const WaveDesc& wave : schedule_.waves_)
     {
         WaveState state;
-        for (const WaveGroupDesc& group : wave.groups_)
+        for (const SmallWaveDesc& small : wave.smallWaves_)
         {
-            GroupState gs;
-            gs.pathIndex_ = ResolvePath(ordinal++, group.from_);
-            gs.count_ = group.count_;
-            gs.stagger_ = group.stagger_ >= 0.0f ? group.stagger_ : schedule_.defaultStagger_;
-            gs.nextSpawnAt_ = wave.at_ + group.delay_;
-            state.groups_.push_back(gs);
+            SmallWaveState gs;
+            gs.pathIndex_ = ResolvePath(ordinal++, small.from_);
+            gs.count_ = small.count_;
+            gs.stagger_ = small.stagger_ >= 0.0f ? small.stagger_ : schedule_.defaultStagger_;
+            gs.nextSpawnAt_ = wave.at_ + small.delay_;
+            state.smallWaves_.push_back(gs);
         }
         states_.push_back(state);
     }
@@ -131,8 +134,8 @@ void WaveDirector::Update(float timeStep)
     const int total = (int)schedule_.waves_.size();
     bool allDone = true;
 
-    // Every group runs its own timeline against the mission clock, so the groups of one wave arrive
-    // together from several directions, and two waves can be on the field at once.
+    // Every small wave runs its own timeline against the mission clock, so the small waves of one
+    // wave arrive together from several directions, and two waves can be on the field at once.
     for (unsigned i = 0; i < states_.size(); ++i)
     {
         const WaveDesc& wave = schedule_.waves_[i];
@@ -151,7 +154,7 @@ void WaveDirector::Update(float timeStep)
 
             ea::string directions;
             int enemyCount = 0;
-            for (const GroupState& group : state.groups_)
+            for (const SmallWaveState& group : state.smallWaves_)
             {
                 const ea::string& direction = paths_[group.pathIndex_].direction_;
                 if (directions.find(direction) == ea::string::npos)
@@ -168,10 +171,10 @@ void WaveDirector::Update(float timeStep)
                 onWaveStarted(directions, i + 1, total);
         }
 
-        for (unsigned g = 0; g < state.groups_.size(); ++g)
+        for (unsigned g = 0; g < state.smallWaves_.size(); ++g)
         {
-            GroupState& group = state.groups_[g];
-            const WaveGroupDesc& desc = wave.groups_[g];
+            SmallWaveState& group = state.smallWaves_[g];
+            const SmallWaveDesc& desc = wave.smallWaves_[g];
             while (group.spawned_ < group.count_ && elapsed_ >= group.nextSpawnAt_)
             {
                 SpawnOne(group.pathIndex_, desc.weapon_, desc.type_, group.spawned_);
@@ -216,6 +219,9 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
     {
         desc.kind_ = EnemyKind::Elite;
         desc.weapon_ = EnemyWeapon::Spinfusor;
+        // Elites see further than a rookie: they are the ones who pick a player off a wall or out of
+        // the air from across the bowl, and their spinfusor has the reach for it.
+        desc.sightRange_ = EliteSightRange;
     }
     else if (type == "heavy")
     {

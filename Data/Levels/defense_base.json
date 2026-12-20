@@ -19,7 +19,7 @@
     "seed": 5,
     "material": "terrain",
 
-    "site": { "position": [0, 0], "innerRadius": 700, "outerRadius": 800, "scale": 0.15 },
+    "site": { "position": [0, 0], "innerRadius": 900, "outerRadius": 1000, "scale": 0.15 },
 
     "pad": { "position": [0, 0], "size": [220, 190], "height": 1.0, "blend": 600 },
 
@@ -62,12 +62,12 @@
   "waveDefaults": { "stagger": 0.6, "spawnDistance": 330, "spawnSpread": 30 },
 
   "waves": [
-    { "at": 8,   "groups": [ { "from": "east",  "count": 3 }, { "from": "west",  "count": 3 } ] },
-    { "at": 70,  "groups": [ { "from": "south", "count": 4, "weapon": "chaingun" }, { "from": "north", "count": 3, "weapon": "grenade" } ] },
-    { "at": 125, "groups": [ { "from": "east",  "count": 2, "type": "elite" }, { "from": "west",  "count": 2, "type": "elite" }, { "from": "south", "count": 3 } ] },
-    { "at": 180, "groups": [ { "from": "north", "count": 1, "type": "heavy" }, { "from": "east",  "count": 4, "weapon": "grenade" } ] },
-    { "at": 245, "groups": [ { "from": "west",  "count": 3, "type": "elite" }, { "from": "south", "count": 4 }, { "from": "north", "count": 4 } ] },
-    { "at": 310, "groups": [ { "from": "east",  "count": 2, "type": "heavy", "stagger": 5 }, { "from": "west",  "count": 2, "type": "heavy", "stagger": 5 }, { "from": "south", "count": 3, "type": "elite" }, { "from": "north", "count": 4, "weapon": "grenade" } ] }
+    { "at": 0,   "smallWaves": [ { "from": "east",  "count": 3 }, { "from": "west",  "count": 3 } ] },
+    { "at": 65,  "smallWaves": [ { "from": "south", "count": 4, "weapon": "chaingun" }, { "from": "north", "count": 3, "weapon": "grenade" } ] },
+    { "at": 120, "smallWaves": [ { "from": "east",  "count": 2, "type": "elite" }, { "from": "west",  "count": 2, "type": "elite" }, { "from": "south", "count": 3 } ] },
+    { "at": 160, "smallWaves": [ { "from": "north", "count": 1, "type": "heavy" }, { "from": "east",  "count": 4, "weapon": "grenade" } ] },
+    { "at": 210, "smallWaves": [ { "from": "west",  "count": 3, "type": "elite" }, { "from": "south", "count": 4 } ] },
+    { "at": 255, "smallWaves": [ { "from": "east",  "count": 1, "type": "heavy" }, { "from": "west",  "count": 1, "type": "heavy" }, { "from": "south", "count": 3, "type": "elite" }, { "from": "north", "count": 3, "weapon": "grenade" } ] }
   ],
 
   "boxes": [

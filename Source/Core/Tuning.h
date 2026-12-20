@@ -128,7 +128,7 @@ inline constexpr float JetpackFlyMaxSpeed = 0.0f;
 /// @}
 inline constexpr float JetpackMaxEnergy = 100.0f;
 inline constexpr float JetpackDrainPerSecond = 20.0f;
-/// Fuel comes back slowly: a full tank takes ten seconds on the ground, twice the burn time, so
+/// Fuel comes back slowly: a full tank takes ten seconds of not thrusting, twice the burn time, so
 /// altitude is paid for with waiting or with the next slope. (Was 100 — a debug value that made
 /// the tank effectively infinite.)
 inline constexpr float JetpackRegenPerSecond = 10.0f;
