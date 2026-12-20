@@ -55,6 +55,8 @@ public:
     SharedPtr<Material> tower_;
     SharedPtr<Material> accent_;
     SharedPtr<Material> goal_;
+    /// The green of a heal pack.
+    SharedPtr<Material> heal_;
 
 private:
     /// The shared in-code ground pattern, or null headless.

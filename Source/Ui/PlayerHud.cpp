@@ -12,6 +12,7 @@
 #include <Urho3D/UI/UIElement.h>
 
 #include "Combat/Health.h"
+#include "Combat/Weapon.h"
 
 namespace Nr
 {
@@ -47,6 +48,20 @@ const Color HealthColor(0.45f, 0.92f, 0.45f, 0.95f);
 const Color LowHealthColor(0.95f, 0.26f, 0.22f, 0.96f);
 const Color FuelColor(0.24f, 0.80f, 1.0f, 0.95f);
 const Color HealthTextColor(0.94f, 0.97f, 1.0f);
+/// The segment behind the fill that the pending healing cap will restore.
+const Color PendingHealthColor(0.28f, 0.60f, 0.32f, 0.60f);
+
+/// The weapon list, bottom right: one row per slot, the active row brighter and marked.
+constexpr int WeaponWidth = 300;
+constexpr int WeaponRowHeight = 22;
+constexpr int WeaponHeight = WeaponRowHeight * 2;
+constexpr int WeaponFontSize = 16;
+constexpr int WeaponMarkWidth = 4;
+constexpr int WeaponMarkHeight = 16;
+const Color WeaponActiveColor(1.0f, 1.0f, 1.0f, 0.96f);
+const Color WeaponIdleColor(0.70f, 0.76f, 0.84f, 0.55f);
+const Color WeaponEmptyColor(0.95f, 0.42f, 0.34f, 0.95f);
+const Color WeaponMarkColor(0.98f, 0.86f, 0.45f, 0.95f);
 
 }
 
@@ -87,6 +102,13 @@ void PlayerHud::Start()
     healthTrack_->SetSize(BarWidth, HealthHeight);
     healthTrack_->SetColor(TrackColor);
 
+    // The pending-heal segment is created before the fill so it is drawn behind it: everything the
+    // fill does not cover stays visible as a dimmer stretch of bar.
+    healthPending_ = healthTrack_->CreateChild<BorderImage>();
+    healthPending_->SetPosition(0, 0);
+    healthPending_->SetSize(0, HealthHeight);
+    healthPending_->SetColor(PendingHealthColor);
+
     // The fill is a child of the track: its local origin is the track's top-left, so width alone
     // scales it from the left end.
     healthFill_ = healthTrack_->CreateChild<BorderImage>();
@@ -119,8 +141,33 @@ void PlayerHud::Start()
     fuelFill_->SetSize(0, FuelHeight);
     fuelFill_->SetColor(FuelColor);
 
+    // Weapon list, bottom right, mirroring the bars' inset. Rows are right-aligned so the ammo
+    // numbers line up on the right edge; the active row gets a bright marker at its left end.
+    weaponRoot_ = ui->GetRoot()->CreateChild<UIElement>();
+    weaponRoot_->SetAlignment(HA_RIGHT, VA_BOTTOM);
+    weaponRoot_->SetPosition(-Inset, -Inset);
+    weaponRoot_->SetSize(WeaponWidth, WeaponHeight);
+
+    for (int i = 0; i < 2; ++i)
+    {
+        weaponMark_[i] = weaponRoot_->CreateChild<BorderImage>();
+        weaponMark_[i]->SetPosition(0, i * WeaponRowHeight + (WeaponRowHeight - WeaponMarkHeight) / 2);
+        weaponMark_[i]->SetSize(WeaponMarkWidth, WeaponMarkHeight);
+        weaponMark_[i]->SetColor(WeaponMarkColor);
+
+        weaponText_[i] = weaponRoot_->CreateChild<Text>();
+        weaponText_[i]->SetFont(font, WeaponFontSize);
+        weaponText_[i]->SetPosition(0, i * WeaponRowHeight);
+        weaponText_[i]->SetSize(WeaponWidth, WeaponRowHeight);
+        weaponText_[i]->SetTextAlignment(HA_RIGHT);
+        weaponText_[i]->SetText("");
+        weaponText_[i]->SetTextEffect(TE_SHADOW);
+        weaponText_[i]->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.85f));
+    }
+
     // A SetVisible(false) before Start must stick.
     root_->SetVisible(visible_);
+    weaponRoot_->SetVisible(visible_);
 }
 
 void PlayerHud::SetVisible(bool visible)
@@ -128,15 +175,21 @@ void PlayerHud::SetVisible(bool visible)
     visible_ = visible;
     if (root_)
         root_->SetVisible(visible);
+    if (weaponRoot_)
+        weaponRoot_->SetVisible(visible);
 }
 
-void PlayerHud::Refresh(const Health* health, float fuelFraction)
+void PlayerHud::Refresh(const Health* health, float fuelFraction, const WeaponHolder* holder)
 {
     if (!healthFill_ || !fuelFill_ || !healthText_)
         return;
 
     // A null health is zero, not unknown: the HUD must have a definite state in every run.
     const float healthFraction = health ? Clamp(health->GetFraction(), 0.0f, 1.0f) : 0.0f;
+    const float pendingFraction = health
+        ? Clamp((health->GetCurrent() + health->GetHealingPool()) / Max(health->GetMax(), 1.0f), 0.0f, 1.0f)
+        : 0.0f;
+    healthPending_->SetSize(static_cast<int>(pendingFraction * BarWidth + 0.5f), HealthHeight);
     healthFill_->SetSize(static_cast<int>(healthFraction * BarWidth + 0.5f), HealthHeight);
     healthFill_->SetColor(healthFraction < LowHealthFraction ? LowHealthColor : HealthColor);
 
@@ -147,6 +200,31 @@ void PlayerHud::Refresh(const Health* health, float fuelFraction)
 
     const float fuel = Clamp(fuelFraction, 0.0f, 1.0f);
     fuelFill_->SetSize(static_cast<int>(fuel * BarWidth + 0.5f), FuelHeight);
+
+    // The two weapon slots: name and ammo for each, the one in hand brighter with a marker beside it.
+    for (int i = 0; i < 2; ++i)
+    {
+        Text* text = weaponText_[i];
+        BorderImage* mark = weaponMark_[i];
+        if (!text || !mark)
+            continue;
+
+        const Weapon* weapon = holder ? holder->GetWeapon(static_cast<unsigned>(i)) : nullptr;
+        const bool active = holder && holder->GetActiveSlot() == static_cast<unsigned>(i);
+
+        ea::string line;
+        if (weapon)
+        {
+            line = weapon->GetName();
+            line += "   ";
+            line += weapon->GetMaxAmmo() > 0 ? ea::to_string(Max(weapon->GetAmmo(), 0)) : ea::string("--");
+        }
+
+        text->SetText(line);
+        text->SetColor(weapon && weapon->IsEmpty() ? WeaponEmptyColor
+                                                  : (active ? WeaponActiveColor : WeaponIdleColor));
+        mark->SetVisible(active);
+    }
 }
 
 }

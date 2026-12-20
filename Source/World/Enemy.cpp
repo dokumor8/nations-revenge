@@ -1,6 +1,8 @@
 #include "World/Enemy.h"
 
 #include <Urho3D/Core/CoreEvents.h>
+
+#include "World/HealPack.h"
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Model.h>
 #include <Urho3D/Graphics/StaticModel.h>
@@ -326,6 +328,9 @@ void Enemy::FixedUpdate(float timeStep)
             body->SetCollisionLayerAndMask(0, 0);
         const float yaw = node_->GetRotation().EulerAngles().y_;
         node_->SetRotation(Quaternion(yaw, Vector3::UP) * Quaternion(0.0f, 0.0f, -88.0f));
+        // Every dead enemy leaves one heal pack where it fell.
+        if (Scene* scene = node_->GetScene())
+            SpawnHealPack(scene, node_->GetWorldPosition());
         return;
     }
 

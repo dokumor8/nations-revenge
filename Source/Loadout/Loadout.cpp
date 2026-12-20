@@ -140,33 +140,6 @@ bool LoadoutStation::Contains(const Vector3& position) const
     return (position - node_->GetWorldPosition()).LengthSquared() <= radius_ * radius_;
 }
 
-bool LoadoutStation::ApplyTo(WeaponHolder* holder, Node* playerNode) const
-{
-    // Range is deliberately not checked here: the caller knows whether the player is standing in the
-    // station (IsPlayerInRange), and a station placed by a script or a test should be usable without
-    // walking to it first.
-    if (locked_ || !holder)
-        return false;
-
-    Loadout loadout;
-    if (!Loadout::FromPreset(presetName_, loadout))
-        return false;
-
-    holder->SetWeapon(0, loadout.primary_);
-    holder->SetWeapon(1, loadout.secondary_);
-    holder->SelectSlot(0);
-
-    // Fresh weapons make the station a resupply as well as a choice: a new weapon starts with a full
-    // magazine, so standing in the station is never a downgrade.
-    if (playerNode)
-    {
-        if (auto* health = playerNode->GetComponent<Health>())
-            health->SetMax(Loadout::GetArmorStats(loadout.armor_).maxHealth_, true);
-    }
-
-    return true;
-}
-
 void LoadoutStation::Update(float timeStep)
 {
     // The player is looked up every frame rather than cached, because the interface gives this

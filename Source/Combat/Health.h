@@ -36,18 +36,27 @@ public:
     float GetCurrent() const { return current_; }
     float GetFraction() const { return maximum_ > 0.0f ? current_ / maximum_ : 0.0f; }
     bool IsAlive() const { return current_ > 0.0f; }
+    /// Healing still owed to this unit. AddHealing hands out healing cap; Update converts it into
+    /// real health at Tuning::HealingPerSecond.
+    float GetHealingPool() const { return healingPool_; }
 
     /// Apply damage. Returns true if this blow was the one that killed it, so callers can react
     /// exactly once.
     bool ApplyDamage(float amount, Node* source = nullptr);
     void Heal(float amount);
+    /// Queue healing: adds up to `amount` healing cap, clamped so nothing is banked above full
+    /// health. It is healed over time by Update, never instantly.
+    void AddHealing(float amount);
 
     /// Called on death, in addition to the event. Handy for one-off wiring without a subscriber.
     void SetOnDeath(ea::function<void(Node* node, Node* killer)> callback) { onDeath_ = ea::move(callback); }
 
+    void Update(float timeStep) override;
+
 private:
     float maximum_{100.0f};
     float current_{100.0f};
+    float healingPool_{};
     ea::function<void(Node*, Node*)> onDeath_;
 };
 

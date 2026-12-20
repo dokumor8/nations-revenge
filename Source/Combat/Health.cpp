@@ -1,7 +1,10 @@
 #include "Combat/Health.h"
 
 #include <Urho3D/Core/Context.h>
+#include <Urho3D/IO/Log.h>
 #include <Urho3D/Scene/Node.h>
+
+#include "Core/Tuning.h"
 
 namespace Nr
 {
@@ -9,8 +12,33 @@ namespace Nr
 Health::Health(Context* context)
     : LogicComponent(context)
 {
-    // Hit points need no per-frame work: they change when something hits them, not with time.
-    SetUpdateEventMask(USE_NO_EVENT);
+    // Ticked every frame: the only per-frame work is turning a pending healing cap into health.
+    SetUpdateEventMask(USE_UPDATE);
+}
+
+void Health::Update(float timeStep)
+{
+    if (healingPool_ <= 0.0f || current_ >= maximum_ || timeStep <= 0.0f)
+        return;
+
+    const float amount = Min(Min(healingPool_, maximum_ - current_), Tuning::HealingPerSecond * timeStep);
+    current_ += amount;
+    healingPool_ = Max(0.0f, healingPool_ - amount);
+}
+
+void Health::AddHealing(float amount)
+{
+    if (!IsAlive() || amount <= 0.0f)
+        return;
+
+    const float room = Max(0.0f, maximum_ - current_);
+    const float added = Min(amount, room - healingPool_);
+    if (added <= 0.0f)
+        return;
+
+    healingPool_ = Min(healingPool_ + amount, room);
+    URHO3D_LOGINFO("Health: +{:.0f} healing cap ({:.0f} / {:.0f} hp, {:.0f} pending)", added, current_, maximum_,
+        healingPool_);
 }
 
 void Health::RegisterObject(Context* context)
@@ -24,6 +52,8 @@ void Health::SetMax(float maximum, bool refill)
     // Raising the ceiling above a wounded thing should not heal it, which is why refill is separate
     // from the value: a loadout station refills, a debuff does not.
     current_ = refill ? maximum_ : Min(current_, maximum_);
+    // Never more healing owed than the room left under the (possibly new) ceiling.
+    healingPool_ = refill ? 0.0f : Clamp(healingPool_, 0.0f, Max(0.0f, maximum_ - current_));
 }
 
 bool Health::ApplyDamage(float amount, Node* source)

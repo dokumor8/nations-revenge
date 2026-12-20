@@ -136,7 +136,9 @@ inline WeaponDesc EnemyChaingun()
     desc.damage_ = 4.0f;
     desc.projectileSpeed_ = 220.0f;
     desc.range_ = 260.0f;
-    desc.spreadDegrees_ = 2.6f;
+    // Wide on purpose now that enemies lead their shots: at this cone a burst sent at a running
+    // player mostly misses them, and hits a player who stands still.
+    desc.spreadDegrees_ = 5.0f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.6f;
     desc.projectileMaterial_ = "goal";

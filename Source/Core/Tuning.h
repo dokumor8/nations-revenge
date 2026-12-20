@@ -158,6 +158,18 @@ inline constexpr float MaxPitchDegrees = 89.0f;
 /// not a lost mission.
 inline constexpr float RespawnSeconds = 5.0f;
 
+/// Healing. ///
+
+/// Hit points restored per second while a healing cap is pending. Healing is never instant: a
+/// station or a pack only hands out healing cap, which is converted into health at this rate.
+inline constexpr float HealingPerSecond = 30.0f;
+/// How long a heal pack dropped by a dead enemy stays in the world before it fades.
+inline constexpr float HealPackLifetime = 60.0f;
+/// How close the player must come to a heal pack to pick it up, in metres.
+inline constexpr float HealPackPickupRadius = 2.2f;
+/// Fraction of the player's maximum health a heal pack restores (as healing cap).
+inline constexpr float HealPackFraction = 0.10f;
+
 /// Gun emplacements. ///
 
 /// How close the player's eye has to be to a turret's to climb in, and how much height difference

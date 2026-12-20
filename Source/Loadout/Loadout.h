@@ -95,9 +95,6 @@ public:
     /// True if the given node is inside the radius.
     bool Contains(const Vector3& position) const;
 
-    /// Apply this station's loadout to the given holder and health, returning false if unusable.
-    bool ApplyTo(WeaponHolder* holder, Node* playerNode) const;
-
     void Update(float timeStep) override;
 
 private:

@@ -180,6 +180,8 @@ private:
     void GetEye(Vector3& position, Vector3& direction) const;
     /// Put a loadout on the player. The one place weapons, armour and health are written together.
     void ApplyLoadout(const Loadout& loadout);
+    /// Opening a station: ammo tops up at once, health is queued as healing cap.
+    void StationResupply();
 
     void HandleUpdate(StringHash eventType, VariantMap& eventData);
     void HandlePhysicsPreStep(StringHash eventType, VariantMap& eventData);

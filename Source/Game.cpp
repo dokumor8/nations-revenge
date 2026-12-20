@@ -46,6 +46,7 @@
 #include "Ui/PlayerHud.h"
 #include "Ui/StationMenu.h"
 #include "World/Enemy.h"
+#include "World/HealPack.h"
 #include "World/Structure.h"
 #include "World/WaveDirector.h"
 #include "World/Turret.h"
@@ -100,6 +101,7 @@ void Game::Start()
     EnsureRegistered<RepairPack>(context_);
     EnsureRegistered<Structure>(context_);
     EnsureRegistered<Enemy>(context_);
+    EnsureRegistered<HealPack>(context_);
     EnsureRegistered<WeaponHolder>(context_);
     EnsureRegistered<Turret>(context_);
 
@@ -584,8 +586,7 @@ void Game::UpdateStationMenu()
                 {
                     // A station is a resupply as well as a choice: using one refills every weapon.
                     // There is no reload, so this is the only way back to a full pool.
-                    holder_->RefillAmmo();
-                    menu_->Refresh(holder_, health_, armor_);
+                    StationResupply();
                 }
                 debugMenuOpened_ = true;
             }
@@ -599,8 +600,7 @@ void Game::UpdateStationMenu()
             // than on the next frame, so the screen never opens on a blank health line.
             if (station && menu_->Open(*station, holder_, armor_))
             {
-                holder_->RefillAmmo();
-                menu_->Refresh(holder_, health_, armor_);
+                StationResupply();
             }
             else if (station)
                 URHO3D_LOGINFO("Station '{}' is offline", station->name_.c_str());
@@ -902,14 +902,30 @@ void Game::ApplyLoadout(const Loadout& loadout)
 
     armor_ = loadout.armor_;
 
-    // Fresh weapons make a station a resupply as well as a choice: a new weapon starts with a full
-    // magazine, so standing in a station is never a downgrade.
+    // The ceiling follows the armour at once; the health itself comes from the healing cap, so a
+    // station visit fills the bar over a few seconds rather than in one frame. At a fresh spawn the
+    // bar is already full and nothing is queued.
     if (health_)
-        health_->SetMax(Loadout::GetArmorStats(loadout.armor_).maxHealth_, true);
+    {
+        health_->SetMax(Loadout::GetArmorStats(loadout.armor_).maxHealth_, false);
+        health_->AddHealing(health_->GetMax());
+    }
 
     URHO3D_LOGINFO("Loadout applied: {} primary, {} secondary, {} armour",
         loadout.primary_.name_.c_str(), loadout.secondary_.name_.c_str(),
         Loadout::GetArmorStats(loadout.armor_).name_.c_str());
+}
+
+void Game::StationResupply()
+{
+    // Opening a station is the resupply: every ammo pool tops up at once, while health arrives as
+    // healing cap and fills the bar over the next few seconds.
+    if (holder_)
+        holder_->RefillAmmo();
+    if (health_)
+        health_->AddHealing(health_->GetMax());
+    if (menu_)
+        menu_->Refresh(holder_, health_, armor_);
 }
 
 void Game::CreateFloatingCamera()
@@ -1123,7 +1139,7 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     }
     if (playerHud_ && player_ && !hudDebug_)
     {
-        playerHud_->Refresh(health_, player_->GetEnergyFraction());
+        playerHud_->Refresh(health_, player_->GetEnergyFraction(), holder_);
     }
 
     UpdateEnemyBars();

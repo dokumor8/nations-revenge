@@ -159,6 +159,7 @@ MaterialLibrary::MaterialLibrary(Context* context)
     tower_ = CreateSolid(context, Color(0.24f, 0.32f, 0.46f), 0.60f, 0.3f);
     accent_ = CreateSolid(context, Color(0.20f, 0.55f, 1.00f), 0.40f, 0.0f, Color(0.10f, 0.35f, 0.80f));
     goal_ = CreateSolid(context, Color(1.00f, 0.35f, 0.20f), 0.40f, 0.0f, Color(0.80f, 0.20f, 0.05f));
+    heal_ = CreateSolid(context, Color(0.30f, 0.90f, 0.45f), 0.40f, 0.0f, Color(0.10f, 0.60f, 0.22f));
 
     // The skiable surfaces carry the pattern; callers scale it per surface through CreateTiled where
     // they know how big the surface is. This default keeps a surface that is used unwrapped from
@@ -177,6 +178,7 @@ MaterialLibrary::MaterialLibrary(Context* context)
     materials_["tower"] = tower_;
     materials_["accent"] = accent_;
     materials_["goal"] = goal_;
+    materials_["heal"] = heal_;
 }
 
 SharedPtr<Material> MaterialLibrary::CreateTiled(Material* base, const Vector2& surfaceSize) const

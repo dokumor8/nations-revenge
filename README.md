@@ -81,8 +81,10 @@ bound it with `timeout`).
 A level's waves are a script: the `waves` list in `Data/Levels/*.json` gives each wave its time,
 direction, size, type (`trooper` or `heavy`) and weapon (see `planning/design.md`).
 
-The HUD has two modes: the player bars (default) and the tuning readout; `F1` swaps them and
-`--hud debug` starts on the readout.
+The HUD has two modes: the player HUD (default — health and fuel bottom left, the two weapon slots
+with ammo bottom right) and the tuning readout; `F1` swaps them and `--hud debug` starts on the
+readout. Healing is gradual: stations and dropped heal packs hand out healing cap that turns into
+health at `Tuning::HealingPerSecond` (the pending cap is drawn behind the health fill).
 
 ## Checks
 

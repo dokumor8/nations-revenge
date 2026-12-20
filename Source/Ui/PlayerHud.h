@@ -1,9 +1,13 @@
 //
-// The player's own status, always on screen: hit points and jetpack fuel.
+// The player's own status, always on screen: hit points and jetpack fuel (bottom left), the two
+// carried weapons with their ammo (bottom right).
 //
-// Both are read without looking away from the middle of the screen, so they are bars first and
+// The bars are read without looking away from the middle of the screen, so they are bars first and
 // numbers second: a bar is read in a glance while moving, the number is there when the exact value
-// matters. Kept to the bottom-left corner, out of the crosshair and off the minimap's side.
+// matters. The weapon list names the active gun brighter than the other one.
+//
+// Healing is gradual (see Health::AddHealing), so the health bar draws both the health the player
+// has and the health the pending healing cap will restore, as a dimmer segment behind the fill.
 //
 #pragma once
 
@@ -23,6 +27,7 @@ namespace Nr
 using namespace Urho3D;
 
 class Health;
+class WeaponHolder;
 
 class PlayerHud : public Object
 {
@@ -39,15 +44,21 @@ public:
 
     /// Refresh the bars for this frame. Called every frame; a null health means zero, not "unknown",
     /// so a run without a player still has a well-defined HUD.
-    void Refresh(const Health* health, float fuelFraction);
+    void Refresh(const Health* health, float fuelFraction, const WeaponHolder* holder);
 
 private:
     SharedPtr<UIElement> root_;
     SharedPtr<BorderImage> healthTrack_;
+    /// The part of the bar the pending healing cap will fill in, drawn behind the current health.
+    SharedPtr<BorderImage> healthPending_;
     SharedPtr<BorderImage> healthFill_;
     SharedPtr<Text> healthText_;
     SharedPtr<BorderImage> fuelTrack_;
     SharedPtr<BorderImage> fuelFill_;
+
+    SharedPtr<UIElement> weaponRoot_;
+    SharedPtr<Text> weaponText_[2];
+    SharedPtr<BorderImage> weaponMark_[2];
     bool visible_{true};
 };
 
