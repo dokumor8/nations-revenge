@@ -54,6 +54,17 @@ ea::string ReadString(const JSONValue& value, const ea::string& fallback)
     return value.IsString() ? value.GetString() : fallback;
 }
 
+/// Lowercase ASCII only, for the keywords a level file writes ("East", "Heavy").
+ea::string LowerAscii(ea::string text)
+{
+    for (char& c : text)
+    {
+        if (c >= 'A' && c <= 'Z')
+            c = (char)(c - 'A' + 'a');
+    }
+    return text;
+}
+
 /// A heightmap block. Every field has a default, so a level can say just "terrain": { "position":
 /// [...] } and get something reasonable rather than an error.
 TerrainDesc ReadTerrain(const JSONValue& entry)
@@ -760,35 +771,56 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
             const JSONValue& entry = waves[i];
             WaveDesc wave;
             wave.at_ = entry.Get("at").GetFloat(wave.at_);
-            wave.from_ = ReadString(entry.Get("from"), "");
-            wave.count_ = entry.Get("count").GetInt(wave.count_);
-            wave.weapon_ = ReadString(entry.Get("weapon"), wave.weapon_);
-            wave.type_ = ReadString(entry.Get("type"), wave.type_);
-            wave.stagger_ = entry.Get("stagger").GetFloat(wave.stagger_);
             wave.announce_ = entry.Get("announce").GetBool(wave.announce_);
 
-            for (char& c : wave.weapon_)
+            // A wave's own weapon/type/stagger are defaults for its groups; a group can override.
+            const ea::string weaponDefault = LowerAscii(ReadString(entry.Get("weapon"), "mixed"));
+            const ea::string typeDefault = LowerAscii(ReadString(entry.Get("type"), ""));
+            const float staggerDefault = entry.Get("stagger").GetFloat(-1.0f);
+
+            const JSONValue& groups = entry.Get("groups");
+            if (groups.IsArray())
             {
-                if (c >= 'A' && c <= 'Z')
-                    c = (char)(c - 'A' + 'a');
+                for (unsigned g = 0; g < groups.Size(); ++g)
+                {
+                    const JSONValue& group = groups[g];
+                    WaveGroupDesc desc;
+                    desc.from_ = ReadString(group.Get("from"), "");
+                    desc.count_ = group.Get("count").GetInt(desc.count_);
+                    desc.weapon_ = LowerAscii(ReadString(group.Get("weapon"), weaponDefault));
+                    desc.type_ = LowerAscii(ReadString(group.Get("type"), typeDefault));
+                    desc.stagger_ = group.Get("stagger").GetFloat(staggerDefault);
+                    desc.delay_ = group.Get("delay").GetFloat(0.0f);
+                    if (desc.count_ <= 0)
+                        continue;
+                    wave.groups_.push_back(desc);
+                }
             }
-            for (char& c : wave.type_)
+            else
             {
-                if (c >= 'A' && c <= 'Z')
-                    c = (char)(c - 'A' + 'a');
+                // A wave written as a single group: { "at": ..., "from": ..., "count": ... }.
+                WaveGroupDesc desc;
+                desc.from_ = ReadString(entry.Get("from"), "");
+                desc.count_ = entry.Get("count").GetInt(desc.count_);
+                desc.weapon_ = weaponDefault;
+                desc.type_ = typeDefault;
+                desc.stagger_ = staggerDefault;
+                if (desc.count_ > 0)
+                    wave.groups_.push_back(desc);
             }
 
-            if (wave.count_ <= 0)
+            if (wave.groups_.empty())
             {
-                URHO3D_LOGWARNING("Wave {} has no enemies; skipped", i);
+                URHO3D_LOGWARNING("Wave {} has no groups with enemies; skipped", i);
                 continue;
             }
             waves_.waves_.push_back(wave);
         }
     }
     else if (waves.IsObject())
-        URHO3D_LOGWARNING("Level '{}' has the old formula 'waves' object; the wave script is a list now "
-                          "('waves': [ { at, from, count, ... } ]) and nothing was read from it", name_);
+        URHO3D_LOGWARNING("Level '{}' has the old formula 'waves' object; the wave script is a list of waves now "
+                          "('waves': [ { at, groups: [ { from, count, ... } ] } ]) and nothing was read from it",
+            name_);
 
     // A level with no ground at all is almost always a format mistake rather than an intention,
     // and the symptom (everything falls forever) is far from the cause. Say so loudly. A heightmap

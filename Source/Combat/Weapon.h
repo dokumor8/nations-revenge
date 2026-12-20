@@ -75,6 +75,12 @@ struct WeaponDesc
     /// Material name used for the projectile's visual, resolved through the level's material
     /// library. Hitscan weapons ignore it.
     ea::string projectileMaterial_{"accent"};
+    /// Projectile only: the radius of the shot's sphere, collision and visual alike. A small round
+    /// reads as a bullet, a big one as a shell.
+    float projectileRadius_{0.22f};
+    /// Material name of the box this weapon leaves when dropped on the ground (see World/WeaponDrop).
+    /// Empty means the default grey box.
+    ea::string dropMaterial_{};
 };
 
 /// Base class. Owned by a WeaponHolder; not a scene component.
@@ -101,6 +107,8 @@ public:
     bool IsEmpty() const { return desc_.maxAmmo_ > 0 && ammo_ <= 0; }
     /// Fill the pool. A loadout station is the only caller: resupply is a place, not a key.
     void RefillAmmo() { ammo_ = Max(desc_.maxAmmo_, 0); }
+    /// Set the pool outright, for a weapon that came out of a dropped box with ammo already spent.
+    void SetAmmo(int ammo) { ammo_ = Clamp(ammo, 0, Max(desc_.maxAmmo_, 0)); }
 
 protected:
     /// Shared bookkeeping: consumes a round and starts the cooldown. Returns false when empty.
@@ -146,6 +154,8 @@ public:
 
     /// Replace a slot. Passing an empty desc name clears it.
     void SetWeapon(unsigned slot, const WeaponDesc& desc);
+    /// Replace a slot with a weapon that has already spent some of its pool (a dropped one).
+    void SetWeapon(unsigned slot, const WeaponDesc& desc, int ammo);
     void ClearWeapons();
     void SelectSlot(unsigned slot);
     unsigned GetActiveSlot() const { return activeSlot_; }

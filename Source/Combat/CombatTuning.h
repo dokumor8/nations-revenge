@@ -19,10 +19,7 @@ namespace CombatTuning
 {
 
 /// Shared by every projectile. ///
-/// @{
-/// A projectile is a sphere of this radius, collided and drawn. Keep it in sync with the visual:
-/// a shot that looks like it missed but hit reads as broken.
-inline constexpr float ProjectileRadius = 0.22f;
+
 /// How far in front of the eye a projectile is born. Slightly more than the player capsule's radius,
 /// so a shot fired while standing against a wall does not explode in the shooter's face.
 inline constexpr float ProjectileSpawnOffset = 0.9f;
@@ -54,6 +51,7 @@ inline WeaponDesc Spinfusor()
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 10.0f;
     desc.projectileMaterial_ = "accent";
+    desc.dropMaterial_ = "dropBlue";
     return desc;
 }
 
@@ -78,6 +76,7 @@ inline WeaponDesc Chaingun()
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.5f;
     desc.projectileMaterial_ = "accent";
+    desc.dropMaterial_ = "dropGray";
     return desc;
 }
 
@@ -100,6 +99,7 @@ inline WeaponDesc GrenadeLauncher()
     desc.gravityScale_ = 1.0f;
     desc.lifetime_ = 8.0f;
     desc.projectileMaterial_ = "goal";
+    desc.dropMaterial_ = "dropRed";
     return desc;
 }
 
@@ -120,13 +120,14 @@ inline WeaponDesc LaserRifle()
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 0.0f;
     desc.projectileMaterial_ = "accent";
+    desc.dropMaterial_ = "dropGray";
     return desc;
 }
 
 /// The enemy's sidearms. Their own rows, not the player's: a PvE enemy should be a threat in numbers
 /// and a nuisance alone, so its guns do less, fire slower and spray wider than the ones in your
-/// hands. Every projectile is drawn with the "goal" material (orange) so a shot coming at you reads
-/// as one at a glance.
+/// hands. Enemy fire is colour-coded so a shot coming at you reads at a glance: small grey bullets
+/// from a chaingun, red shells that arc, orange discs from an elite's spinfusor.
 inline WeaponDesc EnemyChaingun()
 {
     WeaponDesc desc;
@@ -141,7 +142,9 @@ inline WeaponDesc EnemyChaingun()
     desc.spreadDegrees_ = 5.0f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.6f;
-    desc.projectileMaterial_ = "goal";
+    desc.projectileMaterial_ = "enemyBullet";
+    // Small and grey: a stream of bullets, not cannonballs.
+    desc.projectileRadius_ = 0.11f;
     return desc;
 }
 
@@ -160,7 +163,29 @@ inline WeaponDesc EnemyGrenadeLauncher()
     desc.range_ = 300.0f;
     desc.gravityScale_ = 1.0f;
     desc.lifetime_ = 8.0f;
+    desc.projectileMaterial_ = "enemyGrenade";
+    return desc;
+}
+
+/// The elite's gun: the player's signature disc in orange. Fast and flat, so an elite leads it onto
+/// a player whose path is predictable - the threat the elite exists to be.
+inline WeaponDesc EnemySpinfusor()
+{
+    WeaponDesc desc;
+    desc.name_ = "Enemy Spinfusor";
+    desc.fireInterval_ = 1.6f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 45.0f;
+    desc.projectileSpeed_ = 65.0f;
+    desc.splashRadius_ = 4.5f;
+    desc.knockback_ = 12.0f;
+    desc.selfDamageScale_ = 0.0f;
+    desc.range_ = 320.0f;
+    desc.spreadDegrees_ = 0.0f;
+    desc.gravityScale_ = 0.0f;
+    desc.lifetime_ = 6.0f;
     desc.projectileMaterial_ = "goal";
+    desc.projectileRadius_ = 0.28f;
     return desc;
 }
 
@@ -183,7 +208,8 @@ inline WeaponDesc HeavyCannon()
     desc.spreadDegrees_ = 0.0f;
     desc.gravityScale_ = 1.0f;
     desc.lifetime_ = 8.0f;
-    desc.projectileMaterial_ = "goal";
+    desc.projectileMaterial_ = "enemyGrenade";
+    desc.projectileRadius_ = 0.30f;
     return desc;
 }
 

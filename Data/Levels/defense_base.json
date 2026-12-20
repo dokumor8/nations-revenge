@@ -1,6 +1,6 @@
 {
   "name": "Defense Prototype",
-  "description": "Development prototype of the base-defense mode. One walled, roofed compound with a central hall and a canopy over its roof hole, sitting in dramatic terrain. Waves of enemies march the radiating valleys, fight the player, and attack the generator: hold for every wave to win, lose the generator to lose. The turrets on the walls can be manned, and the map edge is an invisible barrier.",
+  "description": "Development prototype of the base-defense mode. One walled, roofed compound with a central hall and a canopy over its roof hole, on the floor of a wide shallow bowl whose sides rise gently out to the map edge. Big waves of enemies — each several groups from different roads — walk in down the bowl, fight the player, and attack the generator: hold for every wave to win, lose the generator to lose. The turrets on the walls can be manned, and the map edge is an invisible barrier.",
 
   "spawn": { "position": [0, 4, -10], "yaw": 0 },
 
@@ -13,21 +13,21 @@
     "position": [-768, 1, -768],
     "size": 256,
     "spacing": 6,
-    "amplitude": 100,
+    "amplitude": 40,
     "octaves": 5,
     "frequency": 5.5,
     "seed": 5,
     "material": "terrain",
 
-    "site": { "position": [0, 0], "innerRadius": 230, "outerRadius": 330, "scale": 0.05 },
+    "site": { "position": [0, 0], "innerRadius": 700, "outerRadius": 800, "scale": 0.15 },
 
-    "pad": { "position": [0, 0], "size": [220, 190], "height": 1.0, "blend": 200 },
+    "pad": { "position": [0, 0], "size": [220, 190], "height": 1.0, "blend": 600 },
 
     "roads": [
-      { "points": [[100, 0], [165, -55], [245, 45], [340, -65], [450, 60], [565, -60], [670, 45], [770, -10]], "approach": [[18, 0], [0, 4]], "width": 120, "depth": 100 },
-      { "points": [[-100, 0], [-170, 60], [-250, -50], [-350, 70], [-460, -60], [-570, 60], [-680, -45], [-770, 10]], "approach": [[-18, 0], [0, 4]], "width": 120, "depth": 100 },
-      { "points": [[0, -85], [55, -165], [-45, -245], [65, -340], [-60, -450], [60, -565], [-45, -670], [10, -770]], "approach": [[0, -45], [30, -30], [30, 0], [18, 0], [0, 4]], "width": 120, "depth": 100 },
-      { "points": [[0, 85], [-60, 170], [50, 250], [-70, 350], [60, 460], [-60, 570], [45, 680], [-10, 770]], "approach": [[0, 45], [30, 30], [30, 0], [18, 0], [0, 4]], "width": 120, "depth": 100 }
+      { "points": [[100, 0], [165, -55], [245, 45], [340, -65], [450, 60], [565, -60], [670, 45], [770, -10]], "approach": [[18, 0], [0, 4]], "width": 120, "depth": 3 },
+      { "points": [[-100, 0], [-170, 60], [-250, -50], [-350, 70], [-460, -60], [-570, 60], [-680, -45], [-770, 10]], "approach": [[-18, 0], [0, 4]], "width": 120, "depth": 3 },
+      { "points": [[0, -85], [55, -165], [-45, -245], [65, -340], [-60, -450], [60, -565], [-45, -670], [10, -770]], "approach": [[0, -45], [30, -30], [30, 0], [18, 0], [0, 4]], "width": 120, "depth": 3 },
+      { "points": [[0, 85], [-60, 170], [50, 250], [-70, 350], [60, 460], [-60, 570], [45, 680], [-10, 770]], "approach": [[0, 45], [30, 30], [30, 0], [18, 0], [0, 4]], "width": 120, "depth": 3 }
     ]
   },
 
@@ -59,24 +59,15 @@
 
   "generator": { "name": "Generator", "position": [0, 5, 10], "size": [5, 5, 5], "health": 4000 },
 
-  "waveDefaults": { "stagger": 0.6, "spawnDistance": 170, "spawnSpread": 30 },
+  "waveDefaults": { "stagger": 0.6, "spawnDistance": 330, "spawnSpread": 30 },
 
   "waves": [
-    { "at": 6,   "from": "east",  "count": 5 },
-    { "at": 20,  "from": "west",  "count": 1, "type": "heavy" },
-    { "at": 22,  "from": "west",  "count": 4 },
-    { "at": 40,  "from": "south", "count": 6 },
-    { "at": 46,  "from": "north", "count": 4, "weapon": "grenade" },
-    { "at": 62,  "from": "east",  "count": 6 },
-    { "at": 62,  "from": "west",  "count": 6 },
-    { "at": 85,  "from": "south", "count": 8 },
-    { "at": 90,  "from": "north", "count": 8, "weapon": "grenade" },
-    { "at": 108, "from": "east",  "count": 1, "type": "heavy" },
-    { "at": 110, "from": "west",  "count": 1, "type": "heavy" },
-    { "at": 132, "from": "south", "count": 10 },
-    { "at": 137, "from": "north", "count": 10, "weapon": "grenade" },
-    { "at": 158, "from": "east",  "count": 2, "type": "heavy", "stagger": 5 },
-    { "at": 163, "from": "west",  "count": 2, "type": "heavy", "stagger": 5 }
+    { "at": 8,   "groups": [ { "from": "east",  "count": 3 }, { "from": "west",  "count": 3 } ] },
+    { "at": 70,  "groups": [ { "from": "south", "count": 4, "weapon": "chaingun" }, { "from": "north", "count": 3, "weapon": "grenade" } ] },
+    { "at": 125, "groups": [ { "from": "east",  "count": 2, "type": "elite" }, { "from": "west",  "count": 2, "type": "elite" }, { "from": "south", "count": 3 } ] },
+    { "at": 180, "groups": [ { "from": "north", "count": 1, "type": "heavy" }, { "from": "east",  "count": 4, "weapon": "grenade" } ] },
+    { "at": 245, "groups": [ { "from": "west",  "count": 3, "type": "elite" }, { "from": "south", "count": 4 }, { "from": "north", "count": 4 } ] },
+    { "at": 310, "groups": [ { "from": "east",  "count": 2, "type": "heavy", "stagger": 5 }, { "from": "west",  "count": 2, "type": "heavy", "stagger": 5 }, { "from": "south", "count": 3, "type": "elite" }, { "from": "north", "count": 4, "weapon": "grenade" } ] }
   ],
 
   "boxes": [

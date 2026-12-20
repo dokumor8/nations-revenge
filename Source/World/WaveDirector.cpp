@@ -8,11 +8,23 @@
 #include <Urho3D/Scene/Node.h>
 #include <Urho3D/Scene/Scene.h>
 
+#include "Core/MaterialLibrary.h"
 #include "World/Enemy.h"
 #include "World/LevelDesc.h"
 
 namespace Nr
 {
+
+namespace
+{
+
+/// Heavy stats. A tank is a wall that walks: much more health, slower than a trooper, and with the
+/// same long sight range so it notices the player as soon as the line opens up.
+constexpr float HeavyHealth = 320.0f;
+constexpr float HeavySpeed = 2.6f;
+constexpr float HeavySightRange = 70.0f;
+
+}
 
 WaveDirector::WaveDirector(Context* context)
     : Object(context)
@@ -20,13 +32,12 @@ WaveDirector::WaveDirector(Context* context)
 }
 
 void WaveDirector::Setup(Scene* scene, Node* generator, const ea::vector<EnemyPath>& paths,
-    const WaveSchedule& schedule, Material* enemyMaterial)
+    const WaveSchedule& schedule)
 {
     scene_ = scene;
     generator_ = generator;
     paths_ = paths;
     schedule_ = schedule;
-    enemyMaterial_ = enemyMaterial;
 
     complete_ = false;
     allSpawned_ = false;
@@ -36,17 +47,24 @@ void WaveDirector::Setup(Scene* scene, Node* generator, const ea::vector<EnemyPa
     diagnosticTimer_ = 5.0f;
 
     states_.clear();
-    for (unsigned i = 0; i < schedule_.waves_.size(); ++i)
+    unsigned ordinal = 0;
+    for (const WaveDesc& wave : schedule_.waves_)
     {
-        const WaveDesc& wave = schedule_.waves_[i];
         WaveState state;
-        state.pathIndex_ = ResolvePath(i, wave.from_);
-        state.stagger_ = wave.stagger_ >= 0.0f ? wave.stagger_ : schedule_.defaultStagger_;
+        for (const WaveGroupDesc& group : wave.groups_)
+        {
+            GroupState gs;
+            gs.pathIndex_ = ResolvePath(ordinal++, group.from_);
+            gs.count_ = group.count_;
+            gs.stagger_ = group.stagger_ >= 0.0f ? group.stagger_ : schedule_.defaultStagger_;
+            gs.nextSpawnAt_ = wave.at_ + group.delay_;
+            state.groups_.push_back(gs);
+        }
         states_.push_back(state);
     }
 }
 
-unsigned WaveDirector::ResolvePath(unsigned waveIndex, const ea::string& from) const
+unsigned WaveDirector::ResolvePath(unsigned ordinal, const ea::string& from) const
 {
     if (paths_.empty())
         return 0;
@@ -67,13 +85,13 @@ unsigned WaveDirector::ResolvePath(unsigned waveIndex, const ea::string& from) c
                 matches.push_back(p);
         }
         if (!matches.empty())
-            return matches[waveIndex % matches.size()];
+            return matches[ordinal % matches.size()];
 
-        URHO3D_LOGWARNING("Wave {} wants '{}' but the level has no such road; using the next road in order",
-            waveIndex + 1, from.c_str());
+        URHO3D_LOGWARNING("A wave wants to come from '{}' but the level has no such road; using the next road in order",
+            from.c_str());
     }
 
-    return waveIndex % paths_.size();
+    return ordinal % paths_.size();
 }
 
 float WaveDirector::GetTimeToNextWave() const
@@ -113,8 +131,8 @@ void WaveDirector::Update(float timeStep)
     const int total = (int)schedule_.waves_.size();
     bool allDone = true;
 
-    // Each wave runs its own timeline against the mission clock, so two waves can be on the field
-    // together when the script says they arrive together.
+    // Every group runs its own timeline against the mission clock, so the groups of one wave arrive
+    // together from several directions, and two waves can be on the field at once.
     for (unsigned i = 0; i < states_.size(); ++i)
     {
         const WaveDesc& wave = schedule_.waves_[i];
@@ -129,28 +147,40 @@ void WaveDirector::Update(float timeStep)
             }
 
             state.started_ = true;
-            state.spawned_ = 0;
-            state.nextSpawnAt_ = wave.at_;
             ++wavesStarted_;
 
-            const ea::string& direction = paths_[state.pathIndex_].direction_;
-            const bool heavyWave = wave.type_ == "heavy";
-            URHO3D_LOGINFO("Wave {} of {} from the {} ({} enemies, {})", i + 1, total,
-                direction.c_str(), wave.count_, heavyWave ? "heavy" : wave.weapon_.c_str());
+            ea::string directions;
+            int enemyCount = 0;
+            for (const GroupState& group : state.groups_)
+            {
+                const ea::string& direction = paths_[group.pathIndex_].direction_;
+                if (directions.find(direction) == ea::string::npos)
+                {
+                    if (!directions.empty())
+                        directions += ", ";
+                    directions += direction;
+                }
+                enemyCount += group.count_;
+            }
 
+            URHO3D_LOGINFO("Wave {} of {} — {} ({} enemies)", i + 1, total, directions.c_str(), enemyCount);
             if (wave.announce_ && onWaveStarted)
-                onWaveStarted(direction, i + 1, total);
+                onWaveStarted(directions, i + 1, total);
         }
 
-        while (state.spawned_ < wave.count_ && elapsed_ >= state.nextSpawnAt_)
+        for (unsigned g = 0; g < state.groups_.size(); ++g)
         {
-            SpawnOne(state.pathIndex_, wave.weapon_, wave.type_, state.spawned_);
-            ++state.spawned_;
-            state.nextSpawnAt_ += state.stagger_;
+            GroupState& group = state.groups_[g];
+            const WaveGroupDesc& desc = wave.groups_[g];
+            while (group.spawned_ < group.count_ && elapsed_ >= group.nextSpawnAt_)
+            {
+                SpawnOne(group.pathIndex_, desc.weapon_, desc.type_, group.spawned_);
+                ++group.spawned_;
+                group.nextSpawnAt_ += group.stagger_;
+            }
+            if (group.spawned_ < group.count_)
+                allDone = false;
         }
-
-        if (state.spawned_ < wave.count_)
-            allDone = false;
     }
 
     allSpawned_ = allDone;
@@ -173,17 +203,6 @@ void WaveDirector::Update(float timeStep)
     }
 }
 
-namespace
-{
-
-/// Heavy stats. A tank is a wall that walks: much more health, slower than a trooper, and with the
-/// same long sight range so it notices the player as soon as the line opens up.
-constexpr float HeavyHealth = 320.0f;
-constexpr float HeavySpeed = 2.6f;
-constexpr float HeavySightRange = 70.0f;
-
-}
-
 void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const ea::string& type,
     int ordinal)
 {
@@ -193,7 +212,12 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
     const EnemyPath& path = paths_[pathIndex];
 
     EnemyDesc desc;
-    if (type == "heavy")
+    if (type == "elite")
+    {
+        desc.kind_ = EnemyKind::Elite;
+        desc.weapon_ = EnemyWeapon::Spinfusor;
+    }
+    else if (type == "heavy")
     {
         desc.kind_ = EnemyKind::Heavy;
         desc.weapon_ = EnemyWeapon::HeavyCannon;
@@ -210,7 +234,7 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
         // with but is still mostly small arms.
         desc.weapon_ = (ordinal % 3 == 2) ? EnemyWeapon::GrenadeLauncher : EnemyWeapon::Chaingun;
 
-    // A random point in the spawn area: a disc around the road's spawn centre, so a wave comes out
+    // A random point in the spawn area: a disc around the road's spawn centre, so a group comes out
     // of a patch of ground instead of off a single point in single file.
     Vector3 spawn = path.spawnCentre_;
     const float spread = schedule_.spawnSpread_;
@@ -228,7 +252,12 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
     for (const Vector3& point : path.route_)
         route.push_back(point);
 
-    CreateEnemy(scene_, desc, route, generator_, enemyMaterial_.Get());
+    // Rookies are pale orange, elites and heavies darker.
+    Material* body = nullptr;
+    if (auto* materials = GetSubsystem<MaterialLibrary>())
+        body = materials->Get(desc.kind_ == EnemyKind::Rookie ? "enemyRookie" : "enemyElite");
+
+    CreateEnemy(scene_, desc, route, generator_, body);
 }
 
 int WaveDirector::CountLiveEnemies() const
@@ -338,4 +367,3 @@ ea::vector<EnemyPath> BuildEnemyPaths(const LevelDesc& level, float spawnDistanc
 }
 
 }
-

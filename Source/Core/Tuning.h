@@ -170,6 +170,23 @@ inline constexpr float HealPackPickupRadius = 2.2f;
 /// Fraction of the player's maximum health a heal pack restores (as healing cap).
 inline constexpr float HealPackFraction = 0.10f;
 
+/// Dropped weapons. ///
+
+/// Share of a weapon's full ammo pool a dropped box carries (a third: 100 chaingun, 8 spinfusor).
+inline constexpr float WeaponDropFraction = 1.0f / 3.0f;
+/// How long a dropped weapon box stays in the world, in seconds (five minutes).
+inline constexpr float WeaponDropLifetime = 300.0f;
+/// How close the player must come to a box of a different weapon for it to swap into their hands.
+inline constexpr float WeaponDropPickupRadius = 2.2f;
+/// How close the player must be to a box of a weapon they already carry for it to refill them.
+inline constexpr float WeaponDropRefillRadius = 1.2f;
+
+/// Enemy aim. ///
+
+/// Reaction lag of a rookie: it aims where the player was this many seconds ago. With flight time
+/// on top, that is the lead a fast-moving player outruns.
+inline constexpr float RookieAimDelay = 0.2f;
+
 /// Gun emplacements. ///
 
 /// How close the player's eye has to be to a turret's to climb in, and how much height difference

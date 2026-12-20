@@ -259,7 +259,7 @@ public:
         {
             PhysicsRaycastResult result;
             physics->RaycastSingle(result, Ray(travelledFrom, step / distance),
-                distance + CombatTuning::ProjectileRadius, hitMask_);
+                distance + desc_.projectileRadius_, hitMask_);
             if (result.body_)
             {
                 Detonate(result.body_->GetNode(), result.position_);
@@ -388,7 +388,7 @@ Node* SpawnProjectile(const WeaponContext& context, const WeaponDesc& desc, unsi
 
     auto* cache = scene->GetContext()->GetSubsystem<ResourceCache>();
     Node* visual = node->CreateChild("Visual");
-    visual->SetScale(Vector3::ONE * (CombatTuning::ProjectileRadius * 2.0f));
+    visual->SetScale(Vector3::ONE * (desc.projectileRadius_ * 2.0f));
     auto* model = visual->CreateComponent<StaticModel>();
     model->SetModel(cache->GetResource<Model>("Models/Sphere.mdl"));
     // Resolved through the level's material library, so a shot is made of the same stuff as the
@@ -417,7 +417,7 @@ Node* SpawnProjectile(const WeaponContext& context, const WeaponDesc& desc, unsi
     body->SetCollisionLayerAndMask(Layer::Projectile, resolvedMask);
 
     auto* shape = node->CreateComponent<CollisionShape>();
-    shape->SetSphere(CombatTuning::ProjectileRadius * 2.0f);
+    shape->SetSphere(desc.projectileRadius_ * 2.0f);
 
     // The type is registered on first use rather than from a RegisterObject() the fixed interface
     // does not declare. IsReflected keeps a second registration (which the engine logs as an error)

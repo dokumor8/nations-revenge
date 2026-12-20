@@ -3,6 +3,7 @@
 #include <Urho3D/Core/CoreEvents.h>
 
 #include "World/HealPack.h"
+#include "World/WeaponDrop.h"
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Model.h>
 #include <Urho3D/Graphics/StaticModel.h>
@@ -66,6 +67,26 @@ Vector3 BallisticDirection(const Vector3& origin, const Vector3& target, float s
     return (flat * cosf(angle) + Vector3::UP * sinf(angle)).Normalized();
 }
 
+/// The player's copy of the gun a dead enemy leaves behind. A heavy's cannon has no player row and
+/// is left on the tank; the three hand weapons drop as the player's own versions of themselves.
+bool DroppedWeaponFor(EnemyWeapon weapon, WeaponDesc& out)
+{
+    switch (weapon)
+    {
+    case EnemyWeapon::Chaingun:
+        out = CombatTuning::Chaingun();
+        return true;
+    case EnemyWeapon::GrenadeLauncher:
+        out = CombatTuning::GrenadeLauncher();
+        return true;
+    case EnemyWeapon::Spinfusor:
+        out = CombatTuning::Spinfusor();
+        return true;
+    default:
+        return false;
+    }
+}
+
 }
 
 Enemy::Enemy(Context* context)
@@ -127,6 +148,7 @@ void Enemy::Start()
         if (!players.empty())
             player_ = players.front();
     }
+    playerHealth_ = player_ ? player_->GetComponent<Health>() : nullptr;
 }
 
 bool Enemy::IsAlive() const
@@ -266,14 +288,13 @@ Vector3 Enemy::AimAt(const Vector3& target)
     return BallisticDirection(eye, target, projectileSpeed_, gravity);
 }
 
-void Enemy::ShootAt(Node* target, bool lead)
+void Enemy::ShootAt(Node* target)
 {
     if (!holder_ || !target)
         return;
 
     const bool atPlayer = target == player_.Get();
-    const Vector3 targetPoint = atPlayer ? (lead ? PlayerLeadPoint() : PlayerAimPoint())
-                                         : target->GetWorldPosition();
+    const Vector3 targetPoint = atPlayer ? AimPointFor(PlayerAimPoint()) : target->GetWorldPosition();
     const Vector3 direction = AimAt(targetPoint);
 
     // The mask follows the target: the player is on the Player layer, the generator on Enemy. A
@@ -287,17 +308,22 @@ void Enemy::ShootAt(Node* target, bool lead)
         node_->SetRotation(Quaternion(atan2f(flat.x_, flat.z_) / M_DEGTORAD, Vector3::UP));
 }
 
-Vector3 Enemy::PlayerLeadPoint() const
+Vector3 Enemy::AimPointFor(const Vector3& base) const
 {
-    Vector3 point = PlayerAimPoint();
     auto* controller = player_ ? player_->GetComponent<PlayerController>() : nullptr;
     if (!controller || projectileSpeed_ <= 0.0f)
-        return point;
+        return base;
 
-    // Aim where the player will be when the shot arrives: a gun that aims at a moving player only
-    // hits one who stands still.
-    const float flight = (point - Eye()).Length() / projectileSpeed_;
-    return point + controller->GetMeasuredVelocity() * flight;
+    const Vector3 velocity = controller->GetMeasuredVelocity();
+    if (desc_.kind_ == EnemyKind::Rookie)
+        // A rookie aims at where the player was when it first acquired them and does not re-aim as
+        // they move faster than its hand: minus the reaction lag, so a fast player outruns the shot.
+        return base - velocity * Tuning::RookieAimDelay;
+
+    // An elite (and the heavy) leads the shot to where the player will be when it arrives: a player
+    // holding one line through the air is exactly what that is good at.
+    const float flight = (base - Eye()).Length() / projectileSpeed_;
+    return base + velocity * flight;
 }
 
 void Enemy::HoldFire()
@@ -328,9 +354,16 @@ void Enemy::FixedUpdate(float timeStep)
             body->SetCollisionLayerAndMask(0, 0);
         const float yaw = node_->GetRotation().EulerAngles().y_;
         node_->SetRotation(Quaternion(yaw, Vector3::UP) * Quaternion(0.0f, 0.0f, -88.0f));
-        // Every dead enemy leaves one heal pack where it fell.
+        // Every dead enemy leaves a heal pack where it fell, and its gun as a box (the heavy's
+        // cannon stays on the tank: it is not something the player carries).
         if (Scene* scene = node_->GetScene())
+        {
             SpawnHealPack(scene, node_->GetWorldPosition());
+            WeaponDesc dropped;
+            if (DroppedWeaponFor(desc_.weapon_, dropped))
+                SpawnWeaponDrop(scene, node_->GetWorldPosition(), dropped,
+                    Max(1, (int)(dropped.maxAmmo_ * Tuning::WeaponDropFraction)));
+        }
         return;
     }
 
@@ -356,7 +389,10 @@ void Enemy::FixedUpdate(float timeStep)
         alert_ = Max(0.0f, alert_ - timeStep);
     }
 
-    const bool visible = player_ && CanSee(PlayerAimPoint());
+    // A dead player is not a target: while the player waits out the respawn they are ignored, and
+    // an enemy at the generator goes back to it instead of shooting a body.
+    const bool playerUp = player_ && playerHealth_ && playerHealth_->IsAlive();
+    const bool visible = playerUp && CanSee(PlayerAimPoint());
 
     // At the generator: shoot it, and turn on the player while hurt or standing close enough to be
     // in the way.
@@ -364,7 +400,7 @@ void Enemy::FixedUpdate(float timeStep)
     {
         const bool inTheWay = visible && (alert_ > 0.0f ||
             (player_->GetWorldPosition() - node_->GetWorldPosition()).Length() <= desc_.guardRange_);
-        ShootAt(inTheWay ? player_.Get() : generator_, inTheWay);
+        ShootAt(inTheWay ? player_.Get() : generator_);
         return;
     }
 
@@ -395,7 +431,7 @@ void Enemy::FixedUpdate(float timeStep)
             HoldFire();
             break;
         }
-        ShootAt(player_, true);
+        ShootAt(player_);
         Strafe(timeStep);
         phaseTimer_ -= timeStep;
         if (phaseTimer_ <= 0.0f)
@@ -459,7 +495,7 @@ void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible)
             lostSightTimer_ = 0.0f;
         if (visible)
         {
-            ShootAt(player_, true);
+            ShootAt(player_);
             lostSightTimer_ = 0.0f;
         }
         else
@@ -480,7 +516,7 @@ void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible)
         {
             heavyPhase_ = HeavyPhase::Engaging;
             lostSightTimer_ = 0.0f;
-            ShootAt(player_, true);
+            ShootAt(player_);
         }
         else
         {
@@ -596,6 +632,8 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
     WeaponDesc weapon = CombatTuning::EnemyChaingun();
     if (desc.weapon_ == EnemyWeapon::GrenadeLauncher)
         weapon = CombatTuning::EnemyGrenadeLauncher();
+    else if (desc.weapon_ == EnemyWeapon::Spinfusor)
+        weapon = CombatTuning::EnemySpinfusor();
     else if (desc.weapon_ == EnemyWeapon::HeavyCannon)
         weapon = CombatTuning::HeavyCannon();
     holder->SetWeapon(0, weapon);

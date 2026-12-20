@@ -47,6 +47,7 @@
 #include "Ui/StationMenu.h"
 #include "World/Enemy.h"
 #include "World/HealPack.h"
+#include "World/WeaponDrop.h"
 #include "World/Structure.h"
 #include "World/WaveDirector.h"
 #include "World/Turret.h"
@@ -102,6 +103,7 @@ void Game::Start()
     EnsureRegistered<Structure>(context_);
     EnsureRegistered<Enemy>(context_);
     EnsureRegistered<HealPack>(context_);
+    EnsureRegistered<WeaponDrop>(context_);
     EnsureRegistered<WeaponHolder>(context_);
     EnsureRegistered<Turret>(context_);
 
@@ -196,11 +198,10 @@ void Game::StartLevel(const ea::string& levelPath)
         const WaveSchedule& waveSchedule = level_.waves_;
         waves_ = MakeShared<WaveDirector>(context_);
         waves_->Setup(scene_, generator_->GetNode(),
-            BuildEnemyPaths(level_, waveSchedule.spawnDistance_), waveSchedule,
-            materials_->Get("goal"));
-        waves_->onWaveStarted = [this](const ea::string& direction, int wave, int total)
+            BuildEnemyPaths(level_, waveSchedule.spawnDistance_), waveSchedule);
+        waves_->onWaveStarted = [this](const ea::string& directions, int wave, int total)
         {
-            Alert(Format("Enemy wave %d of %d from the %s", wave, total, direction.c_str()));
+            Alert(Format("Enemy wave %d of %d — %s", wave, total, directions.c_str()));
         };
         waves_->onCompleted = [this]() { WinMission(); };
     }

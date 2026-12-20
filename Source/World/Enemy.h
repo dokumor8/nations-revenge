@@ -36,14 +36,19 @@ enum class EnemyWeapon
 {
     Chaingun,
     GrenadeLauncher,
+    Spinfusor,
     HeavyCannon,
 };
 
-/// Which body and behaviour an enemy uses. Chosen by data per wave.
+/// Which body and behaviour an enemy uses. Chosen by data per group.
 enum class EnemyKind
 {
-    /// Stops to duel the player, then ignores them for a while as it walks on.
-    Trooper,
+    /// A rookie: cheap, many, and it aims where the player was a moment ago, so a fast player
+    /// outruns its lead.
+    Rookie,
+    /// An elite: same body, darker, carries a spinfusor and leads its shots properly - it can hit
+    /// a player flying a predictable line.
+    Elite,
     /// Slow walking tank: never stops, ignores the player until teased or hurt, then fires on the move.
     Heavy,
 };
@@ -51,7 +56,7 @@ enum class EnemyKind
 /// Everything that distinguishes one enemy from another.
 struct EnemyDesc
 {
-    EnemyKind kind_{EnemyKind::Trooper};
+    EnemyKind kind_{EnemyKind::Rookie};
     EnemyWeapon weapon_{EnemyWeapon::Chaingun};
     float health_{60.0f};
     /// Walking speed in metres per second. Slower than the player, on purpose.
@@ -140,14 +145,16 @@ private:
     /// Point the weapon at a world point and decide whether to fire. Returns the direction used.
     Vector3 AimAt(const Vector3& target);
     /// At the player, or at the generator.
-    void ShootAt(Node* target, bool lead = false);
+    void ShootAt(Node* target);
     void HoldFire();
     bool CanSee(const Vector3& target) const;
     Vector3 OnGround(const Vector3& position) const;
     Vector3 Eye() const;
     Vector3 PlayerAimPoint() const;
-    /// Where the player will be when a shot fired now arrives.
-    Vector3 PlayerLeadPoint() const;
+    /// Where this enemy aims when it shoots at the player: a rookie aims at where the player was
+    /// Tuning::RookieAimDelay seconds ago, an elite (and the heavy) leads the shot to where the
+    /// player will be when it arrives.
+    Vector3 AimPointFor(const Vector3& base) const;
 
     EnemyDesc desc_;
     ea::vector<Vector3> route_;
@@ -179,6 +186,8 @@ private:
     WeakPtr<Health> health_;
     WeakPtr<WeaponHolder> holder_;
     WeakPtr<Node> player_;
+    /// The player's hit points, to notice when they are down: a dead player is not a target.
+    WeakPtr<Health> playerHealth_;
     WeakPtr<Node> generator_;
     /// The weapon in hand, cached for its projectile speed when solving a grenade arc.
     float projectileSpeed_{};

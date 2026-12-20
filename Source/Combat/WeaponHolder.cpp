@@ -48,6 +48,13 @@ void WeaponHolder::SetWeapon(unsigned slot, const WeaponDesc& desc)
         slots_[slot] = MakeShared<HitscanWeapon>(context_, desc);
 }
 
+void WeaponHolder::SetWeapon(unsigned slot, const WeaponDesc& desc, int ammo)
+{
+    SetWeapon(slot, desc);
+    if (slot < slots_.size() && slots_[slot])
+        slots_[slot]->SetAmmo(ammo);
+}
+
 void WeaponHolder::ClearWeapons()
 {
     for (SharedPtr<Weapon>& weapon : slots_)

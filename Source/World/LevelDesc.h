@@ -88,24 +88,32 @@ struct GeneratorDesc
     float health_{400.0f};
 };
 
-/// One wave, written by hand in the level file. The schedule is a list of these, each with its own
-/// time, so the author places beats on a timeline instead of a formula deciding for them.
-struct WaveDesc
+/// One group of enemies inside a wave: a direction, a count, and what they carry.
+struct WaveGroupDesc
 {
-    /// Seconds from the start of the mission to this wave's first enemy.
-    float at_{};
-    /// Which approach to use: "east", "west", "north" or "south". Empty means the next road in
-    /// order, which is what a level that did not care would get from the old formula.
+    /// Which approach: "east", "west", "north" or "south". Empty means the next road in order.
     ea::string from_;
     int count_{1};
-    /// "mixed" (every third enemy carries the grenade launcher), "chaingun" or "grenade".
+    /// "mixed" (every third enemy carries the grenade launcher), "chaingun" or "grenade". Ignored by
+    /// elites (spinfusor) and heavies (heavy cannon).
     ea::string weapon_{"mixed"};
-    /// Which body this wave spawns: "trooper" (default) or "heavy". Heavy waves ignore weapon_.
-    ea::string type_{"trooper"};
-    /// Seconds between two enemies of this wave. Negative means the schedule's default.
+    /// Which enemy: "" or "rookie" (default), "elite", or "heavy".
+    ea::string type_;
+    /// Seconds between two enemies of this group. Negative means the schedule's default.
     float stagger_{-1.0f};
-    /// Whether this wave gets an alert line. A trickle of one or two should stay quiet.
+    /// Seconds after the start of the wave before this group's first enemy appears.
+    float delay_{};
+};
+
+/// One wave — a big wave: everything that arrives together. The breather is the gap to the next
+/// wave; several groups can come from different directions at the same time.
+struct WaveDesc
+{
+    /// Seconds from the start of the mission to this wave's first group.
+    float at_{};
+    /// Whether this wave gets an alert line. A small wave can stay quiet.
     bool announce_{true};
+    ea::vector<WaveGroupDesc> groups_;
 };
 
 /// The wave schedule. Level data, because "how the enemies come" is the level's shape as much as its

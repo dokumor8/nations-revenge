@@ -1,9 +1,9 @@
 //
 // Waves of enemies, and the win condition.
 //
-// The director owns the schedule, not the enemies: the level file lists waves with their times and
-// directions (see WaveSchedule), the director announces and spawns them, and waits for the field to
-// clear. Losing is the generator's business, not this class's.
+// The director owns the schedule, not the enemies: the level file lists waves, each made of groups
+// (see WaveSchedule), the director announces and spawns them and waits for the field to clear.
+// Losing is the generator's business, not this class's.
 //
 #pragma once
 
@@ -19,7 +19,6 @@
 
 namespace Urho3D
 {
-class Material;
 class Node;
 class Scene;
 }
@@ -51,12 +50,12 @@ public:
     explicit WaveDirector(Context* context);
 
     void Setup(Scene* scene, Node* generator, const ea::vector<EnemyPath>& paths,
-        const WaveSchedule& schedule, Material* enemyMaterial);
+        const WaveSchedule& schedule);
 
     /// Advance the schedule. Call once per frame.
     void Update(float timeStep);
 
-    /// True once every wave has spawned and every enemy is dead or gone: the win condition.
+    /// True once every group of every wave has spawned and every enemy is dead or gone: the win condition.
     bool IsComplete() const { return complete_; }
     /// Waves whose first enemy has appeared so far.
     int GetWavesStarted() const { return wavesStarted_; }
@@ -66,24 +65,30 @@ public:
     /// Enemies alive in the scene right now.
     int GetLiveEnemies() const { return liveEnemies_; }
 
-    /// Direction name and wave number when an announced wave starts. Unannounced waves skip this.
-    ea::function<void(const ea::string& direction, int wave, int total)> onWaveStarted;
+    /// The directions a wave comes from ("east, west") and its number when an announced wave starts.
+    ea::function<void(const ea::string& directions, int wave, int total)> onWaveStarted;
     /// Called once, when the last enemy of the last wave is gone.
     ea::function<void()> onCompleted;
 
 private:
-    /// Where one wave is in its own timeline. Times are measured against the mission clock, so two
-    /// waves (or more) can be on the field together without any of them waiting for another.
-    struct WaveState
+    /// Where one group is in its own timeline. Times are measured against the mission clock, so the
+    /// groups of a wave — and the next wave — can be on the field together.
+    struct GroupState
     {
         unsigned pathIndex_{};
-        bool started_{};
+        int count_{};
         int spawned_{};
         float nextSpawnAt_{};
         float stagger_{};
     };
 
-    unsigned ResolvePath(unsigned waveIndex, const ea::string& from) const;
+    struct WaveState
+    {
+        bool started_{};
+        ea::vector<GroupState> groups_;
+    };
+
+    unsigned ResolvePath(unsigned ordinal, const ea::string& from) const;
     void SpawnOne(unsigned pathIndex, const ea::string& weapon, const ea::string& type, int ordinal);
     int CountLiveEnemies() const;
     /// Log how the waves are progressing. A headless run is otherwise blind to it, and "are they
@@ -95,7 +100,6 @@ private:
     ea::vector<EnemyPath> paths_;
     WaveSchedule schedule_;
     ea::vector<WaveState> states_;
-    SharedPtr<Material> enemyMaterial_;
 
     /// Seconds since the level started playing.
     float elapsed_{};

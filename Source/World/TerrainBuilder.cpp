@@ -109,9 +109,11 @@ float CarveAt(const TerrainDesc& desc, float worldX, float worldZ)
 
 /// How strongly the flat pad applies at a world position: 1 inside it, falling to 0 across the blend.
 ///
-/// A cosine skirt for the same reason the carve uses one. This is the only join between a base and
-/// the hills around it, and a linear or hard-edged one leaves a crease the character catches on when
-/// arriving at speed.
+/// A quadratic skirt (1 - t^2): with the pad lerp this makes the ground outside the pad rise as a
+/// convex bowl wall - nearly flat at the pad edge, steepest at the far end. A cosine wall was
+/// S-shaped, and its flat top (the rim) hid everything beyond it from a player standing in the
+/// base; a convex wall keeps the whole bowl in view. It also has zero slope at the pad edge, so
+/// there is no crease where the flat pad meets the hillside.
 float PadWeightAt(const TerrainDesc& desc, float worldX, float worldZ)
 {
     if (!desc.pad_)
@@ -127,7 +129,7 @@ float PadWeightAt(const TerrainDesc& desc, float worldX, float worldZ)
         return 0.0f;
 
     const float t = outside / desc.padBlend_;
-    return 0.5f * (1.0f + cosf(t * M_PI));
+    return 1.0f - t * t;
 }
 
 /// The fraction of the terrain's full relief kept at a world position. 1 means untouched, siteScale_
