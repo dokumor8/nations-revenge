@@ -44,6 +44,18 @@ void HudMessages::Start()
     alertText_->SetTextEffect(TE_SHADOW);
     alertText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.85f));
 
+    // The interaction prompt. Unlike an alert it is owned by whoever is looking at something, and
+    // it lives at the bottom of the screen where the eyes are not.
+    prompt_ = ui->GetRoot()->CreateChild<Text>();
+    prompt_->SetFont(font, 18);
+    prompt_->SetAlignment(HA_CENTER, VA_BOTTOM);
+    prompt_->SetTextAlignment(HA_CENTER);
+    prompt_->SetPosition(0, -64);
+    prompt_->SetColor(Color(0.95f, 0.98f, 1.0f));
+    prompt_->SetTextEffect(TE_SHADOW);
+    prompt_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.85f));
+    prompt_->SetVisible(false);
+
     // The mission banner lives in the middle and only appears when the run is over.
     banner_ = ui->GetRoot()->CreateChild<Text>();
     banner_->SetFont(font, 40);
@@ -70,6 +82,16 @@ void HudMessages::Add(const ea::string& text, float seconds)
         entries_.erase(entries_.begin());
 
     Rebuild();
+}
+
+void HudMessages::SetPrompt(const ea::string& text)
+{
+    if (!prompt_ || text == promptText_)
+        return;
+
+    promptText_ = text;
+    prompt_->SetText(text);
+    prompt_->SetVisible(!text.empty());
 }
 
 void HudMessages::SetBanner(const ea::string& text)

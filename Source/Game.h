@@ -35,6 +35,7 @@ class MetricsRunner;
 class Minimap;
 class PlayerController;
 class PlayerHud;
+class EnemyHealthBars;
 class RepairPack;
 class ScriptedInputSource;
 class StationMenu;
@@ -158,6 +159,8 @@ private:
     void FireTestShot(const Vector3& direction);
     /// The station prompt, the loadout menu, and the handover of input between the two of them.
     void UpdateStationMenu();
+    /// Health bars over enemies that were hit recently or are under the crosshair.
+    void UpdateEnemyBars();
     /// Turret mounts: the use key climbs into a turret within reach, and climbs out again.
     void UpdateTurret(float timeStep);
     void MountTurret(Turret* turret);
@@ -215,6 +218,8 @@ private:
     SharedPtr<DebugOverlay> overlay_;
     /// The player-facing HUD: health and jetpack fuel bars. Shown instead of the debug readout.
     SharedPtr<PlayerHud> playerHud_;
+    /// Health bars floating above enemies. Shown in both HUD modes: it is battlefield information.
+    SharedPtr<EnemyHealthBars> enemyBars_;
     /// True while the tuning readout is the one on screen.
     bool hudDebug_{};
     SharedPtr<StationMenu> menu_;
@@ -241,10 +246,6 @@ private:
     ea::vector<Turret*> turrets_;
     Turret* mountedTurret_{};
     bool previousTurretUse_{};
-    /// True once the "E - climb into the turret" line has been shown for the current turret.
-    bool nearTurretPrompted_{};
-    /// Seconds before the turret prompt may be shown again.
-    float turretPromptCooldown_{};
     /// Zoom state while mounted, and how long the mouse button has disagreed with it.
     bool turretZoomed_{};
     float zoomHold_{};
@@ -253,6 +254,8 @@ private:
     /// True while the player is down and waiting out the respawn timer.
     bool playerDown_{};
     float respawnTimer_{};
+    /// Health at the end of the last frame, for one log line per hit.
+    float lastHealthSeen_{-1.0f};
     LevelDesc level_;
     ea::string title_;
 

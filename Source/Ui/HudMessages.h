@@ -36,6 +36,9 @@ public:
 
     /// Push an alert line. It fades after its own time; older lines are pushed down the list.
     void Add(const ea::string& text, float seconds = 6.0f);
+    /// The persistent interaction prompt (\"E — climb into the turret\"). Shown while the text is
+    /// non-empty; an empty string hides it. Not an alert: nothing times it out.
+    void SetPrompt(const ea::string& text);
     /// The big centred line for a finished mission. An empty string clears it.
     void SetBanner(const ea::string& text);
 
@@ -51,8 +54,10 @@ private:
     void Rebuild();
 
     ea::vector<Entry> entries_;
+    ea::string promptText_;
     SharedPtr<UIElement> alertPanel_;
     SharedPtr<Text> alertText_;
+    SharedPtr<Text> prompt_;
     SharedPtr<Text> banner_;
 };
 

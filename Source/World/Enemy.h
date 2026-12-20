@@ -48,8 +48,7 @@ enum class EnemyKind
     Heavy,
 };
 
-/// Everything that distinguishes one enemy from another. Three forms, expanded by data, as the
-/// design asks.
+/// Everything that distinguishes one enemy from another.
 struct EnemyDesc
 {
     EnemyKind kind_{EnemyKind::Trooper};
@@ -59,9 +58,18 @@ struct EnemyDesc
     float speed_{5.5f};
     /// How far it can notice the player, line of sight permitting.
     float sightRange_{70.0f};
-    /// How long it stands and shoots at the player, then how long it ignores them and moves.
+    /// Trooper: how long it stands and shoots at the player, then how long it ignores them and walks.
     float fireSeconds_{3.0f};
-    float moveSeconds_{7.0f};
+    float moveSeconds_{5.0f};
+    /// Trooper: how fast and how far it shuffles sideways while firing, so it is not a standing
+    /// target. Zero speed turns the shuffle off.
+    float strafeSpeed_{2.2f};
+    float strafeRange_{3.0f};
+    /// How long a hit keeps an enemy's attention on the player.
+    float alertSeconds_{6.0f};
+    /// At the generator: how close the player has to stand before the enemy turns from the
+    /// generator to them, without having been shot.
+    float guardRange_{25.0f};
     /// How close counts as reaching a waypoint.
     float waypointRadius_{3.0f};
     /// Heavy only: seconds it keeps walking after first seeing the player before opening fire.
@@ -81,14 +89,20 @@ public:
     void Start() override;
     void FixedUpdate(float timeStep) override;
 
-    /// The path is world points from the spawn to the last stop before the generator. The generator
-    /// is shot once the path is exhausted.
-    void Setup(const EnemyDesc& desc, const ea::vector<Vector3>& path, Node* generator);
+    /// The route is world points: start at the front, walk to the last point, then work on the
+    /// generator.
+    void Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node* generator);
 
     Health* GetHealth() const;
-    /// True once the enemy has walked its whole path and is shooting the generator.
+    /// True once the enemy has walked its whole route and is shooting the generator.
     bool HasArrived() const { return inside_; }
     bool IsAlive() const;
+    float GetHealthFraction() const;
+    /// Seconds since the enemy last took damage, capped at the health-bar flash: > 0 means "recently
+    /// hit", which is when a health bar is shown above its head.
+    float GetDamageFlash() const { return damageFlash_; }
+    /// Height of the body, so a health bar can be placed above its head.
+    float GetHeight() const;
 
     /// Which alert ring the enemy is in: 0 outside, 1 the courtyard, 2 the building. The watcher
     /// updates this, so the memory lives with the enemy instead of in a side table that goes stale.
@@ -118,24 +132,36 @@ private:
         Cooling,
     };
 
-    void FixedUpdateHeavy(float timeStep, bool tookDamage);
+    void FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible);
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
     void Walk(float timeStep);
+    /// Trooper: a sideways shuffle around its firing spot, so a duel is not a standing target.
+    void Strafe(float timeStep);
     /// Point the weapon at a world point and decide whether to fire. Returns the direction used.
     Vector3 AimAt(const Vector3& target);
-    void ShootAt(Node* target);
+    /// At the player, or at the generator.
+    void ShootAt(Node* target, bool lead = false);
     void HoldFire();
     bool CanSee(const Vector3& target) const;
     Vector3 OnGround(const Vector3& position) const;
     Vector3 Eye() const;
     Vector3 PlayerAimPoint() const;
+    /// Where the player will be when a shot fired now arrives.
+    Vector3 PlayerLeadPoint() const;
 
     EnemyDesc desc_;
-    ea::vector<Vector3> path_;
+    ea::vector<Vector3> route_;
     unsigned waypoint_{};
     bool inside_{};
     Phase phase_{Phase::Walking};
     float phaseTimer_{};
+    /// Sideways shuffle: current offset from the firing spot and which way it is going.
+    float strafeOffset_{};
+    float strafeSign_{1.0f};
+    /// Counts down from the health-bar flash after a hit; while it is above zero a hit is recent
+    /// and the enemy is alerted to the player.
+    float damageFlash_{};
+    float alert_{};
 
     /// Heavy state and timers. Ignored by troopers.
     HeavyPhase heavyPhase_{HeavyPhase::Ignoring};
@@ -159,8 +185,8 @@ private:
     float gravityScale_{};
 };
 
-/// Build an enemy. The path is walked in order; the last point is where it stops.
-Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>& path,
+/// Build an enemy. The route is walked in order; the last point is where it stops.
+Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>& route,
     Node* generator, Material* material);
 
 }

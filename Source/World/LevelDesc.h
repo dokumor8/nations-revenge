@@ -117,6 +117,9 @@ struct WaveSchedule
     float defaultStagger_{0.8f};
     /// How far from the base a wave appears along its road, in metres.
     float spawnDistance_{260.0f};
+    /// Radius of the disc around that road point in which enemies of a wave are spawned, in metres.
+    /// Zero spawns them all on the road point itself.
+    float spawnSpread_{30.0f};
 };
 
 /// A gun emplacement the player can man. Position is the eye the player looks through while mounted.

@@ -173,9 +173,10 @@ inline constexpr float TurretMaxPitch = 60.0f;
 /// How long the zoom key has to be held (or released) before the zoom actually changes. A mouse
 /// button read under relative capture can drop a frame; without this the view flickers.
 inline constexpr float TurretZoomDebounce = 0.12f;
-/// How often the "E — climb into the turret" line may be shown while crossing the edge of a
-/// turret's reach.
-inline constexpr float TurretPromptCooldown = 8.0f;
+/// How wide the cone is in which a nearby turret counts as being looked at: a cone around the turret
+/// body (metres of radius at its distance) plus a few degrees of slack.
+inline constexpr float TurretLookRadius = 1.3f;
+inline constexpr float TurretLookMarginDegrees = 6.0f;
 
 /// Landing hard.
 ///

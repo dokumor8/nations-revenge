@@ -749,6 +749,7 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
     {
         waves_.defaultStagger_ = waveDefaults.Get("stagger").GetFloat(waves_.defaultStagger_);
         waves_.spawnDistance_ = waveDefaults.Get("spawnDistance").GetFloat(waves_.spawnDistance_);
+        waves_.spawnSpread_ = waveDefaults.Get("spawnSpread").GetFloat(waves_.spawnSpread_);
     }
 
     const JSONValue& waves = root.Get("waves");

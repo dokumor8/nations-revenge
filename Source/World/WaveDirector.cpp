@@ -1,5 +1,7 @@
 #include "World/WaveDirector.h"
 
+#include <EASTL/algorithm.h>
+
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/IO/Log.h>
 #include <Urho3D/Math/MathDefs.h>
@@ -185,8 +187,10 @@ constexpr float HeavySightRange = 70.0f;
 void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const ea::string& type,
     int ordinal)
 {
-    if (pathIndex >= paths_.size() || paths_[pathIndex].points_.empty())
+    if (pathIndex >= paths_.size() || paths_[pathIndex].route_.empty())
         return;
+
+    const EnemyPath& path = paths_[pathIndex];
 
     EnemyDesc desc;
     if (type == "heavy")
@@ -206,7 +210,25 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
         // with but is still mostly small arms.
         desc.weapon_ = (ordinal % 3 == 2) ? EnemyWeapon::GrenadeLauncher : EnemyWeapon::Chaingun;
 
-    CreateEnemy(scene_, desc, paths_[pathIndex].points_, generator_, enemyMaterial_.Get());
+    // A random point in the spawn area: a disc around the road's spawn centre, so a wave comes out
+    // of a patch of ground instead of off a single point in single file.
+    Vector3 spawn = path.spawnCentre_;
+    const float spread = schedule_.spawnSpread_;
+    if (spread > 0.0f)
+    {
+        const float angle = Random() * 2.0f * M_PI;
+        const float radius = sqrtf(Random()) * spread;
+        const Vector3 right = path.spawnForward_.CrossProduct(Vector3::UP).Normalized();
+        spawn += path.spawnForward_ * (sinf(angle) * radius) + right * (cosf(angle) * radius);
+    }
+
+    ea::vector<Vector3> route;
+    route.reserve(path.route_.size() + 1);
+    route.push_back(spawn);
+    for (const Vector3& point : path.route_)
+        route.push_back(point);
+
+    CreateEnemy(scene_, desc, route, generator_, enemyMaterial_.Get());
 }
 
 int WaveDirector::CountLiveEnemies() const
@@ -267,9 +289,9 @@ ea::vector<EnemyPath> BuildEnemyPaths(const LevelDesc& level, float spawnDistanc
             if (road.points_.size() < 2)
                 continue;
 
-            // The authored road runs gate-first. Find the point nearest the requested spawn distance
-            // and walk from there back to the gate, so a wave appears in the open rather than at the
-            // edge of the map.
+            // The authored road runs gate-first: points_.front() is just outside the gate and the
+            // rest runs out to the map edge. The spawn centre is the point nearest the requested
+            // distance; a wave appears in the open around it rather than at the edge of the map.
             unsigned spawnIndex = 0;
             float best = M_LARGE_VALUE;
             for (unsigned i = 0; i < road.points_.size(); ++i)
@@ -283,15 +305,22 @@ ea::vector<EnemyPath> BuildEnemyPaths(const LevelDesc& level, float spawnDistanc
             }
 
             EnemyPath path;
-            for (int i = (int)spawnIndex; i >= 0; --i)
-                path.points_.push_back(Vector3(road.points_[i].x_, 0.0f, road.points_[i].y_));
+            for (unsigned i = 0; i <= spawnIndex; ++i)
+                path.route_.push_back(Vector3(road.points_[i].x_, 0.0f, road.points_[i].y_));
+            // Walked inward: the gate first, then out into the courtyard.
+            ea::reverse(path.route_.begin(), path.route_.end());
             for (const Vector2& point : road.approach_)
-                path.points_.push_back(Vector3(point.x_, 0.0f, point.y_));
+                path.route_.push_back(Vector3(point.x_, 0.0f, point.y_));
 
-            if (path.points_.empty())
-                continue;
+            path.spawnCentre_ = Vector3(road.points_[spawnIndex].x_, 0.0f, road.points_[spawnIndex].y_);
 
-            path.spawn_ = path.points_.front();
+            // The spawn area's forward axis points down the road at the base.
+            const Vector3 inward = path.route_.front() - path.spawnCentre_;
+            path.spawnForward_ = inward.LengthSquared() > M_EPSILON ? inward.Normalized()
+                                                                    : (-path.spawnCentre_).Normalized();
+            path.spawnForward_.y_ = 0.0f;
+            path.spawnForward_.Normalize();
+
             // +z is north and +x is east. That matches the minimap, which looks straight down with
             // the world's +x to the right and +z up the screen, so "north" on the alert is up on the
             // map and "east" is right. Getting this backwards makes the alerts worse than useless.

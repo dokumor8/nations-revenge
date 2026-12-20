@@ -29,12 +29,17 @@ namespace Nr
 
 using namespace Urho3D;
 
-/// One route an enemy can take: a spawn point on a road, the waypoints to the base, and the name of
+/// One approach to the base: where a wave appears, the route from the gate inwards, and the name of
 /// the direction it comes from, for the alert.
 struct EnemyPath
 {
-    ea::vector<Vector3> points_;
-    Vector3 spawn_;
+    /// Centre of the spawn area: the road point nearest the requested spawn distance.
+    Vector3 spawnCentre_;
+    /// Unit direction along the road at the spawn centre, pointing towards the base.
+    Vector3 spawnForward_;
+    /// The road's inner end (just outside its gate), the approach points through the courtyard, and
+    /// the spot where the enemy stops to work on the generator.
+    ea::vector<Vector3> route_;
     ea::string direction_;
 };
 
@@ -101,8 +106,9 @@ private:
     float diagnosticTimer_{5.0f};
 };
 
-/// Build the enemy routes from a level's roads. A road is authored from the gate outward; an enemy
-/// walks it the other way, starting at the point nearest the requested distance from the base.
+/// Build the enemy approaches from a level's roads. A road is authored from the gate outward; its
+/// spawn centre is the point nearest the requested distance from the base, and an enemy spawned
+/// anywhere in the spawn area around it walks in through the road's gate.
 ea::vector<EnemyPath> BuildEnemyPaths(const LevelDesc& level, float spawnDistance);
 
 }

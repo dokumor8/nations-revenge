@@ -37,8 +37,10 @@ public:
     /// Build the head, the barrel, the camera and the gun. Call once, after the node is placed.
     void Setup(const TurretDesc& desc, MaterialLibrary& materials);
 
-    /// Whether a player looking from this eye position is close enough to climb in.
+    /// Whether a player standing at this eye, looking this way, is close enough to climb in and has
+    /// the turret in front of them.
     bool InReach(const Vector3& eyePosition) const;
+    bool IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const;
 
     /// Where the player looks from while mounted, and which way the gun points.
     Vector3 GetEye() const;

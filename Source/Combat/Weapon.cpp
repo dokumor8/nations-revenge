@@ -125,15 +125,16 @@ float DistanceToBlast(Node* node, const Vector3& centre)
 /// edge. Linear falloff is the predictable choice — a grenade that still hurts at 3.9 m but not at
 /// 4.1 m is a rule the player can learn, which matters more here than realism.
 ///
-/// Known simplification: the blast does not check line of sight, so a wall does not shield anything
-/// behind it. With no enemies or bases in M2 there is nothing to shoot at through a wall yet.
-void ApplySplash(PhysicsWorld* physics, const Vector3& centre, float radius, float damage, Node* source)
+/// The blast reaches the same layers the shot itself could hit: an enemy's shell hurts the player
+/// because the enemy's shot was aimed at the player layer in the first place.
+void ApplySplash(PhysicsWorld* physics, const Vector3& centre, float radius, float damage, Node* source,
+    unsigned mask)
 {
     if (!physics || radius <= 0.0f || damage <= 0.0f)
         return;
 
     ea::vector<RigidBody*> bodies;
-    physics->GetRigidBodies(bodies, Sphere(centre, radius), ResolveHitMask(Layer::World | Layer::Enemy));
+    physics->GetRigidBodies(bodies, Sphere(centre, radius), mask);
 
     // One target can be several rigid bodies (a torso, a leg). Collecting the hit points first is
     // what stops a single grenade from hitting the same thing twice.
@@ -289,7 +290,7 @@ private:
         if (desc_.splashRadius_ > 0.0f)
         {
             PhysicsWorld* physics = node_->GetScene() ? node_->GetScene()->GetComponent<PhysicsWorld>() : nullptr;
-            ApplySplash(physics, position, desc_.splashRadius_, desc_.damage_, shooter);
+            ApplySplash(physics, position, desc_.splashRadius_, desc_.damage_, shooter, hitMask_);
             // Damage, displacement and self-damage are three answers to the same blast. Nothing here
             // filters the shooter out: a blast pushes and burns whoever is standing in it, including
             // the one who pulled the trigger, which is what makes a disc jump cost health.

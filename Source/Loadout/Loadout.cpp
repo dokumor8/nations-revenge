@@ -17,15 +17,10 @@ namespace
 {
 
 /// The armour table. One row per class, and the only place these numbers exist.
-///
-/// The two energy columns and the movement column are part of the armour decision and live here for
-/// that reason, but M2 consumes none of them: applying them means reaching into the movement model,
-/// which is frozen and tuned against the metrics harness. Health is the one that is wired up now,
-/// because it is the one combat can act on today.
 const ArmorStats armorTable[] = {
-    { "light", 90.0f, 1.12f, 0.90f, 1.15f },
-    { "medium", 120.0f, 1.00f, 1.00f, 1.00f },
-    { "heavy", 175.0f, 0.90f, 1.15f, 0.85f },
+    { "light", 150.0f, 1.12f, 0.90f, 1.15f },
+    { "medium", 200.0f, 1.00f, 1.00f, 1.00f },
+    { "heavy", 300.0f, 0.90f, 1.15f, 0.85f },
 };
 
 struct PresetEntry

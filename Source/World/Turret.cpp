@@ -93,6 +93,23 @@ bool Turret::InReach(const Vector3& eyePosition) const
     return horizontal <= Tuning::TurretReachHorizontal && Abs(delta.y_) <= Tuning::TurretReachVertical;
 }
 
+bool Turret::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const
+{
+    if (!node_)
+        return false;
+
+    // Aimed at the turret's body (the head box, not the eye offset above it), with a cone that is
+    // wide enough to forgive a few degrees of wobble when the player is standing close to it.
+    const Vector3 toTurret = node_->GetWorldPosition() + Vector3(0.0f, 0.8f, 0.0f) - eyePosition;
+    const float distance = toTurret.Length();
+    if (distance < 0.05f)
+        return true;
+
+    const float cone = atan2f(Tuning::TurretLookRadius, Max(distance, 0.5f)) +
+        Tuning::TurretLookMarginDegrees * M_DEGTORAD;
+    return eyeDirection.Normalized().DotProduct(toTurret / distance) >= cosf(cone);
+}
+
 Vector3 Turret::GetEye() const
 {
     if (!node_)

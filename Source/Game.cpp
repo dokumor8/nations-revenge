@@ -12,8 +12,11 @@
 #include <Urho3D/IO/File.h>
 #include <Urho3D/IO/Log.h>
 #include <Urho3D/Physics/KinematicCharacterController.h>
+#include <Urho3D/Physics/CollisionShape.h>
 #include <Urho3D/Physics/PhysicsEvents.h>
 #include <Urho3D/Physics/PhysicsWorld.h>
+#include <Urho3D/Physics/RigidBody.h>
+#include <Urho3D/Math/Ray.h>
 #include <Urho3D/Graphics/Model.h>
 #include <Urho3D/Graphics/StaticModel.h>
 #include <Urho3D/Resource/ResourceCache.h>
@@ -36,6 +39,7 @@
 #include "Test/Maneuvers.h"
 #include "Test/MetricsRunner.h"
 #include "Ui/DebugOverlay.h"
+#include "Ui/EnemyHealthBars.h"
 #include "Ui/HudMessages.h"
 #include "Ui/Menu.h"
 #include "Ui/Minimap.h"
@@ -51,10 +55,6 @@ namespace Nr
 
 namespace
 {
-
-/// How long the player waits at the spawn after being killed. A hero-defense death is a timeout,
-/// not a lost mission.
-constexpr float PlayerRespawnSeconds = Tuning::RespawnSeconds;
 
 /// Registering the same type twice is an error in the engine's own log, and the level builder
 /// registers some of these too, so every registration goes through here.
@@ -235,8 +235,6 @@ void Game::StartLevel(const ea::string& levelPath)
     lastGeneratorThreshold_ = 100;
     mountedTurret_ = nullptr;
     previousTurretUse_ = false;
-    nearTurretPrompted_ = false;
-    turretPromptCooldown_ = 0.0f;
     turretZoomed_ = false;
     zoomHold_ = 0.0f;
     runTime_ = 0.0f;
@@ -276,6 +274,7 @@ void Game::ReleaseLevel()
     minimap_.Reset();
     overlay_.Reset();
     playerHud_.Reset();
+    enemyBars_.Reset();
     if (menu_)
         menu_->Close();
 
@@ -288,6 +287,7 @@ void Game::ReleaseLevel()
     mountedTurret_ = nullptr;
     playerDown_ = false;
     respawnTimer_ = 0.0f;
+    lastHealthSeen_ = -1.0f;
 
     menuOwnsInput_ = false;
     previousUse_ = false;
@@ -427,10 +427,20 @@ void Game::CreatePlayer()
     if (options_.hasSpawnOverride_)
         player_->WarpTo(spawn, spawnYaw);
 
+    // A kinematic body for everything that asks the physics world where the player is: the character
+    // controller is a ghost object the engine's raycasts and blasts cannot see, so without this the
+    // player is invisible to enemy fire. Kinematic, so it adds no collision response of its own.
+    auto* body = node->CreateComponent<RigidBody>();
+    body->SetKinematic(true);
+    body->SetCollisionLayerAndMask(Layer::Player, Layer::World | Layer::Enemy | Layer::Projectile);
+    auto* hitShape = node->CreateComponent<CollisionShape>();
+    hitShape->SetCapsule(Tuning::PlayerDiameter, Tuning::PlayerHeight,
+        Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f));
+
     // Hit points and weapons live on the same node as the movement controller: everything about the
     // player is one node, which is what lets a shot find the player by walking up from what it hit.
     health_ = node->CreateComponent<Health>();
-    health_->SetMax(100.0f, true);
+    health_->SetMax(200.0f, true);
 
     holder_ = node->CreateComponent<WeaponHolder>();
     // Shots hit the world and enemies. The player's own layer is deliberately not in the mask, so the
@@ -693,43 +703,40 @@ void Game::UpdateTurret(float timeStep)
     }
 
     if (playerDown_ || (menu_ && menu_->IsOpen()))
+    {
+        if (messages_)
+            messages_->SetPrompt("");
         return;
+    }
 
     Vector3 eyePosition;
     Vector3 eyeDirection;
     GetEye(eyePosition, eyeDirection);
 
-    Turret* inReach = nullptr;
+    // The prompt is the answer to "is there a turret here that I can climb into": only a turret the
+    // player is both standing beside and looking at is offered, and it stops being offered the
+    // moment either is untrue.
+    Turret* looked = nullptr;
     for (Turret* turret : turrets_)
     {
-        if (turret && turret->InReach(eyePosition))
+        if (turret && turret->InReach(eyePosition) && turret->IsLookedAt(eyePosition, eyeDirection))
         {
-            inReach = turret;
+            looked = turret;
             break;
         }
     }
 
-    // Say once that a turret is within reach: a player who walks past one without ever being told
-    // the key would not know it can be climbed into. A cooldown keeps the line from stacking when
-    // the player crosses the edge of the reach radius more than once.
-    if (turretPromptCooldown_ > 0.0f)
-        turretPromptCooldown_ -= timeStep;
+    if (messages_)
+        messages_->SetPrompt(looked ? "E — climb into the turret" : "");
 
-    if (inReach && !nearTurretPrompted_ && turretPromptCooldown_ <= 0.0f)
-    {
-        Alert("E — climb into the turret");
-        turretPromptCooldown_ = Tuning::TurretPromptCooldown;
-    }
-    nearTurretPrompted_ = inReach != nullptr;
-
-    if (!inReach || (!usePressed && !options_.debugTurret_))
+    if (!looked || (!usePressed && !options_.debugTurret_))
         return;
 
     // From your feet only: a turret is a place you stand, not one you fly past.
     if (!player_->IsOnGround())
         return;
 
-    MountTurret(inReach);
+    MountTurret(looked);
 }
 
 void Game::MountTurret(Turret* turret)
@@ -738,6 +745,8 @@ void Game::MountTurret(Turret* turret)
         return;
 
     mountedTurret_ = turret;
+    if (messages_)
+        messages_->SetPrompt("");
     player_->SetFrozen(true);
     player_->SetLook(turret->GetYaw(), turret->GetPitch());
     turretZoomed_ = false;
@@ -778,6 +787,52 @@ void Game::DismountTurret()
     }
 
     URHO3D_LOGINFO("Left the turret");
+}
+
+void Game::UpdateEnemyBars()
+{
+    if (!enemyBars_ || !scene_ || !viewport_)
+        return;
+
+    ea::vector<EnemyBarInput> bars;
+    Camera* camera = viewport_->GetCamera();
+    if (!camera)
+    {
+        enemyBars_->Refresh(nullptr, bars);
+        return;
+    }
+
+    // "Looking at an enemy" is the crosshair ray reaching its body first: the same test a shot makes,
+    // so what shows a bar is what the gun would hit.
+    Enemy* aimed = nullptr;
+    if (auto* physics = scene_->GetComponent<PhysicsWorld>())
+    {
+        Vector3 eyePosition;
+        Vector3 eyeDirection;
+        GetEye(eyePosition, eyeDirection);
+        PhysicsRaycastResult result;
+        physics->RaycastSingle(result, Ray(eyePosition, eyeDirection), 300.0f, Layer::World | Layer::Enemy);
+        Node* hitNode = result.body_ ? result.body_->GetNode() : nullptr;
+        aimed = hitNode ? hitNode->GetComponent<Enemy>() : nullptr;
+    }
+
+    ea::vector<Node*> nodes;
+    scene_->GetChildrenWithComponent(nodes, Enemy::GetTypeStatic(), true);
+    for (Node* node : nodes)
+    {
+        auto* enemy = node ? node->GetComponent<Enemy>() : nullptr;
+        if (!enemy || !enemy->IsAlive())
+            continue;
+        if (enemy != aimed && enemy->GetDamageFlash() <= 0.0f)
+            continue;
+
+        EnemyBarInput input;
+        input.anchor_ = node->GetWorldPosition() + Vector3(0.0f, enemy->GetHeight() + 0.35f, 0.0f);
+        input.fraction_ = enemy->GetHealthFraction();
+        bars.push_back(input);
+    }
+
+    enemyBars_->Refresh(camera, bars);
 }
 
 void Game::CollectStationCandidates(ea::vector<StationCandidate>& candidates)
@@ -933,6 +988,9 @@ void Game::CreateOverlay()
     // F1 swaps them, and --hud picks the one a run starts with.
     playerHud_ = MakeShared<PlayerHud>(context_);
     playerHud_->Start();
+
+    enemyBars_ = MakeShared<EnemyHealthBars>(context_);
+    enemyBars_->Start();
     ApplyHudMode();
 
     // Alerts are HUD, so they are built with the rest of it. In a headless run there is no HUD and
@@ -989,6 +1047,16 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
             Quit();
             return;
         }
+    }
+
+    // One log line per hit: the only evidence a headless run has that enemy fire lands at all.
+    if (health_)
+    {
+        const float current = health_->GetCurrent();
+        if (lastHealthSeen_ >= 0.0f && current < lastHealthSeen_)
+            URHO3D_LOGINFO("Player took {:.0f} damage: {:.0f} / {:.0f} hp", lastHealthSeen_ - current,
+                current, health_->GetMax());
+        lastHealthSeen_ = current;
     }
 
     // The cursor can slip to another window without the game noticing, and then the view spins off
@@ -1057,6 +1125,8 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     {
         playerHud_->Refresh(health_, player_->GetEnergyFraction());
     }
+
+    UpdateEnemyBars();
 
     // Hold TAB for the minimap. Read from the engine input rather than the input source: it is a HUD
     // key, not player intent, and it should work even while the source is switched off behind a menu.
@@ -1181,12 +1251,12 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
     // mission carries on without them — that is the clock the waves run against.
     DismountTurret();
     playerDown_ = true;
-    respawnTimer_ = PlayerRespawnSeconds;
+    respawnTimer_ = Tuning::RespawnSeconds;
     player_->SetFrozen(true);
     if (input_)
         input_->SetEnabled(false);
     Alert("You are down");
-    URHO3D_LOGINFO("Player died: respawning in {:.0f} s", PlayerRespawnSeconds);
+    URHO3D_LOGINFO("Player died: respawning in {:.0f} s", Tuning::RespawnSeconds);
 }
 
 void Game::UpdateRespawn(float timeStep)
@@ -1211,6 +1281,7 @@ void Game::RespawnPlayer()
     }
     if (health_)
         health_->SetMax(health_->GetMax(), true);
+    lastHealthSeen_ = health_ ? health_->GetCurrent() : -1.0f;
     if (input_)
         input_->SetEnabled(true);
 

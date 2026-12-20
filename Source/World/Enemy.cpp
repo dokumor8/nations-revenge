@@ -29,6 +29,8 @@ namespace
 
 /// How long a killed enemy takes to topple before it is removed.
 constexpr float DeathDuration = 0.6f;
+/// How long a health bar stays up above an enemy after it was hit.
+constexpr float DamageFlashSeconds = 2.0f;
 /// Where the enemy's eyes are, for sight and for the muzzle.
 constexpr float EnemyEyeHeight = 1.5f;
 /// How far above the head the ground probe starts. A step up a valley wall must not start inside it.
@@ -78,15 +80,19 @@ void Enemy::RegisterObject(Context* context)
     context->AddFactoryReflection<Enemy>("Component/Nr/Enemy");
 }
 
-void Enemy::Setup(const EnemyDesc& desc, const ea::vector<Vector3>& path, Node* generator)
+void Enemy::Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node* generator)
 {
     desc_ = desc;
-    path_ = path;
+    route_ = route;
     generator_ = generator;
     waypoint_ = 0;
     inside_ = false;
     phase_ = Phase::Walking;
     phaseTimer_ = 0.0f;
+    strafeOffset_ = 0.0f;
+    strafeSign_ = 1.0f;
+    damageFlash_ = 0.0f;
+    alert_ = 0.0f;
     heavyPhase_ = HeavyPhase::Ignoring;
     patienceTimer_ = desc_.heavyPatience_;
     lostSightTimer_ = 0.0f;
@@ -129,6 +135,16 @@ bool Enemy::IsAlive() const
 Health* Enemy::GetHealth() const
 {
     return health_;
+}
+
+float Enemy::GetHealthFraction() const
+{
+    return health_ ? health_->GetFraction() : 0.0f;
+}
+
+float Enemy::GetHeight() const
+{
+    return desc_.kind_ == EnemyKind::Heavy ? HeavyHeight : Tuning::PlayerHeight;
 }
 
 Vector3 Enemy::Eye() const
@@ -179,21 +195,21 @@ bool Enemy::CanSee(const Vector3& target) const
 
 void Enemy::Walk(float timeStep)
 {
-    if (waypoint_ >= path_.size())
+    if (waypoint_ >= route_.size())
     {
         inside_ = true;
         return;
     }
 
     const Vector3 position = node_->GetWorldPosition();
-    Vector3 toTarget = path_[waypoint_] - position;
+    Vector3 toTarget = route_[waypoint_] - position;
     toTarget.y_ = 0.0f;
     const float distance = toTarget.Length();
 
     if (distance <= desc_.waypointRadius_)
     {
         ++waypoint_;
-        if (waypoint_ >= path_.size())
+        if (waypoint_ >= route_.size())
             inside_ = true;
         return;
     }
@@ -201,6 +217,37 @@ void Enemy::Walk(float timeStep)
     const Vector3 direction = toTarget / distance;
     node_->SetWorldPosition(OnGround(position + direction * (desc_.speed_ * timeStep)));
     node_->SetRotation(Quaternion(atan2f(direction.x_, direction.z_) / M_DEGTORAD, Vector3::UP));
+}
+
+void Enemy::Strafe(float timeStep)
+{
+    if (!node_ || desc_.strafeSpeed_ <= 0.0f)
+        return;
+
+    strafeOffset_ += strafeSign_ * desc_.strafeSpeed_ * timeStep;
+    if (Abs(strafeOffset_) >= desc_.strafeRange_)
+        strafeSign_ = -strafeSign_;
+
+    // Sideways relative to where the enemy faces (ShootAt turns it to the player every step).
+    const Vector3 forward = node_->GetWorldRotation() * Vector3::FORWARD;
+    const Vector3 side = forward.CrossProduct(Vector3::UP).Normalized() * strafeSign_;
+
+    // A wall right beside the firing spot flips the shuffle instead of being walked through.
+    Scene* scene = node_->GetScene();
+    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
+    if (physics)
+    {
+        PhysicsRaycastResult result;
+        const Vector3 chest = node_->GetWorldPosition() + Vector3(0.0f, EnemyEyeHeight, 0.0f);
+        physics->RaycastSingle(result, Ray(chest, side), desc_.strafeSpeed_ * 0.6f + 0.6f, Layer::World);
+        if (result.body_)
+        {
+            strafeSign_ = -strafeSign_;
+            return;
+        }
+    }
+
+    node_->SetWorldPosition(OnGround(node_->GetWorldPosition() + side * (desc_.strafeSpeed_ * timeStep)));
 }
 
 Vector3 Enemy::AimAt(const Vector3& target)
@@ -217,13 +264,14 @@ Vector3 Enemy::AimAt(const Vector3& target)
     return BallisticDirection(eye, target, projectileSpeed_, gravity);
 }
 
-void Enemy::ShootAt(Node* target)
+void Enemy::ShootAt(Node* target, bool lead)
 {
     if (!holder_ || !target)
         return;
 
     const bool atPlayer = target == player_.Get();
-    const Vector3 targetPoint = atPlayer ? PlayerAimPoint() : target->GetWorldPosition();
+    const Vector3 targetPoint = atPlayer ? (lead ? PlayerLeadPoint() : PlayerAimPoint())
+                                         : target->GetWorldPosition();
     const Vector3 direction = AimAt(targetPoint);
 
     // The mask follows the target: the player is on the Player layer, the generator on Enemy. A
@@ -235,6 +283,19 @@ void Enemy::ShootAt(Node* target)
     Vector3 flat(direction.x_, 0.0f, direction.z_);
     if (flat.LengthSquared() > 1e-4f)
         node_->SetRotation(Quaternion(atan2f(flat.x_, flat.z_) / M_DEGTORAD, Vector3::UP));
+}
+
+Vector3 Enemy::PlayerLeadPoint() const
+{
+    Vector3 point = PlayerAimPoint();
+    auto* controller = player_ ? player_->GetComponent<PlayerController>() : nullptr;
+    if (!controller || projectileSpeed_ <= 0.0f)
+        return point;
+
+    // Aim where the player will be when the shot arrives: a gun that aims at a moving player only
+    // hits one who stands still.
+    const float flight = (point - Eye()).Length() / projectileSpeed_;
+    return point + controller->GetMeasuredVelocity() * flight;
 }
 
 void Enemy::HoldFire()
@@ -268,8 +329,8 @@ void Enemy::FixedUpdate(float timeStep)
         return;
     }
 
-    // Health has no damaged event, so the heavy notices being hurt by watching its own bar drop
-    // between fixed steps. A dead enemy is caught by IsAlive() above, so any drop here is real.
+    // Health has no damaged event, so damage is noticed by watching the bar drop between fixed
+    // steps. A dead enemy is caught by IsAlive() above, so any drop here is real.
     bool tookDamage = false;
     if (health_)
     {
@@ -279,20 +340,34 @@ void Enemy::FixedUpdate(float timeStep)
         lastHealth_ = current;
     }
 
-    // Inside the base the player stops mattering: walk the last step, then work on the generator.
+    if (tookDamage)
+    {
+        damageFlash_ = DamageFlashSeconds;
+        alert_ = desc_.alertSeconds_;
+    }
+    else
+    {
+        damageFlash_ = Max(0.0f, damageFlash_ - timeStep);
+        alert_ = Max(0.0f, alert_ - timeStep);
+    }
+
+    const bool visible = player_ && CanSee(PlayerAimPoint());
+
+    // At the generator: shoot it, and turn on the player while hurt or standing close enough to be
+    // in the way.
     if (inside_)
     {
-        ShootAt(generator_);
+        const bool inTheWay = visible && (alert_ > 0.0f ||
+            (player_->GetWorldPosition() - node_->GetWorldPosition()).Length() <= desc_.guardRange_);
+        ShootAt(inTheWay ? player_.Get() : generator_, inTheWay);
         return;
     }
 
     if (desc_.kind_ == EnemyKind::Heavy)
     {
-        FixedUpdateHeavy(timeStep, tookDamage);
+        FixedUpdateHeavy(timeStep, tookDamage, visible);
         return;
     }
-
-    const bool visible = player_ && CanSee(PlayerAimPoint());
 
     switch (phase_)
     {
@@ -304,54 +379,46 @@ void Enemy::FixedUpdate(float timeStep)
             phaseTimer_ = desc_.fireSeconds_;
         }
         else
-        {
             Walk(timeStep);
-        }
         break;
 
     case Phase::Firing:
-        // Committed once started: breaking line of sight mid-burst does not cancel it.
-        ShootAt(player_);
+        if (!visible)
+        {
+            // Lost the line of fire: back to the march rather than shooting at the wall.
+            phase_ = Phase::Walking;
+            HoldFire();
+            break;
+        }
+        ShootAt(player_, true);
+        Strafe(timeStep);
         phaseTimer_ -= timeStep;
         if (phaseTimer_ <= 0.0f)
         {
-            if (visible)
-            {
-                phase_ = Phase::Ignoring;
-                phaseTimer_ = desc_.moveSeconds_;
-            }
-            else
-            {
-                phase_ = Phase::Walking;
-            }
+            phase_ = Phase::Ignoring;
+            phaseTimer_ = desc_.moveSeconds_;
+            HoldFire();
         }
         break;
 
     case Phase::Ignoring:
-        // Walking with the player deliberately ignored: this is the pause that lets them close in.
+        // Walking with the player deliberately ignored: this is the pause that lets them close in,
+        // unless the enemy is hit, which ends the pause on the spot.
         HoldFire();
-        Walk(timeStep);
         phaseTimer_ -= timeStep;
-        if (phaseTimer_ <= 0.0f)
+        if (tookDamage || phaseTimer_ <= 0.0f)
         {
-            if (visible)
-            {
-                phase_ = Phase::Firing;
-                phaseTimer_ = desc_.fireSeconds_;
-            }
-            else
-            {
-                phase_ = Phase::Walking;
-            }
+            phase_ = visible ? Phase::Firing : Phase::Walking;
+            phaseTimer_ = desc_.fireSeconds_;
+            break;
         }
+        Walk(timeStep);
         break;
     }
 }
 
-void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage)
+void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible)
 {
-    const bool visible = player_ && CanSee(PlayerAimPoint());
-
     switch (heavyPhase_)
     {
     case HeavyPhase::Ignoring:
@@ -387,7 +454,7 @@ void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage)
             lostSightTimer_ = 0.0f;
         if (visible)
         {
-            ShootAt(player_);
+            ShootAt(player_, true);
             lostSightTimer_ = 0.0f;
         }
         else
@@ -408,7 +475,7 @@ void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage)
         {
             heavyPhase_ = HeavyPhase::Engaging;
             lostSightTimer_ = 0.0f;
-            ShootAt(player_);
+            ShootAt(player_, true);
         }
         else
         {
@@ -429,16 +496,16 @@ void Enemy::HandleEndFrame(StringHash eventType, VariantMap& eventData)
         node_->Remove();
 }
 
-Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>& path,
+Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>& route,
     Node* generator, Material* material)
 {
     auto* cache = scene->GetContext()->GetSubsystem<ResourceCache>();
 
     Node* node = scene->CreateChild("Enemy");
 
-    // Placed on the ground at the head of its path. The first walking step would snap it anyway, but
-    // until then it would stand at y = 0, which on a 130 m map is often inside a hill.
-    Vector3 spawn = path.empty() ? Vector3::ZERO : path.front();
+    // Placed on the ground at the head of its route. The first walking step would snap it anyway,
+    // but until then it would stand at y = 0, which on a 130 m map is often inside a hill.
+    Vector3 spawn = route.empty() ? Vector3::ZERO : route.front();
     if (auto* physics = scene->GetComponent<PhysicsWorld>())
     {
         PhysicsRaycastResult result;
@@ -533,7 +600,7 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
 
     auto* enemy = node->CreateComponent<Enemy>();
     if (enemy)
-        enemy->Setup(desc, path, generator);
+        enemy->Setup(desc, route, generator);
 
     return node;
 }
