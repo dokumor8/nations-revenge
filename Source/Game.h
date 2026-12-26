@@ -25,6 +25,7 @@ namespace Nr
 
 using namespace Urho3D;
 
+class BotInputSource;
 class DebugOverlay;
 class Health;
 class HudMessages;
@@ -106,6 +107,9 @@ struct GameOptions
     /// Start on the main menu instead of loading a level. Set when no level was named on the command
     /// line: naming one goes straight there, which is what makes testing a level a one-liner.
     bool startInMenu_{};
+
+    /// Drive the player with a simple defender bot for automated combat/balance testing.
+    bool bot_{};
 
 };
 
@@ -195,6 +199,8 @@ private:
     /// The mission's two endings. Each is set once; both stop the waves.
     void WinMission();
     void LoseMission();
+    /// Print a concise combat/balance summary for --bot runs.
+    void LogBotSummary(const char* outcome) const;
 
     /// Start recording movement telemetry. Called from --telemetry and from the record key.
     /// Switch the camera between the character's eyes and floating behind it.
@@ -217,6 +223,7 @@ private:
     bool thirdPerson_{};
     SharedPtr<InputSource> input_;
     SharedPtr<ScriptedInputSource> scriptedInput_;
+    SharedPtr<BotInputSource> botInput_;
     SharedPtr<DebugOverlay> overlay_;
     /// The player-facing HUD: health and jetpack fuel bars. Shown instead of the debug readout.
     SharedPtr<PlayerHud> playerHud_;
@@ -256,6 +263,9 @@ private:
     /// True while the player is down and waiting out the respawn timer.
     bool playerDown_{};
     float respawnTimer_{};
+    /// Bot run telemetry counters.
+    int botPlayerDeaths_{};
+    int botEnemyKills_{};
     /// Health at the end of the last frame, for one log line per hit.
     float lastHealthSeen_{-1.0f};
     LevelDesc level_;

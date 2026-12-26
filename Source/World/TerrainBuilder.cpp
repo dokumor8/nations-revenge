@@ -3,7 +3,9 @@
 #include <Urho3D/Graphics/Graphics.h>
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Terrain.h>
+#include <Urho3D/Graphics/Texture2D.h>
 #include <Urho3D/IO/Log.h>
+#include <Urho3D/Math/Color.h>
 #include <Urho3D/Math/MathDefs.h>
 #include <Urho3D/Physics/CollisionShape.h>
 #include <Urho3D/Physics/RigidBody.h>
@@ -41,7 +43,7 @@ float Fade(float t)
     return t * t * (3.0f - 2.0f * t);
 }
 
-/// Value noise: a smooth interpolation between hashed lattice corners.
+    // Value noise: a smooth interpolation between hashed lattice corners.
 float ValueNoise(float x, float z, unsigned seed)
 {
     const int x0 = (int)floorf(x);
@@ -55,6 +57,111 @@ float ValueNoise(float x, float z, unsigned seed)
     const float v11 = LatticeValue(x0 + 1, z0 + 1, seed);
 
     return Lerp(Lerp(v00, v10, fx), Lerp(v01, v11, fx), fz);
+}
+
+float SampleGridBilinear(const ea::vector<float>& grid, int verts, float gx, float gz)
+{
+    const float cx = Clamp(gx, 0.0f, (float)(verts - 1));
+    const float cz = Clamp(gz, 0.0f, (float)(verts - 1));
+    const int x0 = Min((int)floorf(cx), verts - 2);
+    const int z0 = Min((int)floorf(cz), verts - 2);
+    const float fx = cx - (float)x0;
+    const float fz = cz - (float)z0;
+    const float v00 = grid[(unsigned)(z0 * verts + x0)];
+    const float v10 = grid[(unsigned)(z0 * verts + x0 + 1)];
+    const float v01 = grid[(unsigned)((z0 + 1) * verts + x0)];
+    const float v11 = grid[(unsigned)((z0 + 1) * verts + x0 + 1)];
+    return Lerp(Lerp(v00, v10, fx), Lerp(v01, v11, fx), fz);
+}
+
+float Smoothstep(float edge0, float edge1, float x)
+{
+    const float t = Clamp((x - edge0) / Max(edge1 - edge0, M_EPSILON), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+/// Build a terrain-spanning albedo texture tinted by elevation, slope, curved roadbeds, and the
+/// base pad so hills, ridges, ski ramps, and roads read clearly both from the air and at 40 m/s.
+SharedPtr<Texture2D> BuildTerrainAlbedo(Context* context, const TerrainDesc& desc, int verts,
+    const ea::vector<float>& finalUnits, const ea::vector<float>& padWeights,
+    const ea::vector<float>& roadWeights)
+{
+    constexpr int texSize = 512;
+    SharedPtr<Image> albedo = MakeShared<Image>(context);
+    albedo->SetSize(texSize, texSize, 4);
+    unsigned char* out = albedo->GetData();
+
+    const float quads = (float)(verts - 1);
+    const float cellMetres = (quads * desc.spacing_) / (float)(texSize - 1);
+
+    // Readable Tribes-inspired outdoor palette: sage valley grass, sunlit highland grass, exposed
+    // warm rock on ski slopes, dusty ochre road valleys, and cool gravel inside the base pad.
+    const Color valleyGrass(0.28f, 0.40f, 0.20f);
+    const Color highlandGrass(0.46f, 0.54f, 0.30f);
+    const Color peakRock(0.56f, 0.54f, 0.49f);
+    const Color slopeRock(0.45f, 0.43f, 0.37f);
+    const Color roadDirt(0.56f, 0.49f, 0.36f);
+    const Color padConcrete(0.43f, 0.45f, 0.48f);
+
+    for (int tz = 0; tz < texSize; ++tz)
+    {
+        const float gz = ((float)tz / (float)(texSize - 1)) * quads;
+        const int row = texSize - 1 - tz;
+        for (int tx = 0; tx < texSize; ++tx)
+        {
+            const float gx = ((float)tx / (float)(texSize - 1)) * quads;
+
+            const float u = SampleGridBilinear(finalUnits, verts, gx, gz);
+            const float padW = SampleGridBilinear(padWeights, verts, gx, gz);
+            const float roadW = SampleGridBilinear(roadWeights, verts, gx, gz);
+
+            // Surface slope via central difference over neighbouring texels.
+            const float step = quads / (float)(texSize - 1);
+            const float hL = SampleGridBilinear(finalUnits, verts, gx - step, gz) * desc.amplitude_;
+            const float hR = SampleGridBilinear(finalUnits, verts, gx + step, gz) * desc.amplitude_;
+            const float hD = SampleGridBilinear(finalUnits, verts, gx, gz - step) * desc.amplitude_;
+            const float hU = SampleGridBilinear(finalUnits, verts, gx, gz + step) * desc.amplitude_;
+            const float dhdx = (hR - hL) / (2.0f * cellMetres);
+            const float dhdz = (hU - hD) / (2.0f * cellMetres);
+            const float slopeDeg = atanf(sqrtf(dhdx * dhdx + dhdz * dhdz)) / M_DEGTORAD;
+
+            // Elevation gradient across the hills.
+            Color color = valleyGrass.Lerp(highlandGrass, Smoothstep(0.10f, 0.65f, u));
+            color = color.Lerp(peakRock, Smoothstep(0.68f, 0.96f, u) * 0.55f);
+
+            // Exposed rock strata on steeper skiable slopes so pitch and curvature read at speed.
+            const float rockBlend = Smoothstep(18.0f, 34.0f, slopeDeg) * 0.72f;
+            color = color.Lerp(slopeRock, rockBlend);
+
+            // Curved roadbeds and shoulders.
+            const float roadBlend = Smoothstep(0.68f, 0.94f, roadW);
+            color = color.Lerp(roadDirt, roadBlend * 0.88f);
+
+            // Central base courtyard pad.
+            const float padBlend = Smoothstep(0.86f, 0.98f, padW);
+            color = color.Lerp(padConcrete, padBlend * 0.90f);
+
+            // Subtle topographic contour lines every 15 m + fine mottling for skiing speed sense.
+            const float heightM = desc.position_.y_ + u * desc.amplitude_;
+            const float band = fmodf(Max(heightM, 0.0f), 15.0f) / 15.0f;
+            const float contour = (band < 0.06f || band > 0.94f) ? -0.032f : 0.0f;
+            const float grain = (ValueNoise((float)tx * 0.14f, (float)tz * 0.14f, desc.seed_ + 77u) - 0.5f) * 0.08f
+                + (LatticeValue(tx, tz, desc.seed_ + 991u) - 0.5f) * 0.03f;
+            const float delta = contour + grain;
+
+            unsigned char* px = out + (row * texSize + tx) * 4;
+            px[0] = (unsigned char)Clamp((color.r_ + delta) * 255.0f, 0.0f, 255.0f);
+            px[1] = (unsigned char)Clamp((color.g_ + delta) * 255.0f, 0.0f, 255.0f);
+            px[2] = (unsigned char)Clamp((color.b_ + delta) * 255.0f, 0.0f, 255.0f);
+            px[3] = 255;
+        }
+    }
+
+    auto texture = MakeShared<Texture2D>(context);
+    if (!texture->SetData(albedo))
+        return nullptr;
+    texture->SetFilterMode(FILTER_TRILINEAR);
+    return texture;
 }
 
 } // namespace
@@ -337,6 +444,11 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
     image->SetSize(vertices, vertices, 2);
     unsigned char* pixels = image->GetData();
 
+    // Cached per-vertex fields used to paint the procedural slope/elevation/road albedo texture.
+    ea::vector<float> finalUnits((unsigned)(vertices * vertices), 0.0f);
+    ea::vector<float> padWeights((unsigned)(vertices * vertices), 0.0f);
+    ea::vector<float> roadWeights((unsigned)(vertices * vertices), 0.0f);
+
     // A site is damped towards the middle height, but "the middle of the noise" is not a number a
     // level author can write down. These track what the site actually came out at so the base's
     // reference ground can be set to the ground it is standing on.
@@ -413,6 +525,11 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
                 }
             }
 
+            const unsigned sampleIndex = (unsigned)(z * vertices + x);
+            finalUnits[sampleIndex] = unit;
+            padWeights[sampleIndex] = wPad;
+            roadWeights[sampleIndex] = wRoad;
+
             // Image row 0 is the north edge and Terrain flips the rows on load; writing the grid
             // bottom-up here keeps vertex (x, 0) at the description's own corner.
             const int row = vertices - 1 - z;
@@ -428,6 +545,18 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
         URHO3D_LOGINFO("Terrain '{}': site spans {:.1f}..{:.1f} m, mean {:.1f}, centre {:.1f}; set the "
             "base's \"ground\" to a flat spot inside that range",
             desc.name_.c_str(), siteMin, siteMax, siteSum / (float)siteCount, centreHeight);
+    }
+
+    const bool hasGraphics = context->GetSubsystem<Graphics>() != nullptr;
+    if (hasGraphics && material)
+    {
+        if (SharedPtr<Texture2D> albedo = BuildTerrainAlbedo(context, desc, vertices, finalUnits,
+                padWeights, roadWeights))
+        {
+            material->SetTexture("Albedo", albedo);
+            material->SetShaderParameter("MatDiffColor", Color::WHITE);
+            material->SetUVTransform(Vector2::ZERO, 0.0f, Vector2::ONE);
+        }
     }
 
     auto* terrain = node->CreateComponent<Terrain>();
@@ -461,7 +590,6 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
             maxHeight = Max(maxHeight, data[i]);
         }
     }
-    const bool hasGraphics = context->GetSubsystem<Graphics>() != nullptr;
     URHO3D_LOGINFO(
         "Terrain '{}': {}x{} samples, {:.0f} m across, height {:.1f}..{:.1f} m (amplitude {:.0f} m), "
         "seed {}, {} octaves, collision {}, graphics {}",

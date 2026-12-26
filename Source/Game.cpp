@@ -34,6 +34,7 @@
 #include "Input/InputSource.h"
 #include "Loadout/Loadout.h"
 #include "Movement/PlayerController.h"
+#include "Test/BotInput.h"
 #include "Test/Maneuvers.h"
 #include "Test/MetricsRunner.h"
 #include "Ui/DebugOverlay.h"
@@ -111,12 +112,17 @@ void Game::Start()
     materials_ = MakeShared<MaterialLibrary>(context_);
     context_->RegisterSubsystem(materials_);
 
-    // The input source decides how the player is driven: by the keyboard, or by a script when the
-    // metrics harness or a self test is running. It outlives a level as well.
+    // The input source decides how the player is driven: by the keyboard, by a script when the
+    // metrics harness is running, or by the simple defender bot (--bot). It outlives a level as well.
     if (!options_.metricsPath_.empty())
     {
         scriptedInput_ = MakeShared<ScriptedInputSource>(context_);
         input_ = scriptedInput_;
+    }
+    else if (options_.bot_)
+    {
+        botInput_ = MakeShared<BotInputSource>(context_);
+        input_ = botInput_;
     }
     else
     {
@@ -241,6 +247,11 @@ void Game::StartLevel(const ea::string& levelPath)
     runTime_ = 0.0f;
     playerDown_ = false;
     respawnTimer_ = 0.0f;
+    botPlayerDeaths_ = 0;
+    botEnemyKills_ = 0;
+
+    if (botInput_)
+        botInput_->Bind(scene_, player_, holder_, health_, repair_, generator_);
 
     SetMouseCaptured(true);
 
@@ -555,6 +566,26 @@ void Game::UpdateStationMenu()
 {
     if (!menu_ || !player_ || mountedTurret_ || playerDown_)
         return;
+
+    // Bot mode resupplies directly when standing in an unlocked station instead of opening the UI.
+    if (options_.bot_)
+    {
+        if (usePressed_)
+        {
+            ea::vector<StationCandidate> candidates;
+            CollectStationCandidates(candidates);
+            for (const StationCandidate& station : candidates)
+            {
+                if (!station.locked_)
+                {
+                    StationResupply();
+                    break;
+                }
+            }
+        }
+        usePressed_ = false;
+        return;
+    }
 
     if (menu_->IsOpen())
     {
@@ -1058,6 +1089,8 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
         if (runTime_ >= options_.runSeconds_)
         {
             URHO3D_LOGINFO("Run time reached ({:.0f} s): quitting", options_.runSeconds_);
+            if (options_.bot_)
+                LogBotSummary("TIMEOUT");
             Quit();
             return;
         }
@@ -1116,6 +1149,31 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
         {
             for (int i = 0; i < options_.fastForward_ && !metrics_->IsFinished(); ++i)
                 physics->Update(1.0f / 60.0f);
+        }
+    }
+    else if (options_.fastForward_ > 0 && options_.bot_ && scene_ && mission_ == MissionState::Playing)
+    {
+        constexpr float step = 1.0f / 60.0f;
+        for (int i = 0; i < options_.fastForward_ && mission_ == MissionState::Playing; ++i)
+        {
+            scene_->Update(step);
+            if (options_.runSeconds_ > 0.0f)
+            {
+                runTime_ += step;
+                if (runTime_ >= options_.runSeconds_)
+                {
+                    URHO3D_LOGINFO("Run time reached ({:.0f} s): quitting", options_.runSeconds_);
+                    LogBotSummary("TIMEOUT");
+                    Quit();
+                    return;
+                }
+            }
+            UpdateCombat();
+            UpdateRespawn(step);
+            UpdateStationMenu();
+            if (waves_ && mission_ == MissionState::Playing)
+                waves_->Update(step);
+            UpdateAlerts(step);
         }
     }
 
@@ -1252,6 +1310,12 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
     if (!node)
         return;
 
+    if (node->GetComponent<Enemy>())
+    {
+        ++botEnemyKills_;
+        return;
+    }
+
     if (generator_ && node == generator_->GetNode())
     {
         LoseMission();
@@ -1260,6 +1324,8 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
 
     if (!player_ || node != player_->GetNode())
         return;
+
+    ++botPlayerDeaths_;
 
     // Hero-defense death: the player goes down for a few seconds and comes back at the spawn. The
     // mission carries on without them — that is the clock the waves run against.
@@ -1330,6 +1396,12 @@ void Game::WinMission()
     Alert("MISSION COMPLETE");
     if (messages_)
         messages_->SetBanner("MISSION COMPLETE");
+    if (options_.bot_)
+    {
+        LogBotSummary("WON");
+        if (options_.headless_)
+            Quit();
+    }
 }
 
 void Game::LoseMission()
@@ -1342,6 +1414,23 @@ void Game::LoseMission()
     Alert("GENERATOR DESTROYED");
     if (messages_)
         messages_->SetBanner("GENERATOR DESTROYED");
+    if (options_.bot_)
+    {
+        LogBotSummary("LOST");
+        if (options_.headless_)
+            Quit();
+    }
+}
+
+void Game::LogBotSummary(const char* outcome) const
+{
+    const float genPct = generator_ ? generator_->GetFraction() * 100.0f : 0.0f;
+    const int wavesStarted = waves_ ? waves_->GetWavesStarted() : 0;
+    const int wavesTotal = waves_ ? waves_->GetWaveCount() : 0;
+    const int liveEnemies = waves_ ? waves_->GetLiveEnemies() : 0;
+    URHO3D_LOGINFO(
+        "[bot] SUMMARY outcome={} time={:.1f}s waves={}/{} kills={} live={} deaths={} gen={:.0f}%",
+        outcome, runTime_, wavesStarted, wavesTotal, botEnemyKills_, liveEnemies, botPlayerDeaths_, genPct);
 }
 
 void Game::Alert(const ea::string& text)

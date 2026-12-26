@@ -73,6 +73,8 @@ public:
             "Quit after this many seconds of play (a bounded headless run)");
         parser.add_option("--hud", hud_,
             "HUD to start with: 'player' (health and fuel bars) or 'debug' (the tuning readout)");
+        parser.add_flag("--bot", bot_,
+            "Drive the player with a simple defender bot (for automated combat/balance tests)");
     }
 
     void Start() override
@@ -89,7 +91,8 @@ public:
         // and headless runs all go straight where they were pointed: a menu in an unattended run
         // would sit there forever waiting for a click. --menu forces it back on for screenshots.
         options.startInMenu_ = !options.headless_
-            && (menu_ || (level_.empty() && metricsPath_.empty() && screenshotPath_.empty()));
+            && (menu_ || (level_.empty() && metricsPath_.empty() && screenshotPath_.empty() && !bot_));
+        options.bot_ = bot_;
         if (!metricsPath_.empty())
             options.metricsPath_ = ea::string(metricsPath_.c_str());
         if (!screenshotPath_.empty())
@@ -175,6 +178,7 @@ private:
     bool menu_{};
     float runSeconds_{};
     std::string hud_;
+    bool bot_{};
 
     SharedPtr<Nr::Game> game_;
 };
