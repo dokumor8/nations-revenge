@@ -109,11 +109,8 @@ float CarveAt(const TerrainDesc& desc, float worldX, float worldZ)
 
 /// How strongly the flat pad applies at a world position: 1 inside it, falling to 0 across the blend.
 ///
-/// A quadratic skirt (1 - t^2): with the pad lerp this makes the ground outside the pad rise as a
-/// convex bowl wall - nearly flat at the pad edge, steepest at the far end. A cosine wall was
-/// S-shaped, and its flat top (the rim) hid everything beyond it from a player standing in the
-/// base; a convex wall keeps the whole bowl in view. It also has zero slope at the pad edge, so
-/// there is no crease where the flat pad meets the hillside.
+/// A cosine skirt has zero slope at both ends, so the central base basin meets both the flat
+/// courtyard and the surrounding quadrant hills smoothly with no crease to catch a skier.
 float PadWeightAt(const TerrainDesc& desc, float worldX, float worldZ)
 {
     if (!desc.pad_)
@@ -129,7 +126,7 @@ float PadWeightAt(const TerrainDesc& desc, float worldX, float worldZ)
         return 0.0f;
 
     const float t = outside / desc.padBlend_;
-    return 1.0f - t * t;
+    return 0.5f * (1.0f + cosf(t * M_PI));
 }
 
 /// The fraction of the terrain's full relief kept at a world position. 1 means untouched, siteScale_
@@ -150,8 +147,8 @@ float SiteReliefScale(const TerrainDesc& desc, float worldX, float worldZ)
     return Lerp(desc.siteScale_, 1.0f, smooth);
 }
 
-/// How far the roads cut the terrain down at a world position, in metres. The deepest road wins where
-/// two cross, so a junction is one valley rather than two overlapping trenches.
+/// How far additive roads cut the terrain down at a world position, in metres. The deepest road wins
+/// where two cross, so a junction is one valley rather than two overlapping trenches.
 float RoadCarveAt(const TerrainDesc& desc, float worldX, float worldZ)
 {
     if (desc.roads_.empty())
@@ -161,6 +158,8 @@ float RoadCarveAt(const TerrainDesc& desc, float worldX, float worldZ)
     float carve = 0.0f;
     for (const RoadDesc& road : desc.roads_)
     {
+        if (road.hasFloor_)
+            continue;
         for (unsigned i = 0; i + 1 < road.points_.size(); ++i)
         {
             const Vector2 from = road.points_[i];
@@ -179,6 +178,67 @@ float RoadCarveAt(const TerrainDesc& desc, float worldX, float worldZ)
         }
     }
     return carve;
+}
+
+/// Smooth valley-floor weight and target elevation for floor-levelled roads at a world position.
+/// Unlike additive carving, this pulls the road corridor down to an explicit low elevation even
+/// through tall surrounding hills, leaving smooth skiable valley walls on both sides.
+void RoadValleyAt(const TerrainDesc& desc, float worldX, float worldZ, float& outWeight, float& outFloor)
+{
+    outWeight = 0.0f;
+    outFloor = desc.pad_ ? desc.padHeight_ : desc.position_.y_;
+    if (desc.roads_.empty())
+        return;
+
+    const Vector2 point(worldX, worldZ);
+    float bestWeight = 0.0f;
+
+    for (const RoadDesc& road : desc.roads_)
+    {
+        if (!road.hasFloor_ || road.points_.size() < 2)
+            continue;
+
+        float totalLen = 0.0f;
+        for (unsigned i = 0; i + 1 < road.points_.size(); ++i)
+            totalLen += (road.points_[i + 1] - road.points_[i]).Length();
+        totalLen = Max(totalLen, M_EPSILON);
+
+        float minDist = M_LARGE_VALUE;
+        float bestS = 0.0f;
+        float cumLen = 0.0f;
+        for (unsigned i = 0; i + 1 < road.points_.size(); ++i)
+        {
+            const Vector2 from = road.points_[i];
+            const Vector2 axis = road.points_[i + 1] - from;
+            const float segLenSq = axis.LengthSquared();
+            if (segLenSq < M_EPSILON)
+                continue;
+            const float segLen = sqrtf(segLenSq);
+            const float along = Clamp((point - from).DotProduct(axis) / segLenSq, 0.0f, 1.0f);
+            const float distance = (point - (from + axis * along)).Length();
+            if (distance < minDist)
+            {
+                minDist = distance;
+                bestS = (cumLen + along * segLen) / totalLen;
+            }
+            cumLen += segLen;
+        }
+
+        if (minDist >= road.width_)
+            continue;
+
+        const float wallSpan = Max(road.width_ - road.flatWidth_, M_EPSILON);
+        const float t = Clamp((minDist - road.flatWidth_) / wallSpan, 0.0f, 1.0f);
+        const float wr = 0.5f * (1.0f + cosf(t * M_PI));
+        // Gentle convex rise from base gate to map edge keeps sightlines open down the valley.
+        const float roadFloor = Lerp(road.floorStart_, road.floorEnd_, powf(bestS, 1.6f));
+        if (wr > bestWeight)
+        {
+            bestWeight = wr;
+            outFloor = roadFloor;
+        }
+        outWeight = 1.0f - (1.0f - outWeight) * (1.0f - wr);
+    }
 }
 
 float TerrainHeightAt(const TerrainDesc& desc, int x, int z)
@@ -293,6 +353,11 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
         {
             // 0 at the description's y datum, 1 at amplitude above it.
             float unit = (heights[(unsigned)(z * vertices + x)] - lowest) / spread;
+            if (desc.hasHillFloor_)
+            {
+                const float hillMinUnit = Clamp((desc.hillFloor_ - desc.position_.y_) / desc.amplitude_, 0.0f, 1.0f);
+                unit = hillMinUnit + unit * (1.0f - hillMinUnit);
+            }
             const float worldX = desc.position_.x_ + (float)x * desc.spacing_;
             const float worldZ = desc.position_.z_ + (float)z * desc.spacing_;
 
@@ -301,23 +366,28 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
             const float relief = SiteReliefScale(desc, worldX, worldZ);
             unit = 0.5f + (unit - 0.5f) * relief;
 
-            // Carve after the damping, so a road knows how much relief it is cutting through. Roads
-            // fade out inside the site, or the road nearest the gate would dig a pit in the courtyard.
+            // Additive carves (half-pipe and legacy additive roads).
             const float roadWeight = desc.site_
                 ? Clamp((relief - desc.siteScale_) / Max(1.0f - desc.siteScale_, M_EPSILON), 0.0f, 1.0f)
                 : 1.0f;
             const float carved = CarveAt(desc, worldX, worldZ) + RoadCarveAt(desc, worldX, worldZ) * roadWeight;
-            // Applied here rather than before the rescale, so its depth is the number of metres asked
-            // for instead of being squashed along with the noise.
             unit = Clamp(unit - carved / desc.amplitude_, 0.0f, 1.0f);
-            // The pad levels the site after the carve, so a base never fights a valley that happens
-            // to run through it. Its height is absolute in world metres, converted into the same
-            // 0..1 unit the rest of this loop works in.
-            if (desc.pad_)
+
+            // Level the central pad and any floor-levelled road valleys together with a smooth union
+            // (1 - (1 - wPad)(1 - wRoad)) so roads open directly into the base basin with no ring or
+            // ridge between them, while surrounding quadrants keep their full hill height.
+            const float wPad = PadWeightAt(desc, worldX, worldZ);
+            float wRoad = 0.0f;
+            float roadFloor = desc.padHeight_;
+            RoadValleyAt(desc, worldX, worldZ, wRoad, roadFloor);
+            const float wLow = 1.0f - (1.0f - wPad) * (1.0f - wRoad);
+            if (wLow > 0.0f)
             {
-                const float padUnit =
-                    Clamp((desc.padHeight_ - desc.position_.y_) / desc.amplitude_, 0.0f, 1.0f);
-                unit = Lerp(unit, padUnit, PadWeightAt(desc, worldX, worldZ));
+                const float floorHeight = desc.pad_
+                    ? (desc.padHeight_ * wPad + roadFloor * (1.0f - wPad))
+                    : roadFloor;
+                const float floorUnit = Clamp((floorHeight - desc.position_.y_) / desc.amplitude_, 0.0f, 1.0f);
+                unit = Lerp(unit, floorUnit, wLow);
             }
 
             if (desc.site_)

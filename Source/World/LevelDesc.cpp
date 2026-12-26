@@ -75,6 +75,11 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
     terrain.size_ = entry.Get("size").GetInt(terrain.size_);
     terrain.spacing_ = entry.Get("spacing").GetFloat(terrain.spacing_);
     terrain.amplitude_ = entry.Get("amplitude").GetFloat(terrain.amplitude_);
+    if (!entry.Get("hillFloor").IsNull())
+    {
+        terrain.hasHillFloor_ = true;
+        terrain.hillFloor_ = entry.Get("hillFloor").GetFloat(terrain.position_.y_);
+    }
     terrain.octaves_ = entry.Get("octaves").GetInt(terrain.octaves_);
     terrain.seed_ = entry.Get("seed").GetUInt(terrain.seed_);
     terrain.frequency_ = entry.Get("frequency").GetFloat(terrain.frequency_);
@@ -128,13 +133,24 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
             }
             road.width_ = roadEntry.Get("width").GetFloat(road.width_);
             road.depth_ = roadEntry.Get("depth").GetFloat(road.depth_);
+            road.flatWidth_ = Max(0.0f, roadEntry.Get("flatWidth").GetFloat(0.0f));
+            const JSONValue& floorStart = roadEntry.Get("floorStart");
+            const JSONValue& floorEnd = roadEntry.Get("floorEnd");
+            const JSONValue& floorVal = roadEntry.Get("floor");
+            if (!floorStart.IsNull() || !floorEnd.IsNull() || !floorVal.IsNull())
+            {
+                road.hasFloor_ = true;
+                const float fallback = floorVal.GetFloat(terrain.pad_ ? terrain.padHeight_ : terrain.position_.y_);
+                road.floorStart_ = floorStart.GetFloat(fallback);
+                road.floorEnd_ = floorEnd.GetFloat(road.floorStart_);
+            }
             const JSONValue& approach = roadEntry.Get("approach");
             if (approach.IsArray())
             {
                 for (unsigned a = 0; a < approach.Size(); ++a)
                     road.approach_.push_back(ReadVector2(approach[a], Vector2::ZERO));
             }
-            if (road.points_.size() >= 2 && road.width_ > 0.0f && road.depth_ > 0.0f)
+            if (road.points_.size() >= 2 && road.width_ > 0.0f && (road.depth_ > 0.0f || road.hasFloor_))
                 terrain.roads_.push_back(road);
         }
     }

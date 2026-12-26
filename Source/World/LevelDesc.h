@@ -155,15 +155,24 @@ struct BaseZoneDesc
 struct RoadDesc
 {
     /// Points in world x and z. Straight segments between them; at least two are needed. Ordered
-    /// outer end first, so an enemy walks them in reverse to come in from the map edge.
+    /// inner (gate) end first, out to the map edge; WaveDirector walks them in reverse.
     ea::vector<Vector2> points_;
     /// Waypoints after the gate: the route from the road's inner end to the generator. Authored in
     /// the level because it is routing through the base's doors, not something to guess at.
     ea::vector<Vector2> approach_;
-    /// Half-width of the valley in metres.
+    /// Outer half-width of the valley in metres (where the valley walls finish blending into hills).
     float width_{60.0f};
-    /// How far the valley floor is cut below the noise at its centre, in metres.
+    /// Additive carve mode: how far the valley floor is cut below the noise at its centre, in metres.
     float depth_{40.0f};
+    /// Valley-floor mode: when true, blends terrain down to a smooth valley floor [floorStart_..floorEnd_]
+    /// instead of subtracting depth_ from random hills, keeping roads cleanly below surrounding hills.
+    bool hasFloor_{};
+    /// Elevation of the valley floor at points_.front() (base gate), in world metres.
+    float floorStart_{1.0f};
+    /// Elevation of the valley floor at points_.back() (map edge), in world metres.
+    float floorEnd_{1.0f};
+    /// Half-width of the flat roadbed at the bottom of the valley, in metres.
+    float flatWidth_{0.0f};
 };
 
 /// A heightmap terrain: real ground with hills to fly over, land on and get launched by.
@@ -227,6 +236,10 @@ struct TerrainDesc
     /// Peak-to-trough height in metres: the lowest sample sits at position_.y_ and the highest
     /// amplitude above it. The generated field is rescaled to use the whole range.
     float amplitude_{70.0f};
+    /// Optional minimum elevation for raw hill noise, in world metres. Keeps hill quadrants clearly
+    /// above floor-levelled road valleys while preserving rolling bowls and saddles between peaks.
+    bool hasHillFloor_{};
+    float hillFloor_{0.0f};
     int octaves_{4};
     unsigned seed_{1};
     /// Noise cycles across the whole terrain.
