@@ -21,6 +21,7 @@ namespace Urho3D
 {
 class BorderImage;
 class Text;
+class Texture2D;
 class UIElement;
 }
 
@@ -83,6 +84,11 @@ public:
     void Refresh(const Health* health, float fuelFraction, const WeaponHolder* holder,
         const HudProgressionState* progression = nullptr);
 
+    /// Trigger a crimson edge vignette flash scaled by incoming damage.
+    void TriggerDamageFlash(float damageAmount, float maxHealth = 200.0f);
+    /// Advance transient HUD effects (damage vignette decay).
+    void UpdateEffects(float timeStep, bool hideVignette = false);
+
 private:
     void RefreshProgression();
 
@@ -112,6 +118,10 @@ private:
     SharedPtr<UIElement> weaponRoot_;
     SharedPtr<Text> weaponText_[2];
     SharedPtr<BorderImage> weaponMark_[2];
+
+    SharedPtr<BorderImage> damageVignette_;
+    SharedPtr<Texture2D> damageVignetteTexture_;
+    float damageFlash_{0.0f};
 
     HudProgressionState progression_;
     bool hasProgression_{false};

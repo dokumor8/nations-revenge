@@ -156,6 +156,11 @@ void PlayerController::WarpTo(const Vector3& position, float yaw)
     jumpCooldown_ = 0.0f;
     peakHeight_ = 0.0f;
     groundHeight_ = position.y_;
+    wasThrusting_ = false;
+    jetpackDepleted_ = false;
+    prevJetpackHeld_ = false;
+    thrusting_ = false;
+    gapCloseThisStep_ = 0.0f;
 
     // The controller notices on its next physics pre-update that the node has moved and warps
     // itself, so setting the position is enough (WarpKinematic is protected anyway). Clearing the
@@ -217,7 +222,16 @@ void PlayerController::FixedUpdate(float timeStep)
     previousPosition_ = position;
     hasPreviousPosition_ = true;
 
-    UpdateGroundProbe();
+    const InputState input = input_ ? input_->Sample(timeStep) : InputState{};
+
+    if (!input.jetpack_ || energy_ >= Tuning::JetpackResumeEnergy)
+        jetpackDepleted_ = false;
+    else if (energy_ <= 0.0f && wasThrusting_)
+        jetpackDepleted_ = true;
+
+    const bool canThrust = !frozen_ && input.jetpack_ && energy_ > 0.0f && !jetpackDepleted_;
+
+    UpdateGroundProbe(canThrust);
 
     // Remember how fast we are falling, so the landing redirect has an impact speed to work with:
     // by the time the controller reports us grounded it has already thrown its own vertical velocity
@@ -227,8 +241,6 @@ void PlayerController::FixedUpdate(float timeStep)
     // down gently.
     if (!onGround_ && controller_)
         fallSpeed_ = Max(0.0f, -controller_->GetLinearVelocity().y_);
-
-    const InputState input = input_ ? input_->Sample(timeStep) : InputState{};
 
     // Frozen: something else owns the player (a manned turret, or a respawn wait). The look still
     // feeds the player's own yaw and pitch — that is how the turret's aim is read — but no movement
@@ -245,6 +257,8 @@ void PlayerController::FixedUpdate(float timeStep)
         skiing_ = false;
         airBraking_ = false;
         wasOnGround_ = onGround_;
+        prevJetpackHeld_ = input.jetpack_;
+        wasThrusting_ = false;
 
         if (controller_)
         {
@@ -273,7 +287,7 @@ void PlayerController::FixedUpdate(float timeStep)
             // anything: a redirected landing is free, a flat one is not.
             if (!wasOnGround_ && !ApplyLandingProjection(fallSpeed_))
                 ApplyLandingDamage(fallSpeed_);
-            ApplySkiing(timeStep, wishDirection);
+            ApplySkiing(timeStep, wishDirection, !canThrust);
         }
         else
         {
@@ -291,13 +305,14 @@ void PlayerController::FixedUpdate(float timeStep)
     wasOnGround_ = onGround_;
     lastWishDirection_ = wishDirection;
 
-    ApplyJetpack(timeStep, wishDirection, input);
-
     jumpCooldown_ -= timeStep;
+    ApplyJetpack(timeStep, wishDirection, input, canThrust);
+
     if (input.jump_ && onGround_ && jumpCooldown_ <= 0.0f)
     {
         SetVerticalVelocity(Tuning::JumpSpeed);
         jumpCooldown_ = Tuning::JumpCooldown;
+        gapCloseThisStep_ = 0.0f;
     }
 
     // A blast is applied after the jetpack and the jump so that it adds to them rather than being
@@ -368,7 +383,7 @@ void PlayerController::UpdateCamera()
     cameraNode_->SetRotation(look);
 }
 
-void PlayerController::UpdateGroundProbe()
+void PlayerController::UpdateGroundProbe(bool suppressSlopeStick)
 {
     groundNormalValid_ = false;
     groundDistance_ = M_LARGE_VALUE;
@@ -420,7 +435,8 @@ void PlayerController::UpdateGroundProbe()
     // it is a launch off a lip, and treating that as grounded would project the velocity back onto the
     // ramp and discard the jump.
     bool probeSaysGrounded = false;
-    if (skiHeld_ && groundNormalValid_ && groundDistance_ <= Tuning::SkiStickDistance && controller_)
+    if (!suppressSlopeStick && skiHeld_ && groundNormalValid_ && groundDistance_ <= Tuning::SkiStickDistance
+        && controller_)
     {
         const Vector3 velocity(horizontalVelocity_.x_, controller_->GetLinearVelocity().y_,
             horizontalVelocity_.z_);
@@ -501,7 +517,7 @@ void PlayerController::ApplyLandingDamage(float fallSpeed)
     health->ApplyDamage((fallSpeed - Tuning::FallDamageSpeed) * Tuning::FallDamageScale);
 }
 
-void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)
+void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection, bool allowSlopeFollow)
 {
     // The whole trick of skiing: friction collapses, so the only thing left that can change your
     // velocity is the slope under you. Gravity's component along the surface is what accumulates
@@ -551,7 +567,8 @@ void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)
 
     horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::SkiFriction * dt);
 
-    ApplySlopeFollow(dt);
+    if (allowSlopeFollow)
+        ApplySlopeFollow(dt);
 }
 
 void PlayerController::ApplySlopeFollow(float dt)
@@ -709,11 +726,12 @@ void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, f
         horizontalVelocity_ += perpWish * (Tuning::AirCarveAccel * dt);
 }
 
-void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input)
+void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input,
+    bool canThrust)
 {
     thrusting_ = false;
 
-    if (input.jetpack_ && energy_ > 0.0f)
+    if (canThrust)
     {
         thrusting_ = true;
         energy_ = Max(0.0f, energy_ - Tuning::JetpackDrainPerSecond * dt);
@@ -723,7 +741,9 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
         // thrust and the net climb is (JetpackAscentAccel - gravity).
         if (controller_)
         {
-            const float verticalVelocity = controller_->GetLinearVelocity().y_;
+            float verticalVelocity = controller_->GetLinearVelocity().y_;
+            if (onGround_ && (!wasThrusting_ || verticalVelocity < Tuning::JetpackLiftoffSpeed))
+                verticalVelocity = Max(verticalVelocity, Tuning::JetpackLiftoffSpeed);
             SetVerticalVelocity(
                 Min(verticalVelocity + Tuning::JetpackAscentAccel * dt, Tuning::JetpackMaxAscentSpeed));
         }
@@ -732,16 +752,29 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
         // that "hold jetpack and W" climbs and accelerates forwards. Never re-apply air-braking here.
         ApplyAirControl(dt, wishDirection, Tuning::JetpackFlyAccel, Tuning::JetpackFlyMaxSpeed, false);
     }
-    else if (regenDelay_ > 0.0f)
-    {
-        regenDelay_ -= dt;
-    }
     else
     {
-        // Fuel comes back whenever the jetpack is not firing, after a short cooldown — in the air
-        // just as much as on the ground.
-        energy_ = Min(maxEnergy_, energy_ + energyRegenPerSecond_ * dt);
+        if (input.jetpack_ && !prevJetpackHeld_ && onGround_ && jumpCooldown_ <= 0.0f)
+        {
+            SetVerticalVelocity(Tuning::ZeroFuelJumpSpeed);
+            jumpCooldown_ = Tuning::JumpCooldown;
+            gapCloseThisStep_ = 0.0f;
+        }
+
+        if (regenDelay_ > 0.0f)
+        {
+            regenDelay_ -= dt;
+        }
+        else
+        {
+            // Fuel comes back whenever the jetpack is not firing, after a short cooldown — in the air
+            // just as much as on the ground.
+            energy_ = Min(maxEnergy_, energy_ + energyRegenPerSecond_ * dt);
+        }
     }
+
+    wasThrusting_ = thrusting_;
+    prevJetpackHeld_ = input.jetpack_;
 }
 
 void PlayerController::ApplyPendingKnockback()

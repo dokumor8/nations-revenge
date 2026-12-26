@@ -271,7 +271,8 @@ void WaveDirector::Update(float timeStep)
                 enemyCount += group.count_;
             }
 
-            URHO3D_LOGINFO("Wave {} of {} — {} ({} enemies)", i + 1, total, directions.c_str(), enemyCount);
+            URHO3D_LOGINFO("Assault drop-squads {}/{} — {} ({} enemies)", i + 1, total, directions.c_str(),
+                enemyCount);
             if (wave.announce_)
             {
                 if (auto* sounds = GetSubsystem<SoundManager>())

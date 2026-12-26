@@ -3,8 +3,10 @@
 #include <cstdarg>
 #include <cstdio>
 
+#include <Urho3D/Graphics/Texture2D.h>
 #include <Urho3D/IO/Log.h>
 #include <Urho3D/Math/MathDefs.h>
+#include <Urho3D/Resource/Image.h>
 #include <Urho3D/Resource/ResourceCache.h>
 #include <Urho3D/UI/BorderImage.h>
 #include <Urho3D/UI/Font.h>
@@ -88,6 +90,37 @@ const Color RespawnColor(1.0f, 0.42f, 0.32f, 0.98f);
 constexpr int RecallBarWidth = 300;
 constexpr int RecallBarHeight = 10;
 
+constexpr int VignetteSize = 128;
+
+SharedPtr<Image> BuildDamageVignetteImage(Context* context)
+{
+    SharedPtr<Image> image = MakeShared<Image>(context);
+    image->SetSize(VignetteSize, VignetteSize, 4);
+    unsigned char* data = image->GetData();
+    for (int y = 0; y < VignetteSize; ++y)
+    {
+        const float v = ((static_cast<float>(y) + 0.5f) / static_cast<float>(VignetteSize)) * 2.0f - 1.0f;
+        for (int x = 0; x < VignetteSize; ++x)
+        {
+            const float u = ((static_cast<float>(x) + 0.5f) / static_cast<float>(VignetteSize)) * 2.0f - 1.0f;
+            const float radius = Sqrt(u * u + v * v);
+            unsigned char alpha = 0;
+            if (radius >= 0.55f)
+            {
+                const float t = Clamp((radius - 0.55f) / (1.0f - 0.55f), 0.0f, 1.0f);
+                const float smooth = t * t * (3.0f - 2.0f * t);
+                alpha = static_cast<unsigned char>(Clamp(RoundToInt(210.0f * smooth), 0, 255));
+            }
+            unsigned char* p = data + (y * VignetteSize + x) * 4;
+            p[0] = 220;
+            p[1] = 24;
+            p[2] = 20;
+            p[3] = alpha;
+        }
+    }
+    return image;
+}
+
 }
 
 PlayerHud::PlayerHud(Context* context)
@@ -110,6 +143,8 @@ PlayerHud::~PlayerHud()
         respawnText_->Remove();
     if (weaponRoot_)
         weaponRoot_->Remove();
+    if (damageVignette_)
+        damageVignette_->Remove();
 }
 
 void PlayerHud::Start()
@@ -128,6 +163,27 @@ void PlayerHud::Start()
         URHO3D_LOGERROR("The player HUD cannot draw itself without 'Fonts/Anonymous Pro.ttf'");
         return;
     }
+
+    // Pre-allocated fullscreen crimson vignette drawn behind HUD bars (-10 priority).
+    damageVignetteTexture_ = MakeShared<Texture2D>(context_);
+    damageVignetteTexture_->SetNumLevels(1);
+    damageVignetteTexture_->SetFilterMode(FILTER_BILINEAR);
+    damageVignetteTexture_->SetAddressMode(TextureCoordinate::U, ADDRESS_CLAMP);
+    damageVignetteTexture_->SetAddressMode(TextureCoordinate::V, ADDRESS_CLAMP);
+    if (SharedPtr<Image> vignetteImage = BuildDamageVignetteImage(context_))
+        damageVignetteTexture_->SetData(vignetteImage);
+
+    damageVignette_ = ui->GetRoot()->CreateChild<BorderImage>();
+    damageVignette_->SetTexture(damageVignetteTexture_);
+    damageVignette_->SetFullImageRect();
+    damageVignette_->SetBlendMode(BLEND_ALPHA);
+    damageVignette_->SetAlignment(HA_LEFT, VA_TOP);
+    damageVignette_->SetPosition(0, 0);
+    damageVignette_->SetSize(ui->GetRoot()->GetSize());
+    damageVignette_->SetPriority(-10);
+    damageVignette_->SetFocusMode(FM_NOTFOCUSABLE);
+    damageVignette_->SetEnabled(false);
+    damageVignette_->SetVisible(false);
 
     // One container anchored to the bottom-left corner; everything inside is placed relative to it
     // so the whole block moves as one if the inset ever changes.
@@ -381,6 +437,36 @@ void PlayerHud::Refresh(const Health* health, float fuelFraction, const WeaponHo
     }
 
     RefreshProgression();
+}
+
+void PlayerHud::TriggerDamageFlash(float damageAmount, float maxHealth)
+{
+    if (damageAmount <= 0.0f)
+        return;
+
+    const float intensity = Clamp(0.35f + damageAmount / Max(maxHealth * 0.4f, 1.0f), 0.35f, 1.0f);
+    damageFlash_ = Max(damageFlash_, intensity);
+}
+
+void PlayerHud::UpdateEffects(float timeStep, bool hideVignette)
+{
+    damageFlash_ = Max(0.0f, damageFlash_ - Max(timeStep, 0.0f) * 2.2f);
+    if (!damageVignette_)
+        return;
+
+    if (hideVignette || damageFlash_ <= 0.005f)
+    {
+        damageVignette_->SetVisible(false);
+        return;
+    }
+
+    if (auto* ui = GetSubsystem<UI>())
+    {
+        if (auto* uiRoot = ui->GetRoot())
+            damageVignette_->SetSize(uiRoot->GetSize());
+    }
+    damageVignette_->SetColor(Color(1.0f, 1.0f, 1.0f, damageFlash_ * 0.85f));
+    damageVignette_->SetVisible(true);
 }
 
 void PlayerHud::RefreshProgression()

@@ -43,6 +43,9 @@ public:
         engineParameters_[EP_VSYNC] = true;
         engineParameters_[EP_MULTI_SAMPLE] = 4;
         engineParameters_[EP_LOG_NAME] = "NationsRevenge.log";
+        // Minimize SDL audio buffer latency (clamped to Audio::MIN_BUFFERLENGTH = 20 ms -> 1024 samples at 48 kHz).
+        engineParameters_[EP_SOUND_BUFFER] = 20;
+        engineParameters_[EP_SOUND_MIX_RATE] = 48000;
         // ResourceRoot.ini of the project root says where Data and CoreData live.
         engineParameters_[EP_RESOURCE_PREFIX_PATHS] = NR_PROJECT_ROOT;
 

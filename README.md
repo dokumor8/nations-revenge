@@ -36,16 +36,16 @@ A named `--level` skips the menu; `--menu` forces it back on.
 | `W A S D` | move |
 | mouse | look |
 | `SPACE` | ski (hold) |
-| right mouse | jetpack (hold); zoom while mounted on a turret |
-| `LCTRL` | jump |
+| right mouse | jetpack (hold; small hop when pressed with zero fuel on ground); zoom while mounted on a turret |
 | left mouse | fire |
 | `Q` | swap weapon |
-| `E` | use a loadout station, or climb into / out of a gun emplacement |
+| `E` | use a loadout station, build/upgrade an auto-turret, climb into / out of a gun emplacement, or pick up / refill a dropped weapon |
 | `F` | repair pack |
 | `Z` | third-person camera |
 | `TAB` | minimap |
 | `F1` | swap the HUD: player bars ↔ tuning readout |
 | `F2` | record 5 s of movement telemetry |
+| `F3` | toggle performance metrics overlay |
 | `BACKSPACE` | back to spawn |
 | `ESC` | pause menu / release the cursor |
 

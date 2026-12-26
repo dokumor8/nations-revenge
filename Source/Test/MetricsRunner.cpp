@@ -62,6 +62,7 @@ void MetricsRunner::StartManeuver(unsigned index)
     // A combat scenario's shot is per maneuver, exactly like the input script and the settled state.
     pendingTestShot_ = false;
     testShotFired_ = false;
+    measurementsReset_ = false;
     URHO3D_LOGINFO("[metrics] {} — {}", maneuver.name_.c_str(), maneuver.intent_.c_str());
 }
 
@@ -94,6 +95,17 @@ void MetricsRunner::Step(float timeStep)
     }
 
     elapsed_ += timeStep;
+    if (maneuver.resetMeasurementsAt_ >= 0.0f && !measurementsReset_
+        && elapsed_ >= maneuver.resetMeasurementsAt_)
+    {
+        measurementsReset_ = true;
+        topSpeed_ = 0.0f;
+        player_->ResetMeasurements();
+        startPosition_ = player_->GetPosition();
+        startEnergy_ = player_->GetEnergy();
+        Health* health = GetPlayerHealth();
+        startHealth_ = health ? health->GetCurrent() : 0.0f;
+    }
     topSpeed_ = Max(topSpeed_, player_->GetMeasuredSpeed());
 
     // A combat maneuver asks its owner for one scripted shot at the chosen moment. It is not fired

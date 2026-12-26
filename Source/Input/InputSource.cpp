@@ -69,10 +69,11 @@ InputState LocalInputSource::SampleImpl(float timeStep)
     pendingPitch_ = 0.0f;
 
     // Tribes-like bindings: the jetpack is the right mouse button and skiing is the space bar.
-    // Jump moves off the space bar, which now belongs to skiing.
+    // Ctrl jump binding was removed (no Shift sprint either); InputState::jump_ remains for
+    // scripted movement tests (Maneuvers.cpp::jump_still).
     state.ski_ = input->GetKeyDown(KEY_SPACE);
     state.jetpack_ = input->GetMouseButtonDown(MOUSEB_RIGHT);
-    state.jump_ = input->GetKeyDown(KEY_LCTRL) || input->GetKeyDown(KEY_RCTRL);
+    state.jump_ = false;
 
     // Combat. Left mouse fires because the right one is the jetpack and cannot be both. BACKSPACE
     // resets to spawn (see Game::HandleKeyDown). There is no reload key: ammo is finite and a

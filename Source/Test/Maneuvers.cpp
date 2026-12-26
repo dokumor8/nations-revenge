@@ -204,6 +204,37 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         3.5f, 0.6f, Vector3::ZERO, 0.1f, 0.0f,
         0.1f, Vector3(0.0f, -1.0f, 0.0f) });
 
+    // Jetpack liftoff while skiing down a slope: must break slope stick cleanly and climb.
+    maneuvers.push_back(Maneuver{
+        "ski_jetpack_liftoff",
+        "Ski down the slope then engage jetpack while still holding ski: must lift off cleanly",
+        Vector3(0.0f, 0.4f, -80.0f), 0.0f,
+        { InputPhase{ 4.0f, Intent(1.0f, 0.0f, true) },
+          InputPhase{ 2.5f, Intent(1.0f, 0.0f, true, true) } },
+        6.5f, 0.6f, Vector3(0.0f, 0.0f, 7.0f), 0.1f, 3.8f });
+
+    // Zero-fuel hop: burn fuel to 0, land, release & tap jetpack on the ground for a small hop.
+    maneuvers.push_back(Maneuver{
+        "zero_fuel_hop",
+        "Burn jetpack tank to zero, land, release and press jetpack on ground: small hop without flying",
+        Vector3(-80.0f, 0.4f, -160.0f), 0.0f,
+        { InputPhase{ 3.0f, Intent(0.0f, 0.0f, false, true) },
+          InputPhase{ 0.95f, Intent(0.0f) },
+          InputPhase{ 6.51f, Intent(0.0f, 0.0f, false, true) },
+          InputPhase{ 0.04f, Intent(0.0f) },
+          InputPhase{ 0.05f, Intent(0.0f, 0.0f, false, true) },
+          InputPhase{ 1.1f, Intent(0.0f) } },
+        11.65f, 0.6f, Vector3::ZERO, 0.05f, 10.4f,
+        -1.0f, Vector3(0.0f, -1.0f, 0.0f), 10.48f });
+
+    // Weak ground ski steering: hold right steer at 25 m/s on flat ground; heading barely carves.
+    maneuvers.push_back(Maneuver{
+        "ski_carve_weak",
+        "Ski at 25 m/s on flat ground holding right steer: lateral displacement stays small (0.4 deg/s)",
+        Vector3(0.0f, 0.4f, -250.0f), 0.0f,
+        { InputPhase{ 4.0f, Intent(0.0f, 1.0f, true) } },
+        4.0f, 0.6f, Vector3(0.0f, 0.0f, 25.0f), 0.5f });
+
     return maneuvers;
 }
 

@@ -181,6 +181,8 @@ DebugOverlay::~DebugOverlay()
 {
     if (panel_)
         panel_->Remove();
+    if (perfPanel_)
+        perfPanel_->Remove();
     if (crosshair_)
         crosshair_->Remove();
     if (hitmarker_)
@@ -189,21 +191,44 @@ DebugOverlay::~DebugOverlay()
 
 void DebugOverlay::Start()
 {
+    if (panel_)
+        return;
+
     auto* cache = GetSubsystem<ResourceCache>();
     auto* ui = GetSubsystem<UI>();
     if (!ui || !cache)
         return;
+
+    auto* font = cache->GetResource<Font>("Fonts/Anonymous Pro.ttf");
 
     panel_ = ui->GetRoot()->CreateChild<UIElement>();
     panel_->SetPosition(12, 10);
     panel_->SetSize(460, 300);
 
     text_ = panel_->CreateChild<Text>();
-    text_->SetFont(cache->GetResource<Font>("Fonts/Anonymous Pro.ttf"), 13);
+    text_->SetFont(font, 13);
     text_->SetColor(Color(0.92f, 0.96f, 1.0f));
     text_->SetTextEffect(TE_SHADOW);
     text_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.7f));
     text_->SetPosition(0, 0);
+
+    // Independent F3 performance panel anchored top-right (shifts left when TAB minimap is open).
+    perfPanel_ = ui->GetRoot()->CreateChild<BorderImage>();
+    perfPanel_->SetAlignment(HA_RIGHT, VA_TOP);
+    perfPanel_->SetPosition(-16, 14);
+    perfPanel_->SetSize(320, 140);
+    perfPanel_->SetColor(Color(0.03f, 0.05f, 0.08f, 0.72f));
+    perfPanel_->SetFocusMode(FM_NOTFOCUSABLE);
+    perfPanel_->SetEnabled(false);
+    perfPanel_->SetVisible(perfVisible_);
+
+    perfText_ = perfPanel_->CreateChild<Text>();
+    perfText_->SetFont(font, 13);
+    perfText_->SetPosition(10, 10);
+    perfText_->SetColor(Color(0.92f, 0.96f, 1.0f));
+    perfText_->SetTextEffect(TE_SHADOW);
+    perfText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.85f));
+    perfText_->SetRowSpacing(1.2f);
 
     // Pixel-exact 33x33 aiming crosshair backed by a nearest-filtered RGBA Texture2D, independent of
     // the debug panel so F1 never hides the reticle.
@@ -382,6 +407,33 @@ void DebugOverlay::Refresh(const PlayerController& player, const ea::string& tit
     output += Format("LMB fire   Q swap   E use   F repair   SPACE ski   RMB jet   Z camera   BACKSPACE respawn\n");
 
     text_->SetText(output);
+}
+
+void DebugOverlay::SetPerfVisible(bool visible)
+{
+    perfVisible_ = visible;
+    if (perfPanel_)
+        perfPanel_->SetVisible(visible);
+}
+
+void DebugOverlay::UpdatePerf(const PerfStats& stats, bool minimapVisible)
+{
+    if (!perfPanel_ || !perfText_)
+        return;
+
+    perfPanel_->SetPosition(minimapVisible ? -248 : -16, 14);
+    if (!perfVisible_)
+        return;
+
+    ea::string output;
+    output += Format("PERF [F3]   %5.1f fps\n", stats.fps_);
+    output += Format("Frame %5.2f  p95 %5.2f  max %5.2f ms\n",
+        stats.avgFrameMs_, stats.p95FrameMs_, stats.maxFrameMs_);
+    output += Format("Phys  %5.2f  p95 %5.2f  max %5.2f ms\n",
+        stats.avgPhysMs_, stats.p95PhysMs_, stats.maxPhysMs_);
+    output += Format("Nodes %-5u  Enemies %u\n", stats.nodeCount_, stats.enemyCount_);
+    output += Format("Proj  %-5u  Pickups %u", stats.projectileCount_, stats.pickupCount_);
+    perfText_->SetText(output);
 }
 
 }

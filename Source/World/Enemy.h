@@ -114,6 +114,7 @@ public:
     bool HasArrived() const { return inside_; }
     bool IsAlive() const;
     float GetHealthFraction() const;
+    const Vector3& GetVelocity() const { return velocity_; }
     /// Seconds since the enemy last took damage, capped at the health-bar flash: > 0 means "recently
     /// hit", which is when a health bar is shown above its head.
     float GetDamageFlash() const { return damageFlash_; }
@@ -202,6 +203,10 @@ private:
     /// The player's hit points, to notice when they are down: a dead player is not a target.
     WeakPtr<Health> playerHealth_;
     WeakPtr<Node> generator_;
+    /// Tracked frame-to-frame world velocity so auto-turrets can lead moving enemies.
+    Vector3 velocity_{Vector3::ZERO};
+    Vector3 prevPosition_{Vector3::ZERO};
+    bool hasPrevPosition_{};
     /// The weapon in hand, cached for its projectile speed when solving a grenade arc.
     float projectileSpeed_{};
     float gravityScale_{};

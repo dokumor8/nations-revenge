@@ -90,6 +90,9 @@ void ApplyThreeSlotMaterials(StaticModel* model, ResourceCache* cache, const ea:
 Vector3 BallisticAimDirection(const Vector3& origin, const Vector3& target, float speed, float gravity)
 {
     const Vector3 delta = target - origin;
+    if (delta.LengthSquared() < 1e-6f)
+        return Vector3::FORWARD;
+
     const float horizontal = Vector2(delta.x_, delta.z_).Length();
     if (horizontal < 0.1f || speed <= 0.0f || gravity <= 0.0f)
         return delta.Normalized();
@@ -102,6 +105,50 @@ Vector3 BallisticAimDirection(const Vector3& origin, const Vector3& target, floa
     const float angle = atanf((v2 - sqrtf(root)) / (gravity * horizontal));
     const Vector3 flat = Vector3(delta.x_, 0.0f, delta.z_) / horizontal;
     return (flat * cosf(angle) + Vector3::UP * sinf(angle)).Normalized();
+}
+
+Vector3 SolveLeadPosition(const Vector3& muzzle, const Vector3& targetPos, const Vector3& targetVel,
+    float projectileSpeed, float maxRange)
+{
+    if (projectileSpeed <= 0.0f || targetVel.LengthSquared() < 1e-4f)
+        return targetPos;
+
+    const Vector3 r = targetPos - muzzle;
+    if (r.LengthSquared() < 1e-6f)
+        return targetPos;
+
+    const float s = projectileSpeed;
+    const float a = targetVel.DotProduct(targetVel) - s * s;
+    const float b = 2.0f * r.DotProduct(targetVel);
+    const float c = r.DotProduct(r);
+    const float maxLeadTime = (maxRange > 0.0f ? (maxRange / s) : 5.0f) * 1.5f;
+
+    float t = 0.0f;
+    if (Abs(a) < 1e-4f)
+    {
+        t = (b < -1e-4f) ? (-c / b) : (r.Length() / s);
+    }
+    else
+    {
+        const float disc = b * b - 4.0f * a * c;
+        if (disc < 0.0f)
+            return targetPos;
+
+        const float sqrtDisc = sqrtf(disc);
+        const float t1 = (-b - sqrtDisc) / (2.0f * a);
+        const float t2 = (-b + sqrtDisc) / (2.0f * a);
+        if (t1 > 0.0f && t2 > 0.0f)
+            t = Min(t1, t2);
+        else if (t1 > 0.0f)
+            t = t1;
+        else if (t2 > 0.0f)
+            t = t2;
+        else
+            return targetPos;
+    }
+
+    t = Clamp(t, 0.0f, maxLeadTime);
+    return targetPos + targetVel * t;
 }
 
 } // namespace
@@ -397,8 +444,9 @@ bool AutoTurret::HasLineOfSight(const Vector3& from, const Vector3& to, float ta
     return !result.body_;
 }
 
-Node* AutoTurret::FindTarget(Vector3& outAimPoint) const
+Node* AutoTurret::FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) const
 {
+    outTargetVelocity = Vector3::ZERO;
     Scene* scene = node_ ? node_->GetScene() : nullptr;
     if (!scene || !swivelNode_)
         return nullptr;
@@ -429,6 +477,7 @@ Node* AutoTurret::FindTarget(Vector3& outAimPoint) const
         bestDistSq = distSq;
         bestTarget = enemyNode;
         outAimPoint = aimPoint;
+        outTargetVelocity = enemy->GetVelocity();
     }
 
     return bestTarget;
@@ -450,12 +499,15 @@ void AutoTurret::FixedUpdate(float timeStep)
         weapon_->Update(timeStep);
 
     Vector3 targetAimPoint;
-    Node* target = FindTarget(targetAimPoint);
+    Vector3 targetVelocity;
+    Node* target = FindTarget(targetAimPoint, targetVelocity);
     if (!target)
         return;
 
     const Vector3 headPos = swivelNode_->GetWorldPosition() + Vector3(0.0f, MuzzleHeight, 0.0f);
-    const Vector3 flatDelta(targetAimPoint.x_ - headPos.x_, 0.0f, targetAimPoint.z_ - headPos.z_);
+    Vector3 leadPoint = SolveLeadPosition(headPos, targetAimPoint, targetVelocity,
+        activeWeaponDesc_.projectileSpeed_, activeWeaponDesc_.range_);
+    const Vector3 flatDelta(leadPoint.x_ - headPos.x_, 0.0f, leadPoint.z_ - headPos.z_);
     if (flatDelta.LengthSquared() > 1e-4f)
     {
         const float desiredYaw = atan2f(flatDelta.x_, flatDelta.z_) / M_DEGTORAD;
@@ -468,18 +520,37 @@ void AutoTurret::FixedUpdate(float timeStep)
     }
 
     // Solve firing direction from muzzle outside the turret head collision volume.
-    Vector3 aimDir = (targetAimPoint - headPos).Normalized();
+    const Vector3 toLead = leadPoint - headPos;
+    Vector3 aimDir = toLead.LengthSquared() > 1e-6f ? toLead.Normalized()
+        : (swivelNode_->GetWorldRotation() * Vector3::FORWARD);
     const Vector3 muzzle = headPos + aimDir * MuzzleForwardOffset;
+    leadPoint = SolveLeadPosition(muzzle, targetAimPoint, targetVelocity,
+        activeWeaponDesc_.projectileSpeed_, activeWeaponDesc_.range_);
+
     if (activeWeaponDesc_.gravityScale_ > 0.0f && activeWeaponDesc_.projectileSpeed_ > 0.0f)
     {
         Scene* scene = node_->GetScene();
         auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
         const float gravity = physics ? physics->GetGravity().Length() * activeWeaponDesc_.gravityScale_ : 0.0f;
-        aimDir = BallisticAimDirection(muzzle, targetAimPoint, activeWeaponDesc_.projectileSpeed_, gravity);
+        aimDir = BallisticAimDirection(muzzle, leadPoint, activeWeaponDesc_.projectileSpeed_, gravity);
+        if (gravity > 0.0f && targetVelocity.LengthSquared() >= 1e-4f)
+        {
+            const float horizSpeed = activeWeaponDesc_.projectileSpeed_ * Vector2(aimDir.x_, aimDir.z_).Length();
+            if (horizSpeed > 1e-3f)
+            {
+                const float horizDist = Vector2(leadPoint.x_ - muzzle.x_, leadPoint.z_ - muzzle.z_).Length();
+                const float maxLeadTime = (activeWeaponDesc_.range_ > 0.0f
+                    ? (activeWeaponDesc_.range_ / activeWeaponDesc_.projectileSpeed_) : 5.0f) * 1.5f;
+                const float flightTime = Clamp(horizDist / horizSpeed, 0.0f, maxLeadTime);
+                const Vector3 refinedLead = targetAimPoint + targetVelocity * flightTime;
+                aimDir = BallisticAimDirection(muzzle, refinedLead, activeWeaponDesc_.projectileSpeed_, gravity);
+            }
+        }
     }
     else
     {
-        aimDir = (targetAimPoint - muzzle).Normalized();
+        const Vector3 muzzleToLead = leadPoint - muzzle;
+        aimDir = muzzleToLead.LengthSquared() > 1e-6f ? muzzleToLead.Normalized() : aimDir;
     }
 
     // Fire when approximately facing the target.

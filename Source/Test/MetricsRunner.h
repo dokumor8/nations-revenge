@@ -101,6 +101,7 @@ private:
     /// Set by Step when a combat maneuver's fire time arrives; cleared by TakePendingTestShot.
     bool pendingTestShot_{};
     bool testShotFired_{};
+    bool measurementsReset_{};
     Vector3 testShotDirection_;
 };
 

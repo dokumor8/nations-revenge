@@ -1,11 +1,16 @@
 #include "World/WeaponDrop.h"
 
+#include <Urho3D/Core/Context.h>
 #include <Urho3D/Core/CoreEvents.h>
+#include <Urho3D/Core/StringUtils.h>
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Model.h>
 #include <Urho3D/Graphics/StaticModel.h>
 #include <Urho3D/IO/Log.h>
+#include <Urho3D/Math/MathDefs.h>
+#include <Urho3D/Math/Quaternion.h>
 #include <Urho3D/Math/Ray.h>
+#include <Urho3D/Math/Vector2.h>
 #include <Urho3D/Physics/PhysicsWorld.h>
 #include <Urho3D/Resource/ResourceCache.h>
 #include <Urho3D/Scene/Node.h>
@@ -15,7 +20,6 @@
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
 #include "Core/Tuning.h"
-#include "Movement/PlayerController.h"
 
 namespace Nr
 {
@@ -29,13 +33,14 @@ constexpr float BoxHover = 0.55f;
 constexpr float BoxSize = 0.55f;
 /// Degrees per second the box turns about the vertical axis, so it reads as a pickup.
 constexpr float BoxSpinSpeed = 70.0f;
-/// Height of the player's body centre above their feet: pickups are measured to the body.
-constexpr float PlayerCentreHeight = Tuning::PlayerHeight * 0.5f;
 /// How far above the drop point the ground probe starts (see HealPack - must not reach a roof).
 constexpr float GroundProbeUp = 3.0f;
 constexpr float GroundProbeDown = 60.0f;
-/// A box that is waiting to be armed arms once the player is this far beyond its pickup radius.
-constexpr float ArmingMargin = 0.5f;
+/// Explicit [E] pickup reach and look-cone parameters.
+constexpr float DropReachHorizontal = 3.6f;
+constexpr float DropReachVertical = 3.0f;
+constexpr float DropLookRadius = 1.15f;
+constexpr float DropLookMarginDegrees = 10.0f;
 
 } // namespace
 
@@ -53,21 +58,9 @@ void WeaponDrop::RegisterObject(Context* context)
 
 void WeaponDrop::SetDrop(const WeaponDesc& weapon, int ammo, bool requireArming)
 {
+    (void)requireArming;
     desc_ = weapon;
     ammo_ = ammo;
-    armed_ = !requireArming;
-}
-
-void WeaponDrop::Start()
-{
-    Scene* scene = node_ ? node_->GetScene() : nullptr;
-    if (!scene)
-        return;
-
-    ea::vector<Node*> players;
-    scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-    if (!players.empty())
-        player_ = players.front();
 }
 
 void WeaponDrop::Update(float timeStep)
@@ -84,73 +77,120 @@ void WeaponDrop::Update(float timeStep)
     }
 
     node_->SetWorldRotation(Quaternion(age_ * BoxSpinSpeed, Vector3::UP));
+}
 
-    if (!player_)
-        return;
+bool WeaponDrop::InReach(const Vector3& eyePosition) const
+{
+    if (done_ || !node_ || !node_->IsEnabled() || ammo_ <= 0)
+        return false;
 
-    const Vector3 body = player_->GetWorldPosition() + Vector3(0.0f, PlayerCentreHeight, 0.0f);
-    const float distance = (body - node_->GetWorldPosition()).Length();
+    const Vector3 delta = eyePosition - node_->GetWorldPosition();
+    const float horizontal = Vector2(delta.x_, delta.z_).Length();
+    return horizontal <= DropReachHorizontal && Abs(delta.y_) <= DropReachVertical;
+}
 
-    if (!armed_)
+bool WeaponDrop::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const
+{
+    if (done_ || !node_ || !node_->IsEnabled() || ammo_ <= 0)
+        return false;
+
+    const Vector3 toBox = node_->GetWorldPosition() - eyePosition;
+    const float distance = toBox.Length();
+    if (distance < 0.05f)
+        return true;
+    if (eyeDirection.LengthSquared() < 1e-6f)
+        return false;
+
+    const float cone = atan2f(DropLookRadius, Max(distance, 0.5f)) +
+        DropLookMarginDegrees * M_DEGTORAD;
+    return eyeDirection.Normalized().DotProduct(toBox / distance) >= cosf(cone);
+}
+
+ea::string WeaponDrop::GetPromptText(const WeaponHolder* holder) const
+{
+    if (holder)
     {
-        if (distance > Tuning::WeaponDropPickupRadius + ArmingMargin)
-            armed_ = true;
-        return;
+        for (unsigned slot = 0; slot < 2; ++slot)
+        {
+            Weapon* held = holder->GetWeapon(slot);
+            if (!held || held->GetName() != desc_.name_)
+                continue;
+
+            const int maxAmmo = held->GetMaxAmmo();
+            if (maxAmmo > 0 && held->GetAmmo() < maxAmmo)
+            {
+                const int amount = Min(ammo_, maxAmmo - held->GetAmmo());
+                if (amount > 0)
+                    return Format("[E] Refill %s (+%d)", desc_.name_.c_str(), amount);
+            }
+            return Format("%s (ammo full)", desc_.name_.c_str());
+        }
     }
 
-    auto* holder = player_->GetComponent<WeaponHolder>();
-    auto* health = player_->GetComponent<Health>();
-    if (!holder || !health || !health->IsAlive())
-        return;
+    return Format("[E] Pick up %s (%d ammo)", desc_.name_.c_str(), ammo_);
+}
 
-    // A weapon the player already carries is refilled, not swapped - but only up close, so walking
-    // past a box of your own gun does nothing while standing on it tops the pool up.
+bool WeaponDrop::TryInteract(Node* playerNode, ea::string& outMsg)
+{
+    outMsg.clear();
+    if (!playerNode || done_ || !node_ || !node_->IsEnabled() || ammo_ <= 0)
+        return false;
+
+    const Vector3 eyePos = playerNode->GetWorldPosition() + Vector3(0.0f, Tuning::PlayerEyeHeight, 0.0f);
+    if (!InReach(eyePos))
+    {
+        Node* cameraNode = playerNode->GetChild("Camera", false);
+        if (!cameraNode || !InReach(cameraNode->GetWorldPosition()))
+            return false;
+    }
+
+    auto* holder = playerNode->GetComponent<WeaponHolder>();
+    auto* health = playerNode->GetComponent<Health>();
+    if (!holder || (health && !health->IsAlive()))
+        return false;
+
+    // A weapon the player already carries is refilled from the crate pool, never swapped.
     for (unsigned slot = 0; slot < 2; ++slot)
     {
         Weapon* held = holder->GetWeapon(slot);
         if (!held || held->GetName() != desc_.name_)
             continue;
-        if (distance > Tuning::WeaponDropRefillRadius)
-            return;
 
-        const int room = held->GetMaxAmmo() > 0 ? held->GetMaxAmmo() - held->GetAmmo() : 0;
+        const int maxAmmo = held->GetMaxAmmo();
+        const int room = maxAmmo > 0 ? maxAmmo - held->GetAmmo() : 0;
         const int taken = Min(ammo_, room);
         if (taken <= 0)
-            return;
+        {
+            outMsg = Format("%s ammo already full", desc_.name_.c_str());
+            return false;
+        }
 
         held->SetAmmo(held->GetAmmo() + taken);
         ammo_ -= taken;
+        outMsg = Format("Refilled %s (+%d)", desc_.name_.c_str(), taken);
         URHO3D_LOGINFO("Weapon box: refilled {} by {} ({} left in the box)", held->GetName().c_str(), taken, ammo_);
         if (ammo_ <= 0)
         {
             done_ = true;
             node_->SetEnabled(false);
         }
-        return;
+        return true;
     }
 
-    // A different weapon: swap it into the active slot and drop what was there, as a box that will
-    // not arm until the player has stepped away from it.
-    if (distance > Tuning::WeaponDropPickupRadius)
-        return;
-    if (ammo_ <= 0)
-    {
-        done_ = true;
-        node_->SetEnabled(false);
-        return;
-    }
-
+    // A different weapon: swap it into the active slot and drop what was there.
     const unsigned active = holder->GetActiveSlot();
     Weapon* current = holder->GetWeapon(active);
     if (Scene* scene = node_->GetScene())
         if (current)
-            SpawnWeaponDrop(scene, player_->GetWorldPosition(), current->GetDesc(), current->GetAmmo(), true);
+            SpawnWeaponDrop(scene, playerNode->GetWorldPosition(), current->GetDesc(), current->GetAmmo(), false);
 
     holder->SetWeapon(active, desc_, ammo_);
-    URHO3D_LOGINFO("Weapon box: swapped {} for {} ({} rounds)", current ? current->GetName().c_str() : "empty slot",
-        desc_.name_.c_str(), ammo_);
+    outMsg = Format("Equipped %s (%d ammo)", desc_.name_.c_str(), ammo_);
+    URHO3D_LOGINFO("Weapon box: swapped {} for {} ({} rounds)",
+        current ? current->GetName().c_str() : "empty slot", desc_.name_.c_str(), ammo_);
     done_ = true;
     node_->SetEnabled(false);
+    return true;
 }
 
 void WeaponDrop::HandleEndFrame(StringHash eventType, VariantMap& eventData)

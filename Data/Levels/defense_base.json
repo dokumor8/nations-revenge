@@ -26,7 +26,12 @@
 
     "pads": [
       { "position": [0, -880], "size": [240, 220], "height": 1.0, "blend": 240 },
-      { "position": [0, 880], "size": [180, 160], "height": 12.0, "blend": 200 }
+      { "position": [0, 880], "size": [180, 160], "height": 12.0, "blend": 200 },
+      { "position": [-340, -340], "size": [56, 56], "height": 13.0, "blend": 40 },
+      { "position": [340, -280], "size": [56, 56], "height": 8.0, "blend": 40 },
+      { "position": [-390, 140], "size": [56, 56], "height": 9.0, "blend": 40 },
+      { "position": [380, 180], "size": [56, 56], "height": 7.5, "blend": 40 },
+      { "position": [-340, 620], "size": [56, 56], "height": 17.0, "blend": 40 }
     ],
 
     "roads": [
@@ -134,12 +139,12 @@
       "name": "OutpostW1",
       "tier": 1,
       "category": "TurretBlueprint",
-      "center": [-340, 26, -340],
-      "yaw": 65,
+      "center": [-340, 13.0, -340],
+      "yaw": 115,
       "outerPos": [-275, 22, -370],
       "outerHealth": 180,
       "outerCredits": 140,
-      "innerPos": [-340, 26, -340],
+      "innerPos": [-340, 13.0, -340],
       "innerHealth": 520,
       "innerCredits": 320,
       "defenderCount": 3,
@@ -149,12 +154,12 @@
       "name": "OutpostE1",
       "tier": 1,
       "category": "SupportModule",
-      "center": [340, 28, -280],
-      "yaw": -65,
+      "center": [340, 8.0, -280],
+      "yaw": -115,
       "outerPos": [275, 24, -310],
       "outerHealth": 180,
       "outerCredits": 140,
-      "innerPos": [340, 28, -280],
+      "innerPos": [340, 8.0, -280],
       "innerHealth": 520,
       "innerCredits": 320,
       "defenderCount": 3,
@@ -164,12 +169,12 @@
       "name": "OutpostW2",
       "tier": 2,
       "category": "WeaponsVault",
-      "center": [-390, 42, 140],
+      "center": [-390, 9.0, 140],
       "yaw": 90,
       "outerPos": [-320, 34, 110],
       "outerHealth": 230,
       "outerCredits": 170,
-      "innerPos": [-390, 42, 140],
+      "innerPos": [-390, 9.0, 140],
       "innerHealth": 720,
       "innerCredits": 420,
       "defenderCount": 4,
@@ -179,12 +184,12 @@
       "name": "OutpostE2",
       "tier": 2,
       "category": "SuitLab",
-      "center": [380, 38, 180],
+      "center": [380, 7.5, 180],
       "yaw": -90,
       "outerPos": [315, 32, 145],
       "outerHealth": 230,
       "outerCredits": 170,
-      "innerPos": [380, 38, 180],
+      "innerPos": [380, 7.5, 180],
       "innerHealth": 720,
       "innerCredits": 420,
       "defenderCount": 4,
@@ -194,12 +199,12 @@
       "name": "OutpostN3",
       "tier": 3,
       "category": "TurretBlueprint",
-      "center": [-340, 52, 620],
+      "center": [-340, 17.0, 620],
       "yaw": 115,
       "outerPos": [-270, 44, 585],
       "outerHealth": 280,
       "outerCredits": 200,
-      "innerPos": [-340, 52, 620],
+      "innerPos": [-340, 17.0, 620],
       "innerHealth": 950,
       "innerCredits": 550,
       "defenderCount": 5,
@@ -207,61 +212,63 @@
     }
   ],
 
-  "waveDefaults": { "stagger": 0.6, "spawnDistance": 520, "spawnSpread": 28 },
+  "waveDefaults": { "stagger": 0.45, "spawnDistance": 260, "spawnSpread": 22 },
   "doomWaveDelay": 150,
 
   "waves": [
     {
       "at": 20,
       "smallWaves": [
-        { "from": "north", "count": 4, "weapon": "mixed" },
-        { "from": "west", "count": 2, "weapon": "chaingun" }
+        { "from": "north", "count": 3, "weapon": "mixed", "delay": 0.0 },
+        { "from": "west", "count": 2, "weapon": "chaingun", "delay": 2.5 },
+        { "from": "east", "count": 2, "weapon": "chaingun", "delay": 4.0 }
       ]
     },
     {
       "at": 95,
       "smallWaves": [
-        { "from": "north", "count": 3, "weapon": "mixed" },
-        { "from": "north", "count": 1, "type": "elite" },
-        { "from": "east", "count": 2, "weapon": "grenade" }
+        { "from": "north", "count": 3, "weapon": "mixed", "delay": 0.0 },
+        { "from": "north", "count": 1, "type": "elite", "delay": 2.5 },
+        { "from": "west", "count": 2, "weapon": "chaingun", "delay": 2.5 },
+        { "from": "east", "count": 2, "weapon": "grenade", "delay": 4.0 }
       ]
     },
     {
       "at": 255,
       "smallWaves": [
-        { "from": "north", "count": 3, "weapon": "mixed" },
-        { "from": "north", "count": 1, "type": "elite" },
-        { "from": "west", "count": 2, "weapon": "chaingun" },
-        { "from": "west", "count": 1, "type": "heavy" },
-        { "from": "east", "count": 1, "weapon": "grenade" },
-        { "from": "east", "count": 1, "type": "elite" }
+        { "from": "north", "count": 3, "weapon": "mixed", "delay": 0.0 },
+        { "from": "north", "count": 1, "type": "elite", "delay": 2.5 },
+        { "from": "west", "count": 2, "weapon": "chaingun", "delay": 2.5 },
+        { "from": "west", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "east", "count": 1, "weapon": "grenade", "delay": 4.0 },
+        { "from": "east", "count": 1, "type": "elite", "delay": 4.0 }
       ]
     },
     {
       "at": 435,
       "smallWaves": [
-        { "from": "north", "count": 4, "weapon": "mixed" },
-        { "from": "north", "count": 1, "type": "elite" },
-        { "from": "north", "count": 1, "type": "heavy" },
-        { "from": "west", "count": 2, "weapon": "grenade" },
-        { "from": "west", "count": 1, "type": "elite" },
-        { "from": "west", "count": 1, "type": "heavy" },
-        { "from": "east", "count": 2, "weapon": "chaingun" },
-        { "from": "east", "count": 1, "type": "elite" }
+        { "from": "north", "count": 4, "weapon": "mixed", "delay": 0.0 },
+        { "from": "north", "count": 1, "type": "elite", "delay": 2.5 },
+        { "from": "north", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "west", "count": 2, "weapon": "grenade", "delay": 2.5 },
+        { "from": "west", "count": 1, "type": "elite", "delay": 2.5 },
+        { "from": "west", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "east", "count": 2, "weapon": "chaingun", "delay": 4.0 },
+        { "from": "east", "count": 1, "type": "elite", "delay": 4.0 }
       ]
     },
     {
       "at": 615,
       "smallWaves": [
-        { "from": "north", "count": 4, "weapon": "mixed" },
-        { "from": "north", "count": 2, "type": "elite" },
-        { "from": "north", "count": 1, "type": "heavy" },
-        { "from": "west", "count": 2, "weapon": "grenade" },
-        { "from": "west", "count": 1, "type": "elite" },
-        { "from": "west", "count": 1, "type": "heavy" },
-        { "from": "east", "count": 2, "weapon": "mixed" },
-        { "from": "east", "count": 1, "type": "elite" },
-        { "from": "east", "count": 1, "type": "heavy" }
+        { "from": "north", "count": 4, "weapon": "mixed", "delay": 0.0 },
+        { "from": "north", "count": 2, "type": "elite", "delay": 2.5 },
+        { "from": "north", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "west", "count": 2, "weapon": "grenade", "delay": 2.5 },
+        { "from": "west", "count": 1, "type": "elite", "delay": 2.5 },
+        { "from": "west", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "east", "count": 2, "weapon": "mixed", "delay": 4.0 },
+        { "from": "east", "count": 1, "type": "elite", "delay": 4.0 },
+        { "from": "east", "count": 1, "type": "heavy", "delay": 4.0 }
       ]
     }
   ],

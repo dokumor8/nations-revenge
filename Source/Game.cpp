@@ -1,5 +1,7 @@
 #include "Game.h"
 
+#include <algorithm>
+
 #include <Urho3D/Engine/Engine.h>
 #include <Urho3D/Graphics/Camera.h>
 #include <Urho3D/Graphics/Graphics.h>
@@ -88,6 +90,36 @@ const LevelChoice LevelChoices[] = {
     { "Base Defense", "Levels/defense_base.json" },
 };
 
+void ComputeBufferStats(const float* samples, unsigned count, unsigned capacity,
+    float& outAvg, float& outP95, float& outMax)
+{
+    if (count == 0)
+    {
+        outAvg = 0.0f;
+        outP95 = 0.0f;
+        outMax = 0.0f;
+        return;
+    }
+
+    constexpr unsigned MaxSamples = 240;
+    const unsigned n = count < capacity ? (count < MaxSamples ? count : MaxSamples)
+                                        : (capacity < MaxSamples ? capacity : MaxSamples);
+    float sorted[MaxSamples];
+    double sum = 0.0;
+    for (unsigned i = 0; i < n; ++i)
+    {
+        sorted[i] = samples[i];
+        sum += static_cast<double>(samples[i]);
+    }
+    std::sort(sorted, sorted + n);
+    const unsigned p95Idx = n > 1
+        ? Min(n - 1, static_cast<unsigned>(0.95f * static_cast<float>(n - 1) + 0.5f))
+        : 0u;
+    outAvg = static_cast<float>(sum / static_cast<double>(n));
+    outP95 = sorted[p95Idx];
+    outMax = sorted[n - 1];
+}
+
 }
 
 Game::Game(Context* context, const GameOptions& options)
@@ -159,13 +191,12 @@ void Game::Start()
     menuScreen_ = MakeShared<Menu>(context_);
     menuScreen_->Start();
 
+    SubscribeToEvent(E_BEGINFRAME, URHO3D_HANDLER(Game, HandleBeginFrame));
     SubscribeToEvent(E_UPDATE, URHO3D_HANDLER(Game, HandleUpdate));
     SubscribeToEvent(E_KEYDOWN, URHO3D_HANDLER(Game, HandleKeyDown));
     SubscribeToEvent(E_HEALTH_DESTROYED, URHO3D_HANDLER(Game, HandleHealthDestroyed));
     SubscribeToEvent(E_TARGET_HIT, URHO3D_HANDLER(Game, HandleTargetHit));
-
-    if (!options_.screenshotPath_.empty())
-        SubscribeToEvent(E_ENDFRAME, URHO3D_HANDLER(Game, HandleEndFrame));
+    SubscribeToEvent(E_ENDFRAME, URHO3D_HANDLER(Game, HandleEndFrame));
 
     // With a level named on the command line the game goes straight into it, which is what makes
     // testing a level a one-liner. With nothing named it opens on the menu and waits to be told.
@@ -232,7 +263,7 @@ void Game::StartLevel(const ea::string& levelPath)
         waves_->SetDoomWaveEnabled(level_.hasStronghold_, level_.doomWaveDelay_);
         waves_->onWaveStarted = [this](const ea::string& directions, int wave, int total)
         {
-            Alert(Format("Enemy wave %d of %d — %s", wave, total, directions.c_str()));
+            Alert(Format("Assault drop-squads %d/%d — %s", wave, total, directions.c_str()));
         };
         waves_->onDoomWave = [this]()
         {
@@ -256,8 +287,11 @@ void Game::StartLevel(const ea::string& levelPath)
         URHO3D_LOGINFO("Metrics mode: {} maneuvers will be replayed", BuildSandboxManeuvers().size());
     }
 
-    SubscribeToEvent(scene_->GetComponent<PhysicsWorld>(), E_PHYSICSPRESTEP,
+    SubscribeToEvent(physics, E_PHYSICSPRESTEP,
         URHO3D_HANDLER(Game, HandlePhysicsPreStep));
+    SubscribeToEvent(physics, E_PHYSICSPOSTSTEP,
+        URHO3D_HANDLER(Game, HandlePhysicsPostStep));
+    ResetPerfStats();
 
     if (options_.thirdPerson_)
         ToggleThirdPerson();
@@ -773,9 +807,45 @@ void Game::UpdateInteractions(float timeStep)
                             Alert(msg);
                     }
                 }
-                else if (messages_)
+                else
                 {
-                    messages_->SetPrompt("");
+                    // Priority D: Dropped Weapon Crate
+                    WeaponDrop* lookedDrop = nullptr;
+                    if (scene_)
+                    {
+                        float bestDistSq = M_LARGE_VALUE;
+                        ea::vector<Node*> dropNodes;
+                        scene_->GetChildrenWithComponent(dropNodes, WeaponDrop::GetTypeStatic(), true);
+                        for (Node* node : dropNodes)
+                        {
+                            auto* drop = node ? node->GetComponent<WeaponDrop>() : nullptr;
+                            if (!drop || !drop->InReach(eyePosition) || !drop->IsLookedAt(eyePosition, eyeDirection))
+                                continue;
+                            const float distSq = (node->GetWorldPosition() - eyePosition).LengthSquared();
+                            if (distSq < bestDistSq)
+                            {
+                                bestDistSq = distSq;
+                                lookedDrop = drop;
+                            }
+                        }
+                    }
+
+                    if (lookedDrop)
+                    {
+                        if (messages_)
+                            messages_->SetPrompt(lookedDrop->GetPromptText(holder_));
+                        if (usePressed)
+                        {
+                            ea::string msg;
+                            lookedDrop->TryInteract(player_->GetNode(), msg);
+                            if (!msg.empty())
+                                Alert(msg);
+                        }
+                    }
+                    else if (messages_)
+                    {
+                        messages_->SetPrompt("");
+                    }
                 }
             }
         }
@@ -1513,6 +1583,12 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     if (soundManager_)
         soundManager_->Update(timeStep);
 
+    if (playerHud_)
+    {
+        const bool hideVignette = !scene_ || playerDown_ || (menuScreen_ && menuScreen_->IsOpen());
+        playerHud_->UpdateEffects(paused_ ? 0.0f : timeStep, hideVignette);
+    }
+
     if (paused_)
         return;
 
@@ -1538,8 +1614,11 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
         const float current = health_->GetCurrent();
         if (lastHealthSeen_ >= 0.0f && current < lastHealthSeen_)
         {
+            const float damageAmount = lastHealthSeen_ - current;
             tookDamageThisFrame = true;
-            URHO3D_LOGINFO("Player took {:.0f} damage: {:.0f} / {:.0f} hp", lastHealthSeen_ - current,
+            if (playerHud_)
+                playerHud_->TriggerDamageFlash(damageAmount, health_->GetMax());
+            URHO3D_LOGINFO("Player took {:.0f} damage: {:.0f} / {:.0f} hp", damageAmount,
                 current, health_->GetMax());
         }
         lastHealthSeen_ = current;
@@ -1631,7 +1710,12 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
             if (health_)
             {
                 const float cur = health_->GetCurrent();
-                ffDamage = lastHealthSeen_ >= 0.0f && cur < lastHealthSeen_;
+                if (lastHealthSeen_ >= 0.0f && cur < lastHealthSeen_)
+                {
+                    ffDamage = true;
+                    if (playerHud_)
+                        playerHud_->TriggerDamageFlash(lastHealthSeen_ - cur, health_->GetMax());
+                }
                 lastHealthSeen_ = cur;
             }
             UpdateCombat();
@@ -1724,11 +1808,41 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
         if (shown && player_)
             minimap_->UpdateMarker(player_->GetPosition(), player_->GetYaw());
     }
+
+    if (overlay_ && overlay_->IsPerfVisible())
+    {
+        perfCountsTimer_ -= timeStep;
+        if (perfCountsTimer_ <= 0.0f)
+        {
+            RefreshPerfSceneCounts();
+            perfCountsTimer_ = 0.25f;
+        }
+        overlay_->UpdatePerf(ComputePerfSnapshot(), minimap_ && minimap_->IsVisible());
+    }
+}
+
+void Game::HandleBeginFrame(StringHash eventType, VariantMap& eventData)
+{
+    if (scene_ && !paused_)
+    {
+        frameStartTime_ = std::chrono::steady_clock::now();
+        hasFrameStart_ = true;
+    }
+    else
+    {
+        hasFrameStart_ = false;
+    }
 }
 
 void Game::HandlePhysicsPreStep(StringHash eventType, VariantMap& eventData)
 {
     using namespace PhysicsPreStep;
+
+    if (scene_ && !paused_)
+    {
+        physStepStartTime_ = std::chrono::steady_clock::now();
+        hasPhysStart_ = true;
+    }
 
     if (!metrics_)
         return;
@@ -1754,6 +1868,24 @@ void Game::HandlePhysicsPreStep(StringHash eventType, VariantMap& eventData)
     }
 
     metrics_->Step(eventData[P_TIMESTEP].GetFloat());
+}
+
+void Game::HandlePhysicsPostStep(StringHash eventType, VariantMap& eventData)
+{
+    if (!scene_ || paused_ || !hasPhysStart_)
+        return;
+
+    const double ms = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - physStepStartTime_).count();
+    const float physMs = static_cast<float>(ms);
+    physSamples_[physSampleHead_] = physMs;
+    physSampleHead_ = (physSampleHead_ + 1) % PerfSampleCapacity;
+    if (physSampleCount_ < PerfSampleCapacity)
+        ++physSampleCount_;
+    ++physStepCount_;
+    physTimeSumMs_ += ms;
+    maxPhysMs_ = Max(maxPhysMs_, physMs);
+    hasPhysStart_ = false;
 }
 
 void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
@@ -1803,6 +1935,17 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
         hudDebug_ = !hudDebug_;
         ApplyHudMode();
         URHO3D_LOGINFO("HUD: {}", hudDebug_ ? "debug" : "player");
+    }
+    else if (key == KEY_F3 && overlay_)
+    {
+        overlay_->TogglePerfVisible();
+        if (overlay_->IsPerfVisible())
+        {
+            RefreshPerfSceneCounts();
+            perfCountsTimer_ = 0.25f;
+            overlay_->UpdatePerf(ComputePerfSnapshot(), minimap_ && minimap_->IsVisible());
+        }
+        URHO3D_LOGINFO("Perf overlay: {}", overlay_->IsPerfVisible() ? "on" : "off");
     }
     else if (key == KEY_K && hudDebug_ && generator_)
     {
@@ -2026,7 +2169,7 @@ void Game::LoseMission()
     }
 }
 
-void Game::LogBotSummary(const char* outcome) const
+void Game::LogBotSummary(const char* outcome)
 {
     const float genPct = generator_ ? generator_->GetFraction() * 100.0f : 0.0f;
     const int wavesStarted = waves_ ? waves_->GetWavesStarted() : 0;
@@ -2035,6 +2178,7 @@ void Game::LogBotSummary(const char* outcome) const
     URHO3D_LOGINFO(
         "[bot] SUMMARY outcome={} time={:.1f}s waves={}/{} kills={} live={} deaths={} gen={:.0f}%",
         outcome, runTime_, wavesStarted, wavesTotal, botEnemyKills_, liveEnemies, botPlayerDeaths_, genPct);
+    LogPerfSummary();
 }
 
 void Game::Alert(const ea::string& text)
@@ -2119,7 +2263,22 @@ void Game::UpdateAlerts(float timeStep)
 
 void Game::HandleEndFrame(StringHash eventType, VariantMap& eventData)
 {
-    if (screenshotTaken_)
+    if (scene_ && !paused_ && hasFrameStart_)
+    {
+        const double ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - frameStartTime_).count();
+        const float frameMs = static_cast<float>(ms);
+        frameSamples_[frameSampleHead_] = frameMs;
+        frameSampleHead_ = (frameSampleHead_ + 1) % PerfSampleCapacity;
+        if (frameSampleCount_ < PerfSampleCapacity)
+            ++frameSampleCount_;
+        ++totalFrames_;
+        frameTimeSumMs_ += ms;
+        maxFrameMs_ = Max(maxFrameMs_, frameMs);
+        hasFrameStart_ = false;
+    }
+
+    if (options_.screenshotPath_.empty() || screenshotTaken_)
         return;
 
     if (++frameCount_ < static_cast<unsigned>(options_.screenshotFrames_))
@@ -2275,8 +2434,105 @@ void Game::CreateBody()
     }
 }
 
+void Game::ResetPerfStats()
+{
+    hasFrameStart_ = false;
+    hasPhysStart_ = false;
+    frameSampleHead_ = 0;
+    frameSampleCount_ = 0;
+    physSampleHead_ = 0;
+    physSampleCount_ = 0;
+    totalFrames_ = 0;
+    frameTimeSumMs_ = 0.0;
+    maxFrameMs_ = 0.0f;
+    physStepCount_ = 0;
+    physTimeSumMs_ = 0.0;
+    maxPhysMs_ = 0.0f;
+    perfCountsTimer_ = 0.0f;
+    cachedNodeCount_ = 0;
+    cachedEnemyCount_ = 0;
+    cachedProjectileCount_ = 0;
+    cachedPickupCount_ = 0;
+    perfLogged_ = false;
+}
+
+void Game::RefreshPerfSceneCounts()
+{
+    if (!scene_)
+    {
+        cachedNodeCount_ = 0;
+        cachedEnemyCount_ = 0;
+        cachedProjectileCount_ = 0;
+        cachedPickupCount_ = 0;
+        return;
+    }
+
+    perfScanNodes_.clear();
+    scene_->GetChildren(perfScanNodes_, true);
+    cachedNodeCount_ = perfScanNodes_.size();
+
+    unsigned enemies = 0;
+    unsigned projectiles = 0;
+    unsigned pickups = 0;
+    for (Node* node : perfScanNodes_)
+    {
+        if (!node)
+            continue;
+        if (auto* enemy = node->GetComponent<Enemy>(); enemy && enemy->IsAlive())
+            ++enemies;
+        if (node->IsEnabled())
+        {
+            if (node->GetName() == "Projectile")
+                ++projectiles;
+            if (node->HasComponent<WeaponDrop>() || node->HasComponent<HealPack>())
+                ++pickups;
+        }
+    }
+    cachedEnemyCount_ = enemies;
+    cachedProjectileCount_ = projectiles;
+    cachedPickupCount_ = pickups;
+}
+
+PerfStats Game::ComputePerfSnapshot() const
+{
+    PerfStats stats;
+    ComputeBufferStats(frameSamples_, frameSampleCount_, PerfSampleCapacity,
+        stats.avgFrameMs_, stats.p95FrameMs_, stats.maxFrameMs_);
+    ComputeBufferStats(physSamples_, physSampleCount_, PerfSampleCapacity,
+        stats.avgPhysMs_, stats.p95PhysMs_, stats.maxPhysMs_);
+    stats.fps_ = stats.avgFrameMs_ > 0.0f ? 1000.0f / stats.avgFrameMs_ : 0.0f;
+    stats.nodeCount_ = cachedNodeCount_;
+    stats.enemyCount_ = cachedEnemyCount_;
+    stats.projectileCount_ = cachedProjectileCount_;
+    stats.pickupCount_ = cachedPickupCount_;
+    return stats;
+}
+
+void Game::LogPerfSummary()
+{
+    if (perfLogged_ || totalFrames_ == 0)
+        return;
+
+    perfLogged_ = true;
+    RefreshPerfSceneCounts();
+    const PerfStats rolling = ComputePerfSnapshot();
+    const float avgFrameMs = static_cast<float>(frameTimeSumMs_ / static_cast<double>(totalFrames_));
+    const float fps = avgFrameMs > 0.0f ? 1000.0f / avgFrameMs : 0.0f;
+    const float avgPhysMs = physStepCount_ > 0
+        ? static_cast<float>(physTimeSumMs_ / static_cast<double>(physStepCount_))
+        : 0.0f;
+
+    URHO3D_LOGINFO(
+        "[perf] frames={} fps={:.1f} frame_ms(avg={:.2f} p95={:.2f} max={:.2f}) "
+        "phys_ms(avg={:.2f} p95={:.2f} max={:.2f}) nodes={} enemies={}",
+        totalFrames_, fps, avgFrameMs, rolling.p95FrameMs_, maxFrameMs_,
+        avgPhysMs, rolling.p95PhysMs_, maxPhysMs_, cachedNodeCount_, cachedEnemyCount_);
+}
+
 void Game::Quit()
 {
+    LogPerfSummary();
+
     // A recording that was still running when the game ended is still worth having.
     StopTelemetry();
 

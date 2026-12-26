@@ -129,6 +129,9 @@ void Enemy::Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node*
     lastHealth_ = -1.0f;
     dead_ = false;
     deathTimer_ = 0.0f;
+    velocity_ = Vector3::ZERO;
+    prevPosition_ = Vector3::ZERO;
+    hasPrevPosition_ = false;
 }
 
 int Enemy::GetKillCredits(EnemyKind kind)
@@ -445,10 +448,14 @@ void Enemy::HoldFire()
 void Enemy::FixedUpdate(float timeStep)
 {
     if (!node_ || timeStep <= 0.0f)
+    {
+        velocity_ = Vector3::ZERO;
         return;
+    }
 
     if (dead_)
     {
+        velocity_ = Vector3::ZERO;
         deathTimer_ = Max(0.0f, deathTimer_ - timeStep);
         return;
     }
@@ -457,6 +464,7 @@ void Enemy::FixedUpdate(float timeStep)
     {
         // Killed: stop shooting, stop blocking shots and movement, and topple. The node itself goes at
         // the end of the frame, where removing it is safe.
+        velocity_ = Vector3::ZERO;
         dead_ = true;
         deathTimer_ = DeathDuration;
         HoldFire();
@@ -515,61 +523,69 @@ void Enemy::FixedUpdate(float timeStep)
             ShootAt(generator_, generator_->GetWorldPosition(), false, false);
         else
             HoldFire();
-        return;
     }
-
-    if (desc_.kind_ == EnemyKind::Heavy || desc_.kind_ == EnemyKind::Boss)
+    else if (desc_.kind_ == EnemyKind::Heavy || desc_.kind_ == EnemyKind::Boss)
     {
         FixedUpdateHeavy(timeStep, tookDamage, visible, friendlyTarget, targetAimPoint, targetIsPlayer);
-        return;
     }
-
-    switch (phase_)
+    else
     {
-    case Phase::Walking:
-        HoldFire();
-        if (visible)
+        switch (phase_)
         {
-            phase_ = Phase::Firing;
-            phaseTimer_ = desc_.fireSeconds_;
-        }
-        else
+        case Phase::Walking:
+            HoldFire();
+            if (visible)
+            {
+                phase_ = Phase::Firing;
+                phaseTimer_ = desc_.fireSeconds_;
+            }
+            else
+                Walk(timeStep);
+            break;
+
+        case Phase::Firing:
+            if (!visible)
+            {
+                // Lost the line of fire: back to the march rather than shooting at the wall.
+                phase_ = Phase::Walking;
+                HoldFire();
+                break;
+            }
+            ShootAt(friendlyTarget, targetAimPoint, true, targetIsPlayer);
+            Strafe(timeStep);
+            phaseTimer_ -= timeStep;
+            if (phaseTimer_ <= 0.0f)
+            {
+                phase_ = Phase::Ignoring;
+                phaseTimer_ = desc_.moveSeconds_;
+                HoldFire();
+            }
+            break;
+
+        case Phase::Ignoring:
+            // Walking with the player deliberately ignored: this is the pause that lets them close in,
+            // unless the enemy is hit, which ends the pause on the spot.
+            HoldFire();
+            phaseTimer_ -= timeStep;
+            if (tookDamage || phaseTimer_ <= 0.0f)
+            {
+                phase_ = visible ? Phase::Firing : Phase::Walking;
+                phaseTimer_ = desc_.fireSeconds_;
+                break;
+            }
             Walk(timeStep);
-        break;
-
-    case Phase::Firing:
-        if (!visible)
-        {
-            // Lost the line of fire: back to the march rather than shooting at the wall.
-            phase_ = Phase::Walking;
-            HoldFire();
             break;
         }
-        ShootAt(friendlyTarget, targetAimPoint, true, targetIsPlayer);
-        Strafe(timeStep);
-        phaseTimer_ -= timeStep;
-        if (phaseTimer_ <= 0.0f)
-        {
-            phase_ = Phase::Ignoring;
-            phaseTimer_ = desc_.moveSeconds_;
-            HoldFire();
-        }
-        break;
-
-    case Phase::Ignoring:
-        // Walking with the player deliberately ignored: this is the pause that lets them close in,
-        // unless the enemy is hit, which ends the pause on the spot.
-        HoldFire();
-        phaseTimer_ -= timeStep;
-        if (tookDamage || phaseTimer_ <= 0.0f)
-        {
-            phase_ = visible ? Phase::Firing : Phase::Walking;
-            phaseTimer_ = desc_.fireSeconds_;
-            break;
-        }
-        Walk(timeStep);
-        break;
     }
+
+    const Vector3 curPos = node_->GetWorldPosition();
+    const Vector3 delta = curPos - prevPosition_;
+    if (!hasPrevPosition_ || delta.Length() / timeStep > 40.0f)
+        velocity_ = Vector3::ZERO;
+    else
+        velocity_ = delta / timeStep;
+    prevPosition_ = curPos;
+    hasPrevPosition_ = true;
 }
 
 void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible, Node* target,

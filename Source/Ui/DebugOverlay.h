@@ -26,6 +26,21 @@ class Health;
 class RepairPack;
 class Structure;
 
+struct PerfStats
+{
+    float fps_{};
+    float avgFrameMs_{};
+    float p95FrameMs_{};
+    float maxFrameMs_{};
+    float avgPhysMs_{};
+    float p95PhysMs_{};
+    float maxPhysMs_{};
+    unsigned nodeCount_{};
+    unsigned enemyCount_{};
+    unsigned projectileCount_{};
+    unsigned pickupCount_{};
+};
+
 class DebugOverlay : public Object
 {
     URHO3D_OBJECT(DebugOverlay, Object);
@@ -57,9 +72,16 @@ public:
         const WeaponHolder* holder = nullptr, const Health* health = nullptr,
         const Structure* generator = nullptr, const RepairPack* repair = nullptr);
 
+    void SetPerfVisible(bool visible);
+    bool IsPerfVisible() const { return perfVisible_; }
+    void TogglePerfVisible() { SetPerfVisible(!perfVisible_); }
+    void UpdatePerf(const PerfStats& stats, bool minimapVisible);
+
 private:
     SharedPtr<UIElement> panel_;
     SharedPtr<Text> text_;
+    SharedPtr<BorderImage> perfPanel_;
+    SharedPtr<Text> perfText_;
     SharedPtr<BorderImage> crosshair_;
     SharedPtr<Texture2D> crosshairTexture_;
     SharedPtr<BorderImage> hitmarker_;
@@ -67,6 +89,7 @@ private:
     float hitmarkerTimer_{0.0f};
     bool hitmarkerKill_{false};
     bool visible_{true};
+    bool perfVisible_{false};
     bool crosshairVisible_{true};
 };
 

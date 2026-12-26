@@ -111,7 +111,8 @@ void SoundManager::Initialize()
     skiSource_ = makeLoopSource();
     recallSource_ = makeLoopSource();
 
-    URHO3D_LOGINFO("SoundManager initialized ({} sounds preloaded)", sounds_.size());
+    URHO3D_LOGINFO("SoundManager initialized ({} sounds preloaded, mixRate={} Hz)",
+        sounds_.size(), audio->GetMixRate());
 }
 
 void SoundManager::Preload(const ea::string& name, bool looped)

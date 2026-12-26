@@ -44,6 +44,10 @@ struct Maneuver
     float fireAtTime_{-1.0f};
     /// Direction of that one shot. The default is straight down: the disc-jump setup.
     Vector3 fireDirection_{0.0f, -1.0f, 0.0f};
+    /// Optional time (s) at which to reset peakHeight / distance / topSpeed measurements, so a
+    /// setup phase (e.g. draining jetpack fuel before testing a zero-fuel hop) does not mask the
+    /// target behavior. Negative disables the reset.
+    float resetMeasurementsAt_{-1.0f};
 };
 
 /// The maneuvers for the development sandbox. Their start positions match that level's geometry.

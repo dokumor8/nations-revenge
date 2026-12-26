@@ -59,7 +59,7 @@ private:
     void BuildTurretHead(TurretKind kind);
     void ApplyTierStats();
     void ClearTurretHead();
-    Node* FindTarget(Vector3& outAimPoint) const;
+    Node* FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) const;
     bool HasLineOfSight(const Vector3& from, const Vector3& to, float targetRadius) const;
 
     ea::string socketName_;

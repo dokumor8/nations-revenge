@@ -125,10 +125,10 @@ private:
     /// The character controller rewrites the node transform from its own state every physics
     /// post-update, so a teleport has to be re-asserted after that has happened.
     void HandlePhysicsPostUpdate(StringHash eventType, VariantMap& eventData);
-    void UpdateGroundProbe();
+    void UpdateGroundProbe(bool suppressSlopeStick = false);
     void ApplyLook(const InputState& input);
     void ApplyWalking(float dt, const Vector3& wishDirection);
-    void ApplySkiing(float dt, const Vector3& wishDirection);
+    void ApplySkiing(float dt, const Vector3& wishDirection, bool allowSlopeFollow = true);
     void ApplyAirborne(float dt, const Vector3& wishDirection);
     /// Steering force towards a direction, capped along that direction rather than in total.
     /// When allowBraking is true, opposing input applies directional air-braking and perpendicular
@@ -145,7 +145,7 @@ private:
     void ApplySlopeFollow(float dt);
     /// Remove the part of the model velocity that is driving into a wall. See the definition.
     void ApplyWallSlide(float dt);
-    void ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input);
+    void ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input, bool canThrust);
     /// Take any velocity a blast queued on this node and add it to the model. See Combat/Knockback.h.
     void ApplyPendingKnockback();
 
@@ -166,6 +166,9 @@ private:
     bool onGround_{};
     bool skiing_{};
     bool thrusting_{};
+    bool wasThrusting_{};
+    bool jetpackDepleted_{};
+    bool prevJetpackHeld_{};
     bool airBraking_{};
     /// Set while something else owns the player: the input is read for its look, nothing else.
     bool frozen_{};

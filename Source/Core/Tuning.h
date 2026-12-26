@@ -50,10 +50,10 @@ inline constexpr float SkiFriction = 0.02f;
 inline constexpr float SkiSteerAccel = 0.0f;
 inline constexpr float SkiSteerMaxSpeed = 1.0f;
 inline constexpr float SkiSlopeFactor = 1.0f;
-/// Subtle ski carving turn rate (deg/s) while grounded and skiing above 2 m/s: rotates the
-/// horizontal velocity vector toward lateral wish input without changing its magnitude, giving
-/// carving authority while preserving zero flat-ground speed gain.
-inline constexpr float SkiCarveRateDegrees = 38.0f;
+/// Minimal ski carving turn rate (deg/s) while grounded and skiing above 2 m/s: reduced from
+/// 38.0f -> 0.4f (~95x weaker) so ground skiing commits to slide momentum while jetpack thrust
+/// (JetpackFlyAccel) and mid-air carving (AirCarveAccel) remain the primary steering tools.
+inline constexpr float SkiCarveRateDegrees = 0.4f;
 /// Multiplier on how hard the character is driven down a surface it is following.
 ///
 /// This MUST stay at 1. It is tempting to over-drive the descent so the step-down always reaches the
@@ -140,11 +140,21 @@ inline constexpr float JetpackFlyMaxSpeed = 0.0f;
 /// @}
 inline constexpr float JetpackMaxEnergy = 100.0f;
 inline constexpr float JetpackDrainPerSecond = 20.0f;
-/// Fuel comes back slowly: a full tank takes ten seconds of not thrusting, twice the burn time, so
-/// altitude is paid for with waiting or with the next slope. (Was 100 — a debug value that made
-/// the tank effectively infinite.)
-inline constexpr float JetpackRegenPerSecond = 10.0f;
-inline constexpr float JetpackRegenDelay = 0.3f;
+/// Crisp immediate vertical liftoff speed (m/s) applied on ground thrust start so the jetpack
+/// clears Bullet's stepUp ground margin immediately instead of ramping from zero.
+inline constexpr float JetpackLiftoffSpeed = 4.2f;
+/// Hysteresis energy threshold required after draining the tank to zero before holding RMB
+/// re-ignites the jetpack, preventing rapid 0.25 s empty-tank sputtering loops.
+inline constexpr float JetpackResumeEnergy = 8.0f;
+/// Small (~1.28 m) upward hop speed (m/s) when edge-pressing RMB on the ground with zero fuel
+/// or while the depletion latch is active.
+inline constexpr float ZeroFuelJumpSpeed = 7.5f;
+/// Fuel regen rate (energy/s): increased from 10.0f -> 13.5f (~35% faster, ~7.4 s full refill)
+/// while keeping altitude commitment meaningful.
+inline constexpr float JetpackRegenPerSecond = 13.5f;
+/// Short cooldown (s) after releasing thrust before fuel starts regenerating: reduced from
+/// 0.3f -> 0.25f for snappier recovery between jetpack bursts.
+inline constexpr float JetpackRegenDelay = 0.25f;
 /// @}
 
 /// Jump. ///

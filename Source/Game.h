@@ -3,6 +3,8 @@
 //
 #pragma once
 
+#include <chrono>
+
 #include <EASTL/vector.h>
 
 #include <Urho3D/Container/Ptr.h>
@@ -55,6 +57,7 @@ class WeaponViewModel;
 // before that (see the note on include order in Game.cpp), so the two types this header only passes
 // around are declared here and defined in Game.cpp.
 struct Loadout;
+struct PerfStats;
 struct StationCandidate;
 /// The armour classes. A scoped enum has a fixed underlying type, so this is a complete declaration.
 enum class ArmorClass;
@@ -172,7 +175,8 @@ private:
     void UpdateCombat();
     /// Fire one scripted shot, requested by a combat maneuver in the metrics harness.
     void FireTestShot(const Vector3& direction);
-    /// Unified E interaction and prompt arbitration across LoadoutStation, Turret, and AutoTurret.
+    /// Unified E interaction and prompt arbitration across LoadoutStation, Turret, AutoTurret,
+    /// and WeaponDrop.
     void UpdateInteractions(float timeStep);
     /// Field abilities: T (cycle turret kit), G (deploy Healing Beacon), B (Recall channel).
     void UpdateAbilities(float timeStep, bool tookDamage);
@@ -208,13 +212,20 @@ private:
     /// Opening a station: ammo tops up at once, health is queued as healing cap.
     void StationResupply();
 
+    void HandleBeginFrame(StringHash eventType, VariantMap& eventData);
     void HandleUpdate(StringHash eventType, VariantMap& eventData);
     void HandlePhysicsPreStep(StringHash eventType, VariantMap& eventData);
+    void HandlePhysicsPostStep(StringHash eventType, VariantMap& eventData);
     void HandleKeyDown(StringHash eventType, VariantMap& eventData);
     /// Death: the player goes down, and the respawn countdown starts. See RespawnPlayer.
     void HandleHealthDestroyed(StringHash eventType, VariantMap& eventData);
     void HandleTargetHit(StringHash eventType, VariantMap& eventData);
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
+
+    void ResetPerfStats();
+    void RefreshPerfSceneCounts();
+    PerfStats ComputePerfSnapshot() const;
+    void LogPerfSummary();
 
     void ResetToSpawn();
 
@@ -222,7 +233,7 @@ private:
     void WinMission();
     void LoseMission();
     /// Print a concise combat/balance summary for --bot runs.
-    void LogBotSummary(const char* outcome) const;
+    void LogBotSummary(const char* outcome);
 
     /// Start recording movement telemetry. Called from --telemetry and from the record key.
     /// Switch the camera between the character's eyes and floating behind it.
@@ -351,6 +362,31 @@ private:
     bool metricsReported_{};
     unsigned frameCount_{};
     bool screenshotTaken_{};
+
+    static constexpr unsigned PerfSampleCapacity = 240;
+    std::chrono::steady_clock::time_point frameStartTime_{};
+    std::chrono::steady_clock::time_point physStepStartTime_{};
+    bool hasFrameStart_{};
+    bool hasPhysStart_{};
+    float frameSamples_[PerfSampleCapacity]{};
+    unsigned frameSampleHead_{};
+    unsigned frameSampleCount_{};
+    float physSamples_[PerfSampleCapacity]{};
+    unsigned physSampleHead_{};
+    unsigned physSampleCount_{};
+    unsigned totalFrames_{};
+    double frameTimeSumMs_{};
+    float maxFrameMs_{};
+    unsigned physStepCount_{};
+    double physTimeSumMs_{};
+    float maxPhysMs_{};
+    float perfCountsTimer_{};
+    unsigned cachedNodeCount_{};
+    unsigned cachedEnemyCount_{};
+    unsigned cachedProjectileCount_{};
+    unsigned cachedPickupCount_{};
+    ea::vector<Node*> perfScanNodes_;
+    bool perfLogged_{};
 };
 
 }
