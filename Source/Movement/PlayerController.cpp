@@ -92,7 +92,7 @@ void PlayerController::EnsureInitialized()
 void PlayerController::CreateCamera()
 {
     cameraNode_ = node_->CreateChild("Camera");
-    cameraNode_->SetPosition(Vector3(0.0f, Tuning::PlayerEyeHeight - Tuning::PlayerHeight * 0.5f, 0.0f));
+    cameraNode_->SetPosition(Vector3(0.0f, Tuning::PlayerEyeHeight, 0.0f));
     cameraNode_->CreateComponent<Camera>();
 }
 

@@ -39,6 +39,7 @@ class EnemyHealthBars : public Object
 
 public:
     explicit EnemyHealthBars(Context* context);
+    ~EnemyHealthBars() override;
 
     /// Create the overlay container under the UI root. A no-op without a UI subsystem (headless).
     void Start();

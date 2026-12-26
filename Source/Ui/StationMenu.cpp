@@ -277,6 +277,7 @@ void StationMenu::Close()
 {
     open_ = false;
     hasResult_ = false;
+    hasPrompt_ = false;
     waitingForUseRelease_ = false;
     notice_.clear();
     holder_ = nullptr;
@@ -285,6 +286,8 @@ void StationMenu::Close()
 
     if (panel_)
         panel_->SetVisible(false);
+    if (tooltip_)
+        tooltip_->SetVisible(false);
 }
 
 bool StationMenu::Open(const StationCandidate& station, const WeaponHolder* holder, ArmorClass armor)

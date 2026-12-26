@@ -29,6 +29,7 @@ class DebugOverlay : public Object
 
 public:
     explicit DebugOverlay(Context* context);
+    ~DebugOverlay() override;
 
     /// Create the UI elements. Must not be called in headless mode.
     void Start();

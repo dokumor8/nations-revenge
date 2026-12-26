@@ -1,14 +1,13 @@
-#include <Urho3D/Scene/LogicComponent.h>
-#include <Urho3D/Scene/Node.h>
-
 #include "Loadout/Loadout.h"
 
 #include <Urho3D/Core/Context.h>
 #include <Urho3D/IO/Log.h>
+#include <Urho3D/Scene/Node.h>
 #include <Urho3D/Scene/Scene.h>
 
 #include "Combat/CombatTuning.h"
 #include "Combat/Health.h"
+#include "Movement/PlayerController.h"
 
 namespace Nr
 {
@@ -59,16 +58,16 @@ WeaponDesc (*const weaponRoster[])() = {
     &CombatTuning::LaserRifle,
 };
 
-/// The player is whatever node carries a weapon holder: a station is level geometry and must not
+/// The player is the one node carrying a PlayerController: a station is level geometry and must not
 /// need a callback from whoever spawned the player.
 Node* FindPlayerNode(Scene* scene)
 {
     if (!scene)
         return nullptr;
 
-    ea::vector<Node*> holders;
-    scene->GetChildrenWithComponent(holders, WeaponHolder::GetTypeStatic(), true);
-    return holders.empty() ? nullptr : holders.front();
+    ea::vector<Node*> players;
+    scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
+    return players.empty() ? nullptr : players.front();
 }
 
 }

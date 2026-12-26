@@ -1,9 +1,3 @@
-// Weapon.h is included after the headers its declarations need: it names Node and LogicComponent
-// without including them, so a translation unit that reaches it first does not compile. The header is
-// owned elsewhere and is deliberately not touched; see the report for the one-line fix.
-#include <Urho3D/Scene/LogicComponent.h>
-#include <Urho3D/Scene/Node.h>
-
 #include "Combat/Weapon.h"
 
 #include <Urho3D/Core/CoreEvents.h>

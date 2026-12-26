@@ -18,7 +18,7 @@ Health::Health(Context* context)
 
 void Health::Update(float timeStep)
 {
-    if (healingPool_ <= 0.0f || current_ >= maximum_ || timeStep <= 0.0f)
+    if (!IsAlive() || healingPool_ <= 0.0f || current_ >= maximum_ || timeStep <= 0.0f)
         return;
 
     const float amount = Min(Min(healingPool_, maximum_ - current_), Tuning::HealingPerSecond * timeStep);
@@ -67,6 +67,8 @@ bool Health::ApplyDamage(float amount, Node* source)
     current_ = Max(0.0f, current_ - amount);
     if (current_ > 0.0f)
         return false;
+
+    healingPool_ = 0.0f;
 
     Node* node = GetNode();
     const ea::function<void(Node*, Node*)> callback = onDeath_;

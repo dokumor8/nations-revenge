@@ -30,6 +30,7 @@ class HudMessages : public Object
 
 public:
     explicit HudMessages(Context* context);
+    ~HudMessages() override;
 
     /// Create the UI. Must not be called headless.
     void Start();

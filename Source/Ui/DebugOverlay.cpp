@@ -51,6 +51,14 @@ DebugOverlay::DebugOverlay(Context* context)
 {
 }
 
+DebugOverlay::~DebugOverlay()
+{
+    if (panel_)
+        panel_->Remove();
+    if (crosshair_)
+        crosshair_->Remove();
+}
+
 void DebugOverlay::Start()
 {
     auto* cache = GetSubsystem<ResourceCache>();

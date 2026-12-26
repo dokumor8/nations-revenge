@@ -31,6 +31,7 @@ class Minimap : public Object
 
 public:
     explicit Minimap(Context* context);
+    ~Minimap() override;
 
     /// Build the camera, the render target, the frame and the player's arrow. Not called headless.
     void Start(Scene* scene, const Vector3& centre);

@@ -22,8 +22,6 @@
 #include <Urho3D/Resource/ResourceCache.h>
 
 #include <Urho3D/Resource/Image.h>
-// Listed before Combat/Weapon.h below: that header declares a LogicComponent subclass without
-// including the header for it, so the declaration has to be in scope first (see Combat/Weapon.cpp).
 #include <Urho3D/Scene/LogicComponent.h>
 
 #include "Combat/CombatTuning.h"
@@ -427,8 +425,7 @@ void Game::CreatePlayer()
     // not something to rely on.
     node->CreateComponent<KinematicCharacterController>();
     player_ = node->CreateComponent<PlayerController>();
-    if (options_.hasSpawnOverride_)
-        player_->WarpTo(spawn, spawnYaw);
+    player_->WarpTo(spawn, spawnYaw);
 
     // A kinematic body for everything that asks the physics world where the player is: the character
     // controller is a ghost object the engine's raycasts and blasts cannot see, so without this the
@@ -556,7 +553,7 @@ void Game::FireTestShot(const Vector3& direction)
 
 void Game::UpdateStationMenu()
 {
-    if (!menu_ || !player_ || mountedTurret_)
+    if (!menu_ || !player_ || mountedTurret_ || playerDown_)
         return;
 
     if (menu_->IsOpen())
@@ -1212,7 +1209,7 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
     if (paused_)
         return;
 
-    if (key == KEY_BACKSPACE)
+    if (key == KEY_BACKSPACE && !playerDown_)
     {
         // The respawn key is deliberately not next to the fire button and not a letter the hand rests
         // on: a respawn key beside the trigger is a mistake the player makes once and remembers.
@@ -1235,7 +1232,7 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
         ApplyHudMode();
         URHO3D_LOGINFO("HUD: {}", hudDebug_ ? "debug" : "player");
     }
-    else if (key == KEY_K && generator_)
+    else if (key == KEY_K && hudDebug_ && generator_)
     {
         // Development key: chip a fifth off the generator, so the damage colours, the HUD, the
         // threshold messages and the repair pack can be exercised without waiting for a wave.
@@ -1267,6 +1264,18 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
     // Hero-defense death: the player goes down for a few seconds and comes back at the spawn. The
     // mission carries on without them — that is the clock the waves run against.
     DismountTurret();
+    if (menu_)
+    {
+        const bool wasOpen = menu_->IsOpen();
+        menu_->Close();
+        if (wasOpen || menuOwnsInput_)
+        {
+            menuOwnsInput_ = false;
+            SetMouseCaptured(true);
+        }
+    }
+    if (messages_)
+        messages_->SetPrompt("");
     playerDown_ = true;
     respawnTimer_ = Tuning::RespawnSeconds;
     player_->SetFrozen(true);
@@ -1443,6 +1452,7 @@ void Game::HandleEndFrame(StringHash eventType, VariantMap& eventData)
 
 void Game::ResetToSpawn()
 {
+    DismountTurret();
     if (player_)
         player_->WarpTo(level_.spawnPosition_, level_.spawnYaw_);
     URHO3D_LOGINFO("Reset to spawn");

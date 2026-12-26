@@ -22,6 +22,16 @@ HudMessages::HudMessages(Context* context)
 {
 }
 
+HudMessages::~HudMessages()
+{
+    if (alertPanel_)
+        alertPanel_->Remove();
+    if (prompt_)
+        prompt_->Remove();
+    if (banner_)
+        banner_->Remove();
+}
+
 void HudMessages::Start()
 {
     auto* cache = GetSubsystem<ResourceCache>();

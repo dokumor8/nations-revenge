@@ -70,6 +70,14 @@ PlayerHud::PlayerHud(Context* context)
 {
 }
 
+PlayerHud::~PlayerHud()
+{
+    if (root_)
+        root_->Remove();
+    if (weaponRoot_)
+        weaponRoot_->Remove();
+}
+
 void PlayerHud::Start()
 {
     if (root_)

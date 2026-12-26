@@ -35,6 +35,7 @@ class PlayerHud : public Object
 
 public:
     explicit PlayerHud(Context* context);
+    ~PlayerHud() override;
 
     /// Create the UI elements. Must not be called headless; a no-op without a UI subsystem.
     void Start();

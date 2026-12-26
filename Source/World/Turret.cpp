@@ -16,6 +16,7 @@
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
 #include "Core/Tuning.h"
+#include "Ui/Minimap.h"
 
 namespace Nr
 {
@@ -73,6 +74,7 @@ void Turret::Setup(const TurretDesc& desc, MaterialLibrary& materials)
     {
         camera_->SetFarClip(2500.0f);
         camera_->SetFov(Tuning::TurretBaseFov);
+        camera_->SetViewMask(camera_->GetViewMask() & ~Minimap::MarkerViewBit);
     }
 
     holder_ = node_->CreateComponent<WeaponHolder>();

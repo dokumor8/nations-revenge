@@ -99,6 +99,17 @@ Minimap::Minimap(Context* context)
 {
 }
 
+Minimap::~Minimap()
+{
+    if (texture_)
+    {
+        if (auto* surface = texture_->GetRenderSurface())
+            surface->SetViewport(0, nullptr);
+    }
+    if (frame_)
+        frame_->Remove();
+}
+
 void Minimap::Start(Scene* scene, const Vector3& centre)
 {
     auto* ui = GetSubsystem<UI>();
@@ -130,10 +141,9 @@ void Minimap::Start(Scene* scene, const Vector3& centre)
     if (surface)
     {
         surface->SetViewport(0, viewport);
-        // Always, not "when visible": the map is a UI texture, and the UI pass does not mark render
-        // surfaces visible the way a material on a model does. Left on the default the map is simply
-        // never rendered and the frame comes out empty.
-        surface->SetUpdateMode(SURFACE_UPDATEALWAYS);
+        // The map starts hidden: stay in manual mode until SetVisible(true) turns live updates on,
+        // so we do not re-render the whole scene into the minimap texture while TAB is not held.
+        surface->SetUpdateMode(SURFACE_MANUALUPDATE);
     }
 
     frame_ = ui->GetRoot()->CreateChild<BorderImage>();
@@ -173,6 +183,7 @@ void Minimap::Start(Scene* scene, const Vector3& centre)
             model->SetMaterial(material);
             model->SetViewMask(MarkerViewBit);
             model->SetCastShadows(false);
+            markerNode_->SetEnabled(visible_);
         }
     }
 
@@ -220,6 +231,11 @@ void Minimap::SetVisible(bool visible)
         frame_->SetVisible(visible);
     if (markerNode_)
         markerNode_->SetEnabled(visible);
+    if (texture_)
+    {
+        if (auto* surface = texture_->GetRenderSurface())
+            surface->SetUpdateMode(visible ? SURFACE_UPDATEALWAYS : SURFACE_MANUALUPDATE);
+    }
 }
 
 }

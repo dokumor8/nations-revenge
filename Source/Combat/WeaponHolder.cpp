@@ -1,6 +1,3 @@
-#include <Urho3D/Scene/LogicComponent.h>
-#include <Urho3D/Scene/Node.h>
-
 #include "Combat/Weapon.h"
 
 #include <Urho3D/Container/Ptr.h>

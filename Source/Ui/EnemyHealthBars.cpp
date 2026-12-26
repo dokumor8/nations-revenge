@@ -35,6 +35,12 @@ EnemyHealthBars::EnemyHealthBars(Context* context)
 {
 }
 
+EnemyHealthBars::~EnemyHealthBars()
+{
+    if (overlay_)
+        overlay_->Remove();
+}
+
 void EnemyHealthBars::Start()
 {
     if (overlay_)
