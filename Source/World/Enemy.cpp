@@ -7,6 +7,7 @@
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Model.h>
 #include <Urho3D/Graphics/StaticModel.h>
+#include <Urho3D/Math/BoundingBox.h>
 #include <Urho3D/Math/MathDefs.h>
 #include <Urho3D/Math/Ray.h>
 #include <Urho3D/Physics/CollisionShape.h>
@@ -41,6 +42,7 @@ constexpr float DamageFlashSeconds = 2.0f;
 constexpr float EnemyEyeHeight = 1.5f;
 constexpr float HeavyEyeHeight = 2.1f;
 constexpr float BossEyeHeight = 3.4f;
+constexpr float SwarmerEyeHeight = 1.05f;
 /// How far above the head the ground probe starts. A step up a valley wall must not start inside it.
 constexpr float GroundProbeUp = 6.0f;
 /// How far the ground probe reaches.
@@ -51,6 +53,13 @@ constexpr float HeavyDiameter = 1.1f;
 constexpr float HeavyHeight = 2.5f;
 constexpr float BossDiameter = 2.2f;
 constexpr float BossHeight = 4.5f;
+constexpr float SwarmerDiameter = 0.35f;
+constexpr float SwarmerHeight = 1.35f;
+constexpr float SwarmerVisualScale = 0.72f;
+constexpr float SwarmerRange = 16.0f;
+constexpr float SwarmerStandoff = 2.5f;
+constexpr float TargetScanInterval = 0.20f;
+constexpr float BaseStructureQueryRadiusSq = 160.0f * 160.0f;
 
 /// The launch direction that lands a projectile of this speed on a target, at this gravity.
 ///
@@ -119,6 +128,7 @@ void Enemy::Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node*
     inside_ = false;
     phase_ = Phase::Walking;
     phaseTimer_ = 0.0f;
+    repositionDir_ = Vector3::ZERO;
     strafeOffset_ = 0.0f;
     strafeSign_ = 1.0f;
     damageFlash_ = 0.0f;
@@ -127,6 +137,9 @@ void Enemy::Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node*
     patienceTimer_ = desc_.heavyPatience_;
     lostSightTimer_ = 0.0f;
     lastHealth_ = -1.0f;
+    targetScanTimer_ = Random(TargetScanInterval);
+    cachedTarget_.Reset();
+    cachedIsPlayer_ = false;
     dead_ = false;
     deathTimer_ = 0.0f;
     velocity_ = Vector3::ZERO;
@@ -142,6 +155,7 @@ int Enemy::GetKillCredits(EnemyKind kind)
     case EnemyKind::Elite: return 55;
     case EnemyKind::Heavy: return 110;
     case EnemyKind::Boss: return 1000;
+    case EnemyKind::Swarmer: return 4;
     }
     return 25;
 }
@@ -205,7 +219,22 @@ float Enemy::GetHeight() const
 {
     if (desc_.kind_ == EnemyKind::Boss)
         return BossHeight;
-    return desc_.kind_ == EnemyKind::Heavy ? HeavyHeight : Tuning::PlayerHeight;
+    if (desc_.kind_ == EnemyKind::Heavy)
+        return HeavyHeight;
+    if (desc_.kind_ == EnemyKind::Swarmer)
+        return SwarmerHeight;
+    return Tuning::PlayerHeight;
+}
+
+float Enemy::GetBodyRadius() const
+{
+    if (desc_.kind_ == EnemyKind::Boss)
+        return BossDiameter * 0.5f;
+    if (desc_.kind_ == EnemyKind::Heavy)
+        return HeavyDiameter * 0.5f;
+    if (desc_.kind_ == EnemyKind::Swarmer)
+        return SwarmerDiameter * 0.5f;
+    return Tuning::PlayerDiameter * 0.5f;
 }
 
 Vector3 Enemy::Eye() const
@@ -215,7 +244,100 @@ Vector3 Enemy::Eye() const
         h = BossEyeHeight;
     else if (desc_.kind_ == EnemyKind::Heavy)
         h = HeavyEyeHeight;
+    else if (desc_.kind_ == EnemyKind::Swarmer)
+        h = SwarmerEyeHeight;
     return node_->GetWorldPosition() + Vector3(0.0f, h, 0.0f);
+}
+
+bool Enemy::GetGeneratorBounds(Vector3& outMin, Vector3& outMax) const
+{
+    if (!generator_)
+        return false;
+
+    if (auto* shape = generator_->GetComponent<CollisionShape>())
+    {
+        const BoundingBox box = shape->GetWorldBoundingBox();
+        if (box.Defined())
+        {
+            outMin = box.min_;
+            outMax = box.max_;
+            return true;
+        }
+    }
+
+    const Vector3 pos = generator_->GetWorldPosition();
+    const Vector3 half(2.75f, 2.75f, 2.75f);
+    outMin = pos - half;
+    outMax = pos + half;
+    return true;
+}
+
+bool Enemy::IntersectsGeneratorPadded(const Vector3& from, const Vector3& to, float pad) const
+{
+    Vector3 genMin, genMax;
+    if (!node_ || !GetGeneratorBounds(genMin, genMax))
+        return false;
+
+    const float myMinY = Min(from.y_, to.y_);
+    const float myMaxY = Max(from.y_, to.y_) + GetHeight();
+    if (myMaxY < genMin.y_ - 0.5f || myMinY > genMax.y_ + 0.5f)
+        return false;
+
+    const BoundingBox flatGen(
+        Vector3(genMin.x_ - pad, -1.0f, genMin.z_ - pad),
+        Vector3(genMax.x_ + pad, 1.0f, genMax.z_ + pad));
+    const Vector3 fromFlat(from.x_, 0.0f, from.z_);
+    const Vector3 toFlat(to.x_, 0.0f, to.z_);
+    if (flatGen.IsInside(fromFlat) != OUTSIDE || flatGen.IsInside(toFlat) != OUTSIDE)
+        return true;
+
+    const Vector3 delta = toFlat - fromFlat;
+    const float dist = delta.Length();
+    if (dist < 1e-4f)
+        return false;
+
+    return Ray(fromFlat, delta / dist).HitDistance(flatGen) <= dist;
+}
+
+void Enemy::EnforceGeneratorSeparation()
+{
+    if (!node_ || !generator_ || !IsAlive())
+        return;
+
+    Vector3 genMin, genMax;
+    if (!GetGeneratorBounds(genMin, genMax))
+        return;
+
+    Vector3 pos = node_->GetWorldPosition();
+    if (pos.y_ + GetHeight() < genMin.y_ - 0.5f || pos.y_ > genMax.y_ + 0.5f)
+        return;
+
+    const float pad = GetBodyRadius() + 0.45f;
+    const float minX = genMin.x_ - pad;
+    const float maxX = genMax.x_ + pad;
+    const float minZ = genMin.z_ - pad;
+    const float maxZ = genMax.z_ + pad;
+
+    if (pos.x_ <= minX || pos.x_ >= maxX || pos.z_ <= minZ || pos.z_ >= maxZ)
+        return;
+
+    const float dLeft = pos.x_ - minX;
+    const float dRight = maxX - pos.x_;
+    const float dBack = pos.z_ - minZ;
+    const float dFront = maxZ - pos.z_;
+
+    float minPen = dLeft;
+    int edge = 0;
+    if (dRight < minPen) { minPen = dRight; edge = 1; }
+    if (dBack < minPen) { minPen = dBack; edge = 2; }
+    if (dFront < minPen) { edge = 3; }
+
+    if (edge == 0) pos.x_ = minX;
+    else if (edge == 1) pos.x_ = maxX;
+    else if (edge == 2) pos.z_ = minZ;
+    else pos.z_ = maxZ;
+
+    node_->SetWorldPosition(OnGround(pos));
 }
 
 Vector3 Enemy::PlayerAimPoint() const
@@ -255,8 +377,35 @@ bool Enemy::CanSee(const Vector3& target, float targetMargin) const
     // Stopped just short of the target: the target is on another layer, so a clear ray means a clear
     // line of sight. A wall between them ends the ray early, which is the whole test.
     PhysicsRaycastResult result;
-    physics->RaycastSingle(result, Ray(eye, toTarget / distance), Max(distance - targetMargin, 0.0f), Layer::World);
-    return !result.body_;
+    const Vector3 dir = toTarget / distance;
+    physics->RaycastSingle(result, Ray(eye, dir), Max(distance - targetMargin, 0.0f), Layer::World);
+    if (result.body_)
+        return false;
+
+    Vector3 genMin, genMax;
+    if (GetGeneratorBounds(genMin, genMax))
+    {
+        const BoundingBox genBox(genMin, genMax);
+        if (genBox.IsInside(target) != INSIDE)
+        {
+            const float hitDist = Ray(eye, dir).HitDistance(genBox);
+            if (hitDist < distance - targetMargin)
+                return false;
+        }
+    }
+
+    return true;
+}
+
+Vector3 Enemy::AimPointForNode(Node* target, bool isPlayer) const
+{
+    if (!target)
+        return Vector3::ZERO;
+    if (isPlayer)
+        return PlayerAimPoint();
+    if (target->GetComponent<HealingBeacon>())
+        return target->GetWorldPosition() + Vector3(0.0f, 1.2f, 0.0f);
+    return target->GetWorldPosition() + Vector3(0.0f, 0.75f, 0.0f);
 }
 
 Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
@@ -283,6 +432,13 @@ Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
             outIsPlayer = true;
             outAimPoint = pAim;
         }
+    }
+
+    if (generator_ && node_)
+    {
+        const float genDistSq = (node_->GetWorldPosition() - generator_->GetWorldPosition()).LengthSquared();
+        if (genDistSq > BaseStructureQueryRadiusSq)
+            return best;
     }
 
     ea::vector<Node*> turrets;
@@ -334,12 +490,50 @@ void Enemy::Walk(float timeStep)
 {
     if (waypoint_ >= route_.size())
     {
-        if (!desc_.guardOnly_)
+        if (desc_.guardOnly_)
+        {
+            if (!route_.empty() && node_)
+            {
+                const Vector3 position = node_->GetWorldPosition();
+                Vector3 toPost = route_.back() - position;
+                toPost.y_ = 0.0f;
+                const float dist = toPost.Length();
+                if (dist > desc_.waypointRadius_ * 2.0f)
+                {
+                    const Vector3 direction = toPost / dist;
+                    node_->SetWorldPosition(OnGround(position + direction * (desc_.speed_ * timeStep)));
+                    node_->SetRotation(Quaternion(atan2f(direction.x_, direction.z_) / M_DEGTORAD, Vector3::UP));
+                    EnforceGeneratorSeparation();
+                }
+            }
+        }
+        else
+        {
             inside_ = true;
+            EnforceGeneratorSeparation();
+        }
         return;
     }
 
     const Vector3 position = node_->GetWorldPosition();
+
+    // Stop outside the Home Base Generator standoff box rather than walking into its centre.
+    if (!desc_.guardOnly_ && waypoint_ == route_.size() - 1)
+    {
+        Vector3 genMin, genMax;
+        if (GetGeneratorBounds(genMin, genMax))
+        {
+            const float standoffPad = GetBodyRadius() + 1.5f;
+            if (position.x_ >= genMin.x_ - standoffPad && position.x_ <= genMax.x_ + standoffPad &&
+                position.z_ >= genMin.z_ - standoffPad && position.z_ <= genMax.z_ + standoffPad)
+            {
+                inside_ = true;
+                EnforceGeneratorSeparation();
+                return;
+            }
+        }
+    }
+
     Vector3 toTarget = route_[waypoint_] - position;
     toTarget.y_ = 0.0f;
     const float distance = toTarget.Length();
@@ -353,8 +547,104 @@ void Enemy::Walk(float timeStep)
     }
 
     const Vector3 direction = toTarget / distance;
-    node_->SetWorldPosition(OnGround(position + direction * (desc_.speed_ * timeStep)));
+    Vector3 nextPos = position + direction * (desc_.speed_ * timeStep);
+    if (!desc_.guardOnly_ && waypoint_ == route_.size() - 1)
+    {
+        Vector3 genMin, genMax;
+        if (GetGeneratorBounds(genMin, genMax))
+        {
+            const float standoffPad = GetBodyRadius() + 1.5f;
+            if (nextPos.x_ >= genMin.x_ - standoffPad && nextPos.x_ <= genMax.x_ + standoffPad &&
+                nextPos.z_ >= genMin.z_ - standoffPad && nextPos.z_ <= genMax.z_ + standoffPad)
+            {
+                inside_ = true;
+                node_->SetRotation(Quaternion(atan2f(direction.x_, direction.z_) / M_DEGTORAD, Vector3::UP));
+                EnforceGeneratorSeparation();
+                return;
+            }
+        }
+    }
+
+    node_->SetWorldPosition(OnGround(nextPos));
     node_->SetRotation(Quaternion(atan2f(direction.x_, direction.z_) / M_DEGTORAD, Vector3::UP));
+    EnforceGeneratorSeparation();
+}
+
+bool Enemy::IsMoveClear(const Vector3& dir, float dist) const
+{
+    if (!node_ || dist <= 0.0f)
+        return false;
+
+    const Vector3 pos = node_->GetWorldPosition();
+    if (IntersectsGeneratorPadded(pos, pos + dir * dist, GetBodyRadius() + 0.55f))
+        return false;
+
+    Scene* scene = node_->GetScene();
+    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
+    if (!physics)
+        return true;
+
+    const float eyeH = desc_.kind_ == EnemyKind::Swarmer ? SwarmerEyeHeight : EnemyEyeHeight;
+    PhysicsRaycastResult wallHit;
+    physics->RaycastSingle(wallHit, Ray(pos + Vector3(0.0f, eyeH, 0.0f), dir), dist, Layer::World);
+    if (wallHit.body_)
+        return false;
+
+    const Vector3 probe = pos + dir * Min(dist, 2.0f);
+    PhysicsRaycastResult groundHit;
+    physics->RaycastSingle(groundHit, Ray(probe + Vector3(0.0f, GroundProbeUp, 0.0f), Vector3::DOWN),
+        GroundProbeUp + 6.0f, Layer::World);
+    if (!groundHit.body_ || Abs(groundHit.position_.y_ - pos.y_) > 2.5f)
+        return false;
+
+    return true;
+}
+
+void Enemy::ChooseRepositionDirection(const Vector3& targetPos)
+{
+    if (!node_)
+        return;
+
+    const Vector3 pos = node_->GetWorldPosition();
+    Vector3 toTarget = targetPos - pos;
+    toTarget.y_ = 0.0f;
+    if (toTarget.LengthSquared() < 1e-4f)
+        toTarget = node_->GetWorldRotation() * Vector3::FORWARD;
+    else
+        toTarget.Normalize();
+
+    const Vector3 lateral = Vector3(-toTarget.z_, 0.0f, toTarget.x_).Normalized() * strafeSign_;
+    const Vector3 candidates[6] = {
+        lateral,
+        -lateral,
+        (lateral + toTarget).Normalized(),
+        (-lateral + toTarget).Normalized(),
+        (lateral - toTarget).Normalized(),
+        (-lateral - toTarget).Normalized(),
+    };
+
+    for (const Vector3& cand : candidates)
+    {
+        if (IsMoveClear(cand, 3.5f))
+        {
+            repositionDir_ = cand;
+            strafeSign_ = -strafeSign_;
+            return;
+        }
+    }
+
+    for (const Vector3& cand : candidates)
+    {
+        if (IsMoveClear(cand, 1.8f))
+        {
+            repositionDir_ = cand;
+            strafeSign_ = -strafeSign_;
+            return;
+        }
+    }
+
+    repositionDir_ = lateral;
+    strafeSign_ = -strafeSign_;
 }
 
 void Enemy::Strafe(float timeStep)
@@ -369,6 +659,14 @@ void Enemy::Strafe(float timeStep)
     // Sideways relative to where the enemy faces (ShootAt turns it to the player every step).
     const Vector3 forward = node_->GetWorldRotation() * Vector3::FORWARD;
     const Vector3 side = forward.CrossProduct(Vector3::UP).Normalized() * strafeSign_;
+    const float checkDist = desc_.strafeSpeed_ * 0.6f + 0.6f;
+    const Vector3 pos = node_->GetWorldPosition();
+
+    if (IntersectsGeneratorPadded(pos, pos + side * checkDist, GetBodyRadius() + 0.55f))
+    {
+        strafeSign_ = -strafeSign_;
+        return;
+    }
 
     // A wall right beside the firing spot flips the shuffle instead of being walked through.
     Scene* scene = node_->GetScene();
@@ -376,8 +674,8 @@ void Enemy::Strafe(float timeStep)
     if (physics)
     {
         PhysicsRaycastResult result;
-        const Vector3 chest = node_->GetWorldPosition() + Vector3(0.0f, EnemyEyeHeight, 0.0f);
-        physics->RaycastSingle(result, Ray(chest, side), desc_.strafeSpeed_ * 0.6f + 0.6f, Layer::World);
+        const Vector3 chest = pos + Vector3(0.0f, EnemyEyeHeight, 0.0f);
+        physics->RaycastSingle(result, Ray(chest, side), checkDist, Layer::World);
         if (result.body_)
         {
             strafeSign_ = -strafeSign_;
@@ -385,7 +683,8 @@ void Enemy::Strafe(float timeStep)
         }
     }
 
-    node_->SetWorldPosition(OnGround(node_->GetWorldPosition() + side * (desc_.strafeSpeed_ * timeStep)));
+    node_->SetWorldPosition(OnGround(pos + side * (desc_.strafeSpeed_ * timeStep)));
+    EnforceGeneratorSeparation();
 }
 
 Vector3 Enemy::AimAt(const Vector3& target)
@@ -408,6 +707,31 @@ void Enemy::ShootAt(Node* target, const Vector3& aimPoint, bool friendlyTarget, 
         return;
 
     const Vector3 targetPoint = isPlayer ? AimPointFor(aimPoint) : aimPoint;
+
+    if (friendlyTarget)
+    {
+        Vector3 genMin, genMax;
+        if (GetGeneratorBounds(genMin, genMax))
+        {
+            const Vector3 eye = Eye();
+            const Vector3 toTarget = targetPoint - eye;
+            const float targetDist = toTarget.Length();
+            if (targetDist > 0.05f)
+            {
+                const BoundingBox genBox(genMin, genMax);
+                if (genBox.IsInside(targetPoint) != INSIDE)
+                {
+                    const float hitDist = Ray(eye, toTarget / targetDist).HitDistance(genBox);
+                    if (hitDist < targetDist - 0.5f)
+                    {
+                        HoldFire();
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     const Vector3 direction = AimAt(targetPoint);
 
     // Friendly targets (player, AutoTurret heads, HealingBeacons) live on Layer::Player;
@@ -472,15 +796,18 @@ void Enemy::FixedUpdate(float timeStep)
             body->SetCollisionLayerAndMask(0, 0);
         const float yaw = node_->GetRotation().EulerAngles().y_;
         node_->SetRotation(Quaternion(yaw, Vector3::UP) * Quaternion(0.0f, 0.0f, -88.0f));
-        // Every dead enemy leaves a heal pack where it fell, and its gun as a box (the heavy's
-        // cannon stays on the tank: it is not something the player carries).
-        if (Scene* scene = node_->GetScene())
+        // Every dead enemy (except Swarmers) leaves a heal pack where it fell, and its gun as a box
+        // (the heavy's cannon stays on the tank: it is not something the player carries).
+        if (desc_.kind_ != EnemyKind::Swarmer)
         {
-            SpawnHealPack(scene, node_->GetWorldPosition());
-            WeaponDesc dropped;
-            if (DroppedWeaponFor(desc_.weapon_, dropped))
-                SpawnWeaponDrop(scene, node_->GetWorldPosition(), dropped,
-                    Max(1, (int)(dropped.maxAmmo_ * Tuning::WeaponDropFraction)));
+            if (Scene* scene = node_->GetScene())
+            {
+                SpawnHealPack(scene, node_->GetWorldPosition());
+                WeaponDesc dropped;
+                if (DroppedWeaponFor(desc_.weapon_, dropped))
+                    SpawnWeaponDrop(scene, node_->GetWorldPosition(), dropped,
+                        Max(1, (int)(dropped.maxAmmo_ * Tuning::WeaponDropFraction)));
+            }
         }
         return;
     }
@@ -500,6 +827,8 @@ void Enemy::FixedUpdate(float timeStep)
     {
         damageFlash_ = DamageFlashSeconds;
         alert_ = desc_.alertSeconds_;
+        if (!cachedTarget_)
+            targetScanTimer_ = 0.0f;
     }
     else
     {
@@ -507,14 +836,53 @@ void Enemy::FixedUpdate(float timeStep)
         alert_ = Max(0.0f, alert_ - timeStep);
     }
 
+    // Staggered ~5 Hz target scan, recomputing live aimPoint every fixed step for cached targets.
+    targetScanTimer_ -= timeStep;
     bool targetIsPlayer = false;
     Vector3 targetAimPoint;
-    Node* friendlyTarget = FindFriendlyTarget(targetIsPlayer, targetAimPoint);
+    Node* friendlyTarget = nullptr;
+
+    if (targetScanTimer_ <= 0.0f)
+    {
+        targetScanTimer_ = TargetScanInterval;
+        friendlyTarget = FindFriendlyTarget(targetIsPlayer, targetAimPoint);
+        cachedTarget_ = friendlyTarget;
+        cachedIsPlayer_ = targetIsPlayer;
+    }
+    else if (cachedTarget_)
+    {
+        Node* candidate = cachedTarget_.Get();
+        Health* candidateHealth = candidate->GetComponent<Health>();
+        if (candidate->IsEnabled() && candidateHealth && candidateHealth->IsAlive())
+        {
+            const Vector3 aim = AimPointForNode(candidate, cachedIsPlayer_);
+            if ((aim - Eye()).LengthSquared() <= desc_.sightRange_ * desc_.sightRange_)
+            {
+                friendlyTarget = candidate;
+                targetIsPlayer = cachedIsPlayer_;
+                targetAimPoint = aim;
+            }
+            else
+            {
+                cachedTarget_.Reset();
+            }
+        }
+        else
+        {
+            cachedTarget_.Reset();
+            targetScanTimer_ = 0.0f;
+        }
+    }
+
     const bool visible = friendlyTarget != nullptr;
 
-    // At the generator: shoot it, and turn on nearby friendly targets while hurt or close enough.
-    if (inside_)
+    if (desc_.kind_ == EnemyKind::Swarmer)
     {
+        FixedUpdateSwarmer(timeStep, visible, friendlyTarget, targetAimPoint, targetIsPlayer);
+    }
+    else if (inside_)
+    {
+        // At the generator: shoot it, and turn on nearby friendly targets while hurt or close enough.
         const bool inTheWay = visible && (alert_ > 0.0f || !targetIsPlayer ||
             (friendlyTarget->GetWorldPosition() - node_->GetWorldPosition()).Length() <= desc_.guardRange_);
         if (inTheWay)
@@ -537,7 +905,7 @@ void Enemy::FixedUpdate(float timeStep)
             if (visible)
             {
                 phase_ = Phase::Firing;
-                phaseTimer_ = desc_.fireSeconds_;
+                phaseTimer_ = Random(3.5f, 5.0f);
             }
             else
                 Walk(timeStep);
@@ -556,27 +924,44 @@ void Enemy::FixedUpdate(float timeStep)
             phaseTimer_ -= timeStep;
             if (phaseTimer_ <= 0.0f)
             {
-                phase_ = Phase::Ignoring;
-                phaseTimer_ = desc_.moveSeconds_;
+                phase_ = Phase::Repositioning;
+                phaseTimer_ = Random(1.5f, 2.5f);
                 HoldFire();
+                ChooseRepositionDirection(targetAimPoint);
             }
             break;
 
-        case Phase::Ignoring:
-            // Walking with the player deliberately ignored: this is the pause that lets them close in,
-            // unless the enemy is hit, which ends the pause on the spot.
+        case Phase::Repositioning:
+            // Active tactical relocation at full speed, uninterrupted by chip damage.
             HoldFire();
             phaseTimer_ -= timeStep;
-            if (tookDamage || phaseTimer_ <= 0.0f)
+            if (phaseTimer_ <= 0.0f)
             {
                 phase_ = visible ? Phase::Firing : Phase::Walking;
-                phaseTimer_ = desc_.fireSeconds_;
+                phaseTimer_ = Random(3.5f, 5.0f);
                 break;
             }
-            Walk(timeStep);
+            {
+                const float stepDist = desc_.speed_ * timeStep;
+                if (!IsMoveClear(repositionDir_, stepDist + 0.7f))
+                {
+                    const Vector3 fallbackTarget = visible ? targetAimPoint
+                        : (node_->GetWorldPosition() + repositionDir_);
+                    ChooseRepositionDirection(fallbackTarget);
+                }
+                if (IsMoveClear(repositionDir_, stepDist + 0.4f))
+                {
+                    const Vector3 nextPos = node_->GetWorldPosition() + repositionDir_ * stepDist;
+                    node_->SetWorldPosition(OnGround(nextPos));
+                    node_->SetRotation(Quaternion(atan2f(repositionDir_.x_, repositionDir_.z_) / M_DEGTORAD,
+                        Vector3::UP));
+                }
+            }
             break;
         }
     }
+
+    EnforceGeneratorSeparation();
 
     const Vector3 curPos = node_->GetWorldPosition();
     const Vector3 delta = curPos - prevPosition_;
@@ -586,6 +971,70 @@ void Enemy::FixedUpdate(float timeStep)
         velocity_ = delta / timeStep;
     prevPosition_ = curPos;
     hasPrevPosition_ = true;
+}
+
+void Enemy::FixedUpdateSwarmer(float timeStep, bool visible, Node* target,
+    const Vector3& targetAimPoint, bool targetIsPlayer)
+{
+    if (visible && target)
+    {
+        const float distToAim = (targetAimPoint - Eye()).Length();
+        if (distToAim <= SwarmerRange)
+        {
+            ShootAt(target, targetAimPoint, true, targetIsPlayer);
+
+            const Vector3 pos = node_->GetWorldPosition();
+            Vector3 toTarget = target->GetWorldPosition() - pos;
+            toTarget.y_ = 0.0f;
+            const float horiz = toTarget.Length();
+            if (horiz > SwarmerStandoff)
+            {
+                const Vector3 dir = toTarget / horiz;
+                const float step = Min(desc_.speed_ * timeStep, horiz - SwarmerStandoff);
+                if (step > 1e-4f && IsMoveClear(dir, step + 0.4f))
+                    node_->SetWorldPosition(OnGround(pos + dir * step));
+            }
+            return;
+        }
+    }
+
+    if (!inside_)
+    {
+        HoldFire();
+        Walk(timeStep);
+        return;
+    }
+
+    if (generator_)
+    {
+        Vector3 genMin, genMax;
+        GetGeneratorBounds(genMin, genMax);
+        const BoundingBox genBox(genMin, genMax);
+        const Vector3 pos = node_->GetWorldPosition();
+        const float distToGen = genBox.DistanceToPoint(Eye());
+        if (distToGen > 12.0f)
+        {
+            HoldFire();
+            Vector3 toGen = generator_->GetWorldPosition() - pos;
+            toGen.y_ = 0.0f;
+            const float horiz = toGen.Length();
+            if (horiz > 1e-4f)
+            {
+                const Vector3 dir = toGen / horiz;
+                const float step = desc_.speed_ * timeStep;
+                node_->SetWorldPosition(OnGround(pos + dir * step));
+                node_->SetRotation(Quaternion(atan2f(dir.x_, dir.z_) / M_DEGTORAD, Vector3::UP));
+            }
+        }
+        else
+        {
+            ShootAt(generator_, generator_->GetWorldPosition(), false, false);
+        }
+    }
+    else
+    {
+        HoldFire();
+    }
 }
 
 void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible, Node* target,
@@ -690,8 +1139,9 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
 
     const bool heavy = desc.kind_ == EnemyKind::Heavy;
     const bool boss = desc.kind_ == EnemyKind::Boss;
-    const float diameter = boss ? BossDiameter : (heavy ? HeavyDiameter : Tuning::PlayerDiameter);
-    const float height = boss ? BossHeight : (heavy ? HeavyHeight : Tuning::PlayerHeight);
+    const bool swarmer = desc.kind_ == EnemyKind::Swarmer;
+    const float diameter = boss ? BossDiameter : (heavy ? HeavyDiameter : (swarmer ? SwarmerDiameter : Tuning::PlayerDiameter));
+    const float height = boss ? BossHeight : (heavy ? HeavyHeight : (swarmer ? SwarmerHeight : Tuning::PlayerHeight));
     const float radius = diameter * 0.5f;
     const float cylinderHeight = Max(0.05f, height - diameter);
 
@@ -707,8 +1157,12 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
     if (m3Model)
     {
         Node* visual = node->CreateChild("Visual");
+        if (swarmer)
+            visual->SetScale(Vector3::ONE * SwarmerVisualScale);
         auto* staticModel = visual->CreateComponent<StaticModel>();
         staticModel->SetModel(m3Model);
+        if (swarmer)
+            staticModel->SetCastShadows(false);
         if (slot0Material)
             staticModel->SetMaterial(0, slot0Material);
         else if (Material* m0 = cache->GetResource<Material>(Format("Materials/%s_body_Lit.xml", stem)))
@@ -717,6 +1171,16 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
             staticModel->SetMaterial(1, m1);
         if (Material* m2 = cache->GetResource<Material>(Format("Materials/%s_accent_Lit.xml", stem)))
             staticModel->SetMaterial(2, m2);
+    }
+    else if (swarmer)
+    {
+        Node* visual = node->CreateChild("Visual");
+        visual->SetPosition(Vector3(0.0f, height * 0.5f, 0.0f));
+        visual->SetScale(Vector3(diameter * 1.4f, height, diameter * 1.4f));
+        auto* staticModel = visual->CreateComponent<StaticModel>();
+        staticModel->SetModel(cache ? cache->GetResource<Model>("Models/Box.mdl") : nullptr);
+        staticModel->SetMaterial(slot0Material);
+        staticModel->SetCastShadows(false);
     }
     else
     {
@@ -787,6 +1251,8 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
         weapon = CombatTuning::HeavyCannon();
     else if (desc.weapon_ == EnemyWeapon::BossCannon)
         weapon = CombatTuning::BossCannon();
+    else if (desc.weapon_ == EnemyWeapon::Shotgun)
+        weapon = CombatTuning::SwarmerShotgun();
     holder->SetWeapon(0, weapon);
     holder->SelectSlot(0);
     // Shots hit the world and the player. Deliberately not Enemy: enemies do not shoot each other.

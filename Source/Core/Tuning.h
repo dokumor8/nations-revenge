@@ -180,12 +180,8 @@ inline constexpr float MaxPitchDegrees = 89.0f;
 /// How long the player waits at the spawn after being killed. A hero-defense death is a timeout,
 /// not a lost mission.
 inline constexpr float RespawnSeconds = 5.0f;
-/// Invulnerability duration granted after respawning or completing a Recall to Home Base.
+/// Invulnerability duration granted after respawning.
 inline constexpr float SpawnProtectionSeconds = 3.0f;
-/// Channel duration for Recall / Town Portal back to Home Base (interrupted on damage).
-inline constexpr float RecallChannelSeconds = 2.8f;
-/// Cooldown after a completed Recall before it can be channeled again.
-inline constexpr float RecallCooldownSeconds = 20.0f;
 
 /// Healing. ///
 
@@ -207,8 +203,8 @@ inline constexpr float WeaponDropFraction = 1.0f / 3.0f;
 inline constexpr float WeaponDropLifetime = 300.0f;
 /// How close the player must come to a box of a different weapon for it to swap into their hands.
 inline constexpr float WeaponDropPickupRadius = 2.2f;
-/// How close the player must be to a box of a weapon they already carry for it to refill them.
-inline constexpr float WeaponDropRefillRadius = 1.2f;
+/// How close the player must be to a box of a weapon they already carry for it to auto-refill them.
+inline constexpr float WeaponDropRefillRadius = 2.2f;
 
 /// Enemy aim. ///
 

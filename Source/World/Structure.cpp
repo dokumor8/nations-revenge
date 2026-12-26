@@ -3,6 +3,8 @@
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Model.h>
 #include <Urho3D/Graphics/StaticModel.h>
+#include <Urho3D/Math/BoundingBox.h>
+#include <Urho3D/Math/MathDefs.h>
 #include <Urho3D/Physics/CollisionShape.h>
 #include <Urho3D/Physics/RigidBody.h>
 #include <Urho3D/Resource/ResourceCache.h>
@@ -56,6 +58,20 @@ float Structure::GetFraction() const
     return health ? health->GetFraction() : 0.0f;
 }
 
+float Structure::GetBarHeightOffset() const
+{
+    if (node_)
+    {
+        if (auto* shape = node_->GetComponent<CollisionShape>())
+        {
+            const BoundingBox box = shape->GetWorldBoundingBox();
+            if (box.Defined())
+                return box.max_.y_ - node_->GetWorldPosition().y_ + 0.65f;
+        }
+    }
+    return 3.4f;
+}
+
 void Structure::Start()
 {
     if (Health* health = GetHealth())
@@ -92,6 +108,8 @@ void Structure::Paint(Material* material)
 
 void Structure::Update(float timeStep)
 {
+    damageFlash_ = Max(0.0f, damageFlash_ - Max(0.0f, timeStep));
+
     Health* health = GetHealth();
     if (!health)
         return;
@@ -107,6 +125,7 @@ void Structure::Update(float timeStep)
     }
 
     lastFraction_ = fraction;
+    damageFlash_ = 2.5f;
 
     if (!health->IsAlive())
     {

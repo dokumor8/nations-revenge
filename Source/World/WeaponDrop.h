@@ -2,9 +2,9 @@
 // A dropped weapon: the box a dead enemy leaves, or the weapon the player just swapped away.
 //
 // The box carries a weapon and however much ammo is left in it (a third of a full pool when an
-// enemy drops it), and it is spent: refilling from a box drains it. Pressing [E] while looking at
-// a box of a weapon you do not carry swaps it into your active slot and drops what you were holding;
-// pressing [E] on a box of a weapon you already carry refills that slot from the box's pool.
+// enemy drops it), and it is spent: refilling from a box drains it. Walking over a box of a weapon
+// you already carry automatically refills that slot; pressing [E] while looking at a box of a
+// different weapon swaps it into your active slot and drops what you were holding.
 //
 #pragma once
 
@@ -44,6 +44,9 @@ public:
     bool InReach(const Vector3& eyePosition) const;
     bool IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const;
     ea::string GetPromptText(const WeaponHolder* holder) const;
+    /// Automatically refill a matching held weapon when the player walks within WeaponDropRefillRadius.
+    /// Leaves the drop unconsumed if the player's matching weapon is already at max ammo.
+    bool TryAutoRefill(Node* playerNode, ea::string& outMsg);
     bool TryInteract(Node* playerNode, ea::string& outMsg);
 
 private:

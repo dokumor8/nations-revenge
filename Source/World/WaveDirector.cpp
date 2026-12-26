@@ -27,6 +27,11 @@ constexpr float HeavySightRange = 70.0f;
 /// How far an elite looks. A rookie notices the player at the default 70 m; an elite covers the
 /// empty middle of the bowl, which is where a spinfusor is worth carrying.
 constexpr float EliteSightRange = 150.0f;
+/// Swarmer stats: fast, fragile close-range shotgun swarm unit.
+constexpr float SwarmerHealth = 20.0f;
+constexpr float SwarmerSpeed = 8.0f;
+constexpr float SwarmerSightRange = 48.0f;
+constexpr float SwarmerGuardRange = 16.0f;
 
 }
 
@@ -349,6 +354,16 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
         desc.speed_ = HeavySpeed;
         desc.sightRange_ = HeavySightRange;
     }
+    else if (type == "swarmer")
+    {
+        desc.kind_ = EnemyKind::Swarmer;
+        desc.weapon_ = EnemyWeapon::Shotgun;
+        desc.health_ = SwarmerHealth;
+        desc.speed_ = SwarmerSpeed;
+        desc.sightRange_ = SwarmerSightRange;
+        desc.guardRange_ = SwarmerGuardRange;
+        desc.strafeSpeed_ = 0.0f;
+    }
     else if (weapon == "chaingun")
         desc.weapon_ = EnemyWeapon::Chaingun;
     else if (weapon == "grenade")
@@ -376,10 +391,11 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
     for (const Vector3& point : path.route_)
         route.push_back(point);
 
-    // Rookies are pale orange, elites and heavies darker.
+    // Rookies and swarmers are pale orange, elites and heavies darker.
     Material* body = nullptr;
     if (auto* materials = GetSubsystem<MaterialLibrary>())
-        body = materials->Get(desc.kind_ == EnemyKind::Rookie ? "enemyRookie" : "enemyElite");
+        body = materials->Get(
+            (desc.kind_ == EnemyKind::Rookie || desc.kind_ == EnemyKind::Swarmer) ? "enemyRookie" : "enemyElite");
 
     CreateEnemy(scene_, desc, route, generator_, body);
 }

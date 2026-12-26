@@ -113,7 +113,7 @@
     "name": "Generator",
     "position": [0, 5.0, -870],
     "size": [5.5, 5.5, 5.5],
-    "health": 8000
+    "health": 3400
   },
 
   "turretSockets": [
@@ -220,8 +220,11 @@
       "at": 20,
       "smallWaves": [
         { "from": "north", "count": 3, "weapon": "mixed", "delay": 0.0 },
+        { "from": "north", "count": 15, "type": "swarmer", "stagger": 0.15, "delay": 0.5 },
         { "from": "west", "count": 2, "weapon": "chaingun", "delay": 2.5 },
-        { "from": "east", "count": 2, "weapon": "chaingun", "delay": 4.0 }
+        { "from": "west", "count": 15, "type": "swarmer", "stagger": 0.15, "delay": 3.0 },
+        { "from": "east", "count": 2, "weapon": "chaingun", "delay": 4.0 },
+        { "from": "east", "count": 15, "type": "swarmer", "stagger": 0.15, "delay": 4.5 }
       ]
     },
     {
@@ -229,8 +232,11 @@
       "smallWaves": [
         { "from": "north", "count": 3, "weapon": "mixed", "delay": 0.0 },
         { "from": "north", "count": 1, "type": "elite", "delay": 2.5 },
+        { "from": "north", "count": 24, "type": "swarmer", "stagger": 0.15, "delay": 1.0 },
         { "from": "west", "count": 2, "weapon": "chaingun", "delay": 2.5 },
-        { "from": "east", "count": 2, "weapon": "grenade", "delay": 4.0 }
+        { "from": "west", "count": 18, "type": "swarmer", "stagger": 0.15, "delay": 3.0 },
+        { "from": "east", "count": 2, "weapon": "grenade", "delay": 4.0 },
+        { "from": "east", "count": 18, "type": "swarmer", "stagger": 0.15, "delay": 4.5 }
       ]
     },
     {
@@ -238,10 +244,13 @@
       "smallWaves": [
         { "from": "north", "count": 3, "weapon": "mixed", "delay": 0.0 },
         { "from": "north", "count": 1, "type": "elite", "delay": 2.5 },
+        { "from": "north", "count": 28, "type": "swarmer", "stagger": 0.15, "delay": 1.0 },
         { "from": "west", "count": 2, "weapon": "chaingun", "delay": 2.5 },
         { "from": "west", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "west", "count": 21, "type": "swarmer", "stagger": 0.15, "delay": 3.0 },
         { "from": "east", "count": 1, "weapon": "grenade", "delay": 4.0 },
-        { "from": "east", "count": 1, "type": "elite", "delay": 4.0 }
+        { "from": "east", "count": 1, "type": "elite", "delay": 4.0 },
+        { "from": "east", "count": 21, "type": "swarmer", "stagger": 0.15, "delay": 4.5 }
       ]
     },
     {
@@ -250,11 +259,14 @@
         { "from": "north", "count": 4, "weapon": "mixed", "delay": 0.0 },
         { "from": "north", "count": 1, "type": "elite", "delay": 2.5 },
         { "from": "north", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "north", "count": 32, "type": "swarmer", "stagger": 0.15, "delay": 1.0 },
         { "from": "west", "count": 2, "weapon": "grenade", "delay": 2.5 },
         { "from": "west", "count": 1, "type": "elite", "delay": 2.5 },
         { "from": "west", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "west", "count": 24, "type": "swarmer", "stagger": 0.15, "delay": 3.0 },
         { "from": "east", "count": 2, "weapon": "chaingun", "delay": 4.0 },
-        { "from": "east", "count": 1, "type": "elite", "delay": 4.0 }
+        { "from": "east", "count": 1, "type": "elite", "delay": 4.0 },
+        { "from": "east", "count": 24, "type": "swarmer", "stagger": 0.15, "delay": 4.5 }
       ]
     },
     {
@@ -263,12 +275,15 @@
         { "from": "north", "count": 4, "weapon": "mixed", "delay": 0.0 },
         { "from": "north", "count": 2, "type": "elite", "delay": 2.5 },
         { "from": "north", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "north", "count": 36, "type": "swarmer", "stagger": 0.15, "delay": 1.0 },
         { "from": "west", "count": 2, "weapon": "grenade", "delay": 2.5 },
         { "from": "west", "count": 1, "type": "elite", "delay": 2.5 },
         { "from": "west", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "west", "count": 27, "type": "swarmer", "stagger": 0.15, "delay": 3.0 },
         { "from": "east", "count": 2, "weapon": "mixed", "delay": 4.0 },
         { "from": "east", "count": 1, "type": "elite", "delay": 4.0 },
-        { "from": "east", "count": 1, "type": "heavy", "delay": 4.0 }
+        { "from": "east", "count": 1, "type": "heavy", "delay": 4.0 },
+        { "from": "east", "count": 27, "type": "swarmer", "stagger": 0.15, "delay": 4.5 }
       ]
     }
   ],

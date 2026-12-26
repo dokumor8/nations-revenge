@@ -96,7 +96,7 @@ const char* SoundNameForWeapon(const WeaponDesc& desc)
     const ea::string& n = desc.name_;
     if (n.contains("Spinfusor"))
         return "spinfusor_fire";
-    if (n.contains("Chaingun"))
+    if (n.contains("Chaingun") || n.contains("Shotgun"))
         return "chaingun_fire";
     if (n.contains("Laser") || n.contains("Rail"))
         return "laser_fire";
@@ -125,10 +125,11 @@ void EmitWeaponFired(Object* sender, const WeaponDesc& desc, const Vector3& muzz
         const char* sfx = SoundNameForWeapon(desc);
         const bool isPlayer = owner && owner->GetName() == "Player";
         const bool isChaingun = desc.name_.contains("Chaingun");
+        const bool isShotgun = desc.name_.contains("Shotgun");
         if (isPlayer)
             sounds->Play2D(sfx, isChaingun ? 0.48f : 0.72f);
         else
-            sounds->Play3D(sfx, muzzlePos, isChaingun ? 0.42f : 0.72f, 1.0f, 10.0f, 160.0f);
+            sounds->Play3D(sfx, muzzlePos, isShotgun ? 0.25f : (isChaingun ? 0.42f : 0.72f), 1.0f, 10.0f, 160.0f);
     }
 }
 
@@ -557,24 +558,34 @@ bool HitscanWeapon::TryFire(const WeaponContext& context)
         return false;
 
     const unsigned mask = ResolveHitMask(context.hitMask_);
-    const Vector3 direction = ApplySpread(context.direction_, desc_.spreadDegrees_);
+    const int pellets = Max(1, desc_.pelletCount_);
+    const bool drawBeam = desc_.spreadDegrees_ <= 0.15f && pellets <= 1;
 
-    // One ray, out to the weapon's range. A wall stops the shot because it is what the ray found
-    // first, which is the whole of "cover" as far as a hitscan weapon is concerned.
-    PhysicsRaycastResult result;
-    physics->RaycastSingle(result, Ray(context.origin_, direction), desc_.range_, mask);
-    if (result.body_)
-        DamageNode(result.body_->GetNode(), desc_.damage_, context.owner_);
-
-    const Vector3 reference = Abs(direction.y_) < 0.9f ? Vector3::UP : Vector3::RIGHT;
-    const Vector3 right = reference.CrossProduct(direction).Normalized();
-    const Vector3 up = direction.CrossProduct(right).Normalized();
-    const Vector3 muzzle = context.origin_ + right * 0.22f - up * 0.18f + direction * 0.60f;
-
-    if (desc_.spreadDegrees_ <= 0.15f)
+    Vector3 beamDirection = context.direction_;
+    PhysicsRaycastResult beamResult;
+    for (int i = 0; i < pellets; ++i)
     {
-        const bool hit = result.body_ != nullptr;
-        const Vector3 endPoint = hit ? result.position_ : (context.origin_ + direction * desc_.range_);
+        const Vector3 direction = ApplySpread(context.direction_, desc_.spreadDegrees_);
+        PhysicsRaycastResult result;
+        physics->RaycastSingle(result, Ray(context.origin_, direction), desc_.range_, mask);
+        if (result.body_)
+            DamageNode(result.body_->GetNode(), desc_.damage_, context.owner_);
+        if (i == 0)
+        {
+            beamDirection = direction;
+            beamResult = result;
+        }
+    }
+
+    const Vector3 reference = Abs(beamDirection.y_) < 0.9f ? Vector3::UP : Vector3::RIGHT;
+    const Vector3 right = reference.CrossProduct(beamDirection).Normalized();
+    const Vector3 up = beamDirection.CrossProduct(right).Normalized();
+    const Vector3 muzzle = context.origin_ + right * 0.22f - up * 0.18f + beamDirection * 0.60f;
+
+    if (drawBeam)
+    {
+        const bool hit = beamResult.body_ != nullptr;
+        const Vector3 endPoint = hit ? beamResult.position_ : (context.origin_ + beamDirection * desc_.range_);
         const Color beamColor = desc_.name_.contains("Rail")
             ? Color(0.55f, 0.78f, 1.00f, 0.95f)
             : Color(0.30f, 0.92f, 1.00f, 0.92f);

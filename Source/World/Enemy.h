@@ -39,6 +39,7 @@ enum class EnemyWeapon
     Spinfusor,
     HeavyCannon,
     BossCannon,
+    Shotgun,
 };
 
 /// Which body and behaviour an enemy uses. Chosen by data per group.
@@ -54,6 +55,8 @@ enum class EnemyKind
     Heavy,
     /// Dreadnought Boss: towering 4.5 m mech with BossCannon, guards Stronghold B or marches on Doom Wave.
     Boss,
+    /// Swarming close-range shotgun unit (Base waves only): fast approach, low HP, weak burst.
+    Swarmer,
 };
 
 /// Everything that distinguishes one enemy from another.
@@ -133,8 +136,8 @@ private:
         Walking,
         /// Stopped and shooting at the player.
         Firing,
-        /// Moving and deliberately not reacting, the pause between bursts.
-        Ignoring,
+        /// Actively relocating around cover/lateral lanes before resuming fire.
+        Repositioning,
     };
 
     /// The heavy's own state machine. It stays in these while walking; arriving hands it over to the
@@ -151,10 +154,18 @@ private:
 
     void FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible, Node* target,
         const Vector3& targetAimPoint, bool targetIsPlayer);
+    void FixedUpdateSwarmer(float timeStep, bool visible, Node* target,
+        const Vector3& targetAimPoint, bool targetIsPlayer);
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
     void Walk(float timeStep);
     /// Trooper: a sideways shuffle around its firing spot, so a duel is not a standing target.
     void Strafe(float timeStep);
+    void ChooseRepositionDirection(const Vector3& targetPos);
+    bool IsMoveClear(const Vector3& dir, float dist) const;
+    bool GetGeneratorBounds(Vector3& outMin, Vector3& outMax) const;
+    bool IntersectsGeneratorPadded(const Vector3& from, const Vector3& to, float pad) const;
+    void EnforceGeneratorSeparation();
+    float GetBodyRadius() const;
     /// Point the weapon at a world point and decide whether to fire. Returns the direction used.
     Vector3 AimAt(const Vector3& target);
     /// At a friendly target (player, turret, healing beacon) or at the generator.
@@ -162,6 +173,7 @@ private:
     void HoldFire();
     bool CanSee(const Vector3& target, float targetMargin = 0.6f) const;
     Node* FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const;
+    Vector3 AimPointForNode(Node* target, bool isPlayer) const;
     Vector3 OnGround(const Vector3& position) const;
     Vector3 Eye() const;
     Vector3 PlayerAimPoint() const;
@@ -176,6 +188,7 @@ private:
     bool inside_{};
     Phase phase_{Phase::Walking};
     float phaseTimer_{};
+    Vector3 repositionDir_{Vector3::ZERO};
     /// Sideways shuffle: current offset from the firing spot and which way it is going.
     float strafeOffset_{};
     float strafeSign_{1.0f};
@@ -190,6 +203,11 @@ private:
     float lostSightTimer_{};
     /// Last health reading seen, for detecting damage without a damaged event.
     float lastHealth_{-1.0f};
+
+    /// Staggered 5 Hz friendly-target scan cache.
+    float targetScanTimer_{0.0f};
+    WeakPtr<Node> cachedTarget_;
+    bool cachedIsPlayer_{false};
 
     /// Set on death; the node is removed at the end of the frame it died in.
     bool dead_{};

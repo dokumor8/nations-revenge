@@ -77,18 +77,22 @@ const Color WeaponIdleColor(0.70f, 0.76f, 0.84f, 0.55f);
 const Color WeaponEmptyColor(0.95f, 0.42f, 0.34f, 0.95f);
 const Color WeaponMarkColor(0.98f, 0.86f, 0.45f, 0.95f);
 
-/// Progression, wave, recall, and respawn colors.
+/// Progression, wave, outpost capture, and respawn colors.
 const Color CreditsColor(0.98f, 0.86f, 0.42f, 0.96f);
 const Color AbilitiesColor(0.82f, 0.90f, 0.98f, 0.92f);
 const Color ShieldColor(0.32f, 0.94f, 0.88f, 0.98f);
 const Color WaveCalmColor(0.92f, 0.96f, 1.0f, 0.95f);
 const Color WaveActiveColor(1.0f, 0.84f, 0.34f, 0.98f);
 const Color WaveDoomColor(1.0f, 0.32f, 0.24f, 0.98f);
-const Color RecallColor(0.30f, 0.90f, 1.0f, 0.96f);
+const Color CaptureBlueColor(0.24f, 0.78f, 1.0f, 0.98f);
+const Color CaptureContestedColor(1.0f, 0.52f, 0.16f, 0.98f);
+const Color CaptureLosingColor(1.0f, 0.34f, 0.22f, 0.98f);
+const Color CapturePausedColor(0.82f, 0.86f, 0.90f, 0.95f);
+const Color CapturePausedFillColor(0.55f, 0.72f, 0.86f, 0.85f);
 const Color RespawnColor(1.0f, 0.42f, 0.32f, 0.98f);
 
-constexpr int RecallBarWidth = 300;
-constexpr int RecallBarHeight = 10;
+constexpr int CaptureBarWidth = 320;
+constexpr int CaptureBarHeight = 10;
 
 constexpr int VignetteSize = 128;
 
@@ -137,8 +141,8 @@ PlayerHud::~PlayerHud()
         progRoot_->Remove();
     if (waveText_)
         waveText_->Remove();
-    if (recallRoot_)
-        recallRoot_->Remove();
+    if (captureRoot_)
+        captureRoot_->Remove();
     if (respawnText_)
         respawnText_->Remove();
     if (weaponRoot_)
@@ -281,32 +285,32 @@ void PlayerHud::Start()
     waveText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
     waveText_->SetVisible(false);
 
-    // Recall progress bar below crosshair.
-    recallRoot_ = ui->GetRoot()->CreateChild<UIElement>();
-    recallRoot_->SetAlignment(HA_CENTER, VA_CENTER);
-    recallRoot_->SetPosition(0, 86);
-    recallRoot_->SetSize(RecallBarWidth, 36);
-    recallRoot_->SetVisible(false);
+    // Outpost capture progress bar below crosshair (reuses the center-below-crosshair slot).
+    captureRoot_ = ui->GetRoot()->CreateChild<UIElement>();
+    captureRoot_->SetAlignment(HA_CENTER, VA_CENTER);
+    captureRoot_->SetPosition(0, 86);
+    captureRoot_->SetSize(CaptureBarWidth, 38);
+    captureRoot_->SetVisible(false);
 
-    recallText_ = recallRoot_->CreateChild<Text>();
-    recallText_->SetFont(font, 15);
-    recallText_->SetAlignment(HA_CENTER, VA_TOP);
-    recallText_->SetTextAlignment(HA_CENTER);
-    recallText_->SetPosition(0, 0);
-    recallText_->SetColor(RecallColor);
-    recallText_->SetTextEffect(TE_SHADOW);
-    recallText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
+    captureText_ = captureRoot_->CreateChild<Text>();
+    captureText_->SetFont(font, 14);
+    captureText_->SetAlignment(HA_CENTER, VA_TOP);
+    captureText_->SetTextAlignment(HA_CENTER);
+    captureText_->SetPosition(0, 0);
+    captureText_->SetColor(CaptureBlueColor);
+    captureText_->SetTextEffect(TE_SHADOW);
+    captureText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
 
-    recallTrack_ = recallRoot_->CreateChild<BorderImage>();
-    recallTrack_->SetAlignment(HA_LEFT, VA_BOTTOM);
-    recallTrack_->SetPosition(0, 0);
-    recallTrack_->SetSize(RecallBarWidth, RecallBarHeight);
-    recallTrack_->SetColor(TrackColor);
+    captureTrack_ = captureRoot_->CreateChild<BorderImage>();
+    captureTrack_->SetAlignment(HA_LEFT, VA_BOTTOM);
+    captureTrack_->SetPosition(0, 0);
+    captureTrack_->SetSize(CaptureBarWidth, CaptureBarHeight);
+    captureTrack_->SetColor(TrackColor);
 
-    recallFill_ = recallTrack_->CreateChild<BorderImage>();
-    recallFill_->SetPosition(0, 0);
-    recallFill_->SetSize(0, RecallBarHeight);
-    recallFill_->SetColor(RecallColor);
+    captureFill_ = captureTrack_->CreateChild<BorderImage>();
+    captureFill_->SetPosition(0, 0);
+    captureFill_->SetSize(0, CaptureBarHeight);
+    captureFill_->SetColor(CaptureBlueColor);
 
     // Respawn banner below crosshair (only shown while playerDown_).
     respawnText_ = ui->GetRoot()->CreateChild<Text>();
@@ -364,8 +368,8 @@ void PlayerHud::SetVisible(bool visible)
     {
         if (waveText_)
             waveText_->SetVisible(false);
-        if (recallRoot_)
-            recallRoot_->SetVisible(false);
+        if (captureRoot_)
+            captureRoot_->SetVisible(false);
         if (respawnText_)
             respawnText_->SetVisible(false);
     }
@@ -501,16 +505,12 @@ void PlayerHud::RefreshProgression()
                     ? FormatHudText("Beacon [G]: %.1fs", progression_.healingBeaconCooldown_)
                     : ea::string("Beacon [G]: READY"));
 
-            const ea::string recallStr = progression_.recallCooldown_ > 0.05f
-                ? FormatHudText("Recall [B]: %.1fs", progression_.recallCooldown_)
-                : ea::string("Recall [B]: READY");
-
             const ea::string kitStr = progression_.turretKitName_.empty()
                 ? ea::string("Kit [T]: --")
                 : FormatHudText("Kit [T]: %s", progression_.turretKitName_.c_str());
 
-            abilitiesText_->SetText(FormatHudText("%s   |   %s   |   %s",
-                kitStr.c_str(), beaconStr.c_str(), recallStr.c_str()));
+            abilitiesText_->SetText(FormatHudText("%s   |   %s",
+                kitStr.c_str(), beaconStr.c_str()));
         }
 
         if (spawnShieldText_)
@@ -562,19 +562,58 @@ void PlayerHud::RefreshProgression()
         waveText_->SetVisible(showWave);
     }
 
-    if (recallRoot_)
+    if (captureRoot_)
     {
-        const bool showRecall = visible_ && hasProgression_ && progression_.recallActive_;
-        recallRoot_->SetVisible(showRecall);
-        if (showRecall)
+        const bool showCapture = visible_ && hasProgression_ && progression_.captureVisible_
+            && !progression_.playerDown_;
+        captureRoot_->SetVisible(showCapture);
+        if (showCapture)
         {
-            const float progress = Clamp(progression_.recallProgress_, 0.0f, 1.0f);
-            if (recallFill_)
-                recallFill_->SetSize(static_cast<int>(progress * RecallBarWidth + 0.5f), RecallBarHeight);
-            if (recallText_)
+            const float pct = Clamp(progression_.captureProgress_, 0.0f, 100.0f);
+            const float frac = pct / 100.0f;
+            const char* outpostName = progression_.captureOutpostName_.empty()
+                ? "OUTPOST"
+                : progression_.captureOutpostName_.c_str();
+
+            Color textColor = CapturePausedColor;
+            Color fillColor = CapturePausedFillColor;
+            ea::string statusText;
+
+            if (progression_.captureInZone_ && (progression_.captureContested_ || progression_.captureDefenders_ > 0))
             {
-                recallText_->SetText(FormatHudText("RECALLING TO BASE... %.1fs",
-                    Max(0.0f, progression_.recallRemaining_)));
+                textColor = CaptureContestedColor;
+                fillColor = CaptureContestedColor;
+                statusText = FormatHudText("CONTESTED — CLEAR DEFENDERS (%d)  |  %.0f%%",
+                    progression_.captureDefenders_, pct);
+            }
+            else if (progression_.captureInZone_)
+            {
+                textColor = CaptureBlueColor;
+                fillColor = CaptureBlueColor;
+                statusText = FormatHudText("CAPTURING %s  |  %.0f%%", outpostName, pct);
+            }
+            else if (progression_.captureLosing_)
+            {
+                textColor = CaptureLosingColor;
+                fillColor = CaptureLosingColor;
+                statusText = FormatHudText("LOSING %s (-8%%/s)  |  %.0f%%", outpostName, pct);
+            }
+            else
+            {
+                textColor = CapturePausedColor;
+                fillColor = CapturePausedFillColor;
+                statusText = FormatHudText("CAPTURE PAUSED (%s)  |  %.0f%%", outpostName, pct);
+            }
+
+            if (captureFill_)
+            {
+                captureFill_->SetSize(static_cast<int>(frac * CaptureBarWidth + 0.5f), CaptureBarHeight);
+                captureFill_->SetColor(fillColor);
+            }
+            if (captureText_)
+            {
+                captureText_->SetColor(textColor);
+                captureText_->SetText(statusText);
             }
         }
     }

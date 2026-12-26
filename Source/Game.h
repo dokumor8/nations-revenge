@@ -15,6 +15,7 @@
 #include <Urho3D/Scene/Scene.h>
 
 #include "Core/Tuning.h"
+#include "Ui/Minimap.h"
 #include "World/LevelDesc.h"
 
 namespace Urho3D
@@ -178,9 +179,8 @@ private:
     /// Unified E interaction and prompt arbitration across LoadoutStation, Turret, AutoTurret,
     /// and WeaponDrop.
     void UpdateInteractions(float timeStep);
-    /// Field abilities: T (cycle turret kit), G (deploy Healing Beacon), B (Recall channel).
-    void UpdateAbilities(float timeStep, bool tookDamage);
-    void CancelRecall(bool interruptedByDamage);
+    /// Field abilities: T (cycle turret kit), G (deploy Healing Beacon).
+    void UpdateAbilities(float timeStep);
     /// Speed-based FOV kick (78 deg resting -> 92 deg at 56+ m/s).
     void UpdateFovKick(float timeStep);
     /// Reapply passive suit module bonuses (energy/regen/max HP) after loadout change or unlock.
@@ -220,6 +220,7 @@ private:
     /// Death: the player goes down, and the respawn countdown starts. See RespawnPlayer.
     void HandleHealthDestroyed(StringHash eventType, VariantMap& eventData);
     void HandleTargetHit(StringHash eventType, VariantMap& eventData);
+    void HandleCreditPickedUp(StringHash eventType, VariantMap& eventData);
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
 
     void ResetPerfStats();
@@ -305,10 +306,7 @@ private:
     /// True while the player is down and waiting out the respawn timer.
     bool playerDown_{};
     float respawnTimer_{};
-    /// Recall & deployable Healing Beacon state.
-    bool recallActive_{};
-    float recallTimer_{};
-    float recallCooldown_{};
+    /// Deployable Healing Beacon state.
     float healBeaconCooldown_{};
     /// Bot run telemetry counters.
     int botPlayerDeaths_{};
@@ -341,7 +339,6 @@ private:
     bool previousUse_{};
     bool previousCycleTurret_{};
     bool previousHealBeacon_{};
-    bool previousRecall_{};
     /// True while the menu owns the mouse and the input source, so the switch happens exactly once.
     bool menuOwnsInput_{};
     /// True while the pause screen is up: the scene stops updating, so nothing in the world moves.
@@ -386,6 +383,9 @@ private:
     unsigned cachedProjectileCount_{};
     unsigned cachedPickupCount_{};
     ea::vector<Node*> perfScanNodes_;
+    ea::vector<Node*> outpostScanBuf_;
+    ea::vector<Node*> enemyScanBuf_;
+    ea::vector<EnemyMinimapDot> minimapEnemyDots_;
     bool perfLogged_{};
 };
 

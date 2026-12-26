@@ -84,7 +84,6 @@ InputState LocalInputSource::SampleImpl(float timeStep)
     // F runs the repair pack. It is a separate key from use because a station and a wounded
     // generator can be in the same place, and the player should not have to choose.
     state.repair_ = input->GetKeyDown(KEY_F);
-    state.recall_ = input->GetKeyDown(KEY_B);
     state.healBeacon_ = input->GetKeyDown(KEY_G);
     state.cycleTurret_ = input->GetKeyDown(KEY_T);
     return state;

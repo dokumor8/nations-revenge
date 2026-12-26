@@ -385,6 +385,22 @@ inline WeaponDesc BossCannon()
     return desc;
 }
 
+/// Swarmer close-range hitscan shotgun: 4 pellets x 0.6 dmg every 1.2 s = 2.0 DPS (~1/10th of
+/// EnemyChaingun's 20.0 DPS), zero projectile bodies and zero beam nodes.
+inline WeaponDesc SwarmerShotgun()
+{
+    WeaponDesc desc;
+    desc.name_ = "Swarmer Shotgun";
+    desc.fireInterval_ = 1.2f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 0.6f;
+    desc.projectileSpeed_ = 0.0f;
+    desc.range_ = 16.0f;
+    desc.spreadDegrees_ = 8.0f;
+    desc.pelletCount_ = 4;
+    return desc;
+}
+
 /// The loadout the player spawns with, before visiting a station. Medium because it is the one that
 /// does not commit the player to a style they have not chosen yet.
 inline const char* DefaultLoadoutPreset = "medium-trooper";

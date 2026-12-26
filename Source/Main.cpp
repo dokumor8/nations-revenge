@@ -13,6 +13,7 @@
 #include <Urho3D/IO/Log.h>
 
 #include "Game.h"
+#include "Test/Iter3SelfTest.h"
 
 using namespace Urho3D;
 
@@ -80,10 +81,26 @@ public:
             "HUD to start with: 'player' (health and fuel bars) or 'debug' (the tuning readout)");
         parser.add_flag("--bot", bot_,
             "Drive the player with a simple defender bot (for automated combat/balance tests)");
+        parser.add_flag("--self-test", selfTest_,
+            "Run deterministic Iteration 3 headless self-tests and exit");
     }
 
     void Start() override
     {
+        if (selfTest_)
+        {
+            const int rc = Nr::RunIter3SelfTests(context_);
+            if (rc == 0)
+            {
+                if (auto* engine = GetSubsystem<Engine>())
+                    engine->Exit();
+            }
+            else
+            {
+                ErrorExit("Iter3 self-tests failed");
+            }
+            return;
+        }
         Nr::GameOptions options;
         // Not read from engineParameters_[EP_HEADLESS]: the engine merges command-line parameters
         // into its own map and never writes them back, so that entry always says false and every
@@ -186,6 +203,7 @@ private:
     float runSeconds_{};
     std::string hud_;
     bool bot_{};
+    bool selfTest_{};
 
     SharedPtr<Nr::Game> game_;
 };

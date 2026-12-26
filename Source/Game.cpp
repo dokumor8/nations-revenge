@@ -50,6 +50,7 @@
 #include "Ui/StationMenu.h"
 #include "Ui/WeaponViewModel.h"
 #include "World/AutoTurret.h"
+#include "World/CreditPickup.h"
 #include "World/Enemy.h"
 #include "World/HealPack.h"
 #include "World/HealingBeacon.h"
@@ -148,6 +149,7 @@ void Game::Start()
     EnsureRegistered<WeaponViewModel>(context_);
     EnsureRegistered<AutoTurret>(context_);
     EnsureRegistered<HealingBeacon>(context_);
+    EnsureRegistered<CreditPickup>(context_);
     EnsureRegistered<Outpost>(context_);
 
     // Registered as subsystems so scene components (weapons, explosions, beacons, outposts, waves)
@@ -196,6 +198,7 @@ void Game::Start()
     SubscribeToEvent(E_KEYDOWN, URHO3D_HANDLER(Game, HandleKeyDown));
     SubscribeToEvent(E_HEALTH_DESTROYED, URHO3D_HANDLER(Game, HandleHealthDestroyed));
     SubscribeToEvent(E_TARGET_HIT, URHO3D_HANDLER(Game, HandleTargetHit));
+    SubscribeToEvent(E_CREDIT_PICKED_UP, URHO3D_HANDLER(Game, HandleCreditPickedUp));
     SubscribeToEvent(E_ENDFRAME, URHO3D_HANDLER(Game, HandleEndFrame));
 
     // With a level named on the command line the game goes straight into it, which is what makes
@@ -315,13 +318,9 @@ void Game::StartLevel(const ea::string& levelPath)
     runTime_ = 0.0f;
     playerDown_ = false;
     respawnTimer_ = 0.0f;
-    recallActive_ = false;
-    recallTimer_ = 0.0f;
-    recallCooldown_ = 0.0f;
     healBeaconCooldown_ = 0.0f;
     previousCycleTurret_ = false;
     previousHealBeacon_ = false;
-    previousRecall_ = false;
     botPlayerDeaths_ = 0;
     botEnemyKills_ = 0;
 
@@ -390,9 +389,6 @@ void Game::ReleaseLevel()
     mountedTurret_ = nullptr;
     playerDown_ = false;
     respawnTimer_ = 0.0f;
-    recallActive_ = false;
-    recallTimer_ = 0.0f;
-    recallCooldown_ = 0.0f;
     healBeaconCooldown_ = 0.0f;
     lastHealthSeen_ = -1.0f;
 
@@ -401,7 +397,6 @@ void Game::ReleaseLevel()
     previousUse_ = false;
     previousCycleTurret_ = false;
     previousHealBeacon_ = false;
-    previousRecall_ = false;
     debugLaserFired_ = false;
 
     floatingCameraNode_.Reset();
@@ -713,6 +708,21 @@ void Game::UpdateInteractions(float timeStep)
     }
     else
     {
+        ea::vector<Node*> dropNodes;
+        if (scene_)
+        {
+            scene_->GetChildrenWithComponent(dropNodes, WeaponDrop::GetTypeStatic(), true);
+            for (Node* node : dropNodes)
+            {
+                auto* drop = node ? node->GetComponent<WeaponDrop>() : nullptr;
+                if (!drop)
+                    continue;
+                ea::string refillMsg;
+                if (drop->TryAutoRefill(player_->GetNode(), refillMsg) && !refillMsg.empty())
+                    Alert(refillMsg);
+            }
+        }
+
         Vector3 eyePosition;
         Vector3 eyeDirection;
         GetEye(eyePosition, eyeDirection);
@@ -809,26 +819,65 @@ void Game::UpdateInteractions(float timeStep)
                 }
                 else
                 {
-                    // Priority D: Dropped Weapon Crate
-                    WeaponDrop* lookedDrop = nullptr;
-                    if (scene_)
+                    // Priority D: Dropped Weapon Crate (prefer swappable different-weapon crates over full matching ones)
+                    WeaponDrop* bestSwappable = nullptr;
+                    float bestSwappableDistSq = M_LARGE_VALUE;
+                    WeaponDrop* bestNonFull = nullptr;
+                    float bestNonFullDistSq = M_LARGE_VALUE;
+                    WeaponDrop* bestFullFallback = nullptr;
+                    float bestFullDistSq = M_LARGE_VALUE;
+                    for (Node* node : dropNodes)
                     {
-                        float bestDistSq = M_LARGE_VALUE;
-                        ea::vector<Node*> dropNodes;
-                        scene_->GetChildrenWithComponent(dropNodes, WeaponDrop::GetTypeStatic(), true);
-                        for (Node* node : dropNodes)
+                        auto* drop = node ? node->GetComponent<WeaponDrop>() : nullptr;
+                        if (!drop || !drop->InReach(eyePosition) || !drop->IsLookedAt(eyePosition, eyeDirection))
+                            continue;
+
+                        bool isMatchingHeld = false;
+                        bool isFull = false;
+                        if (holder_)
                         {
-                            auto* drop = node ? node->GetComponent<WeaponDrop>() : nullptr;
-                            if (!drop || !drop->InReach(eyePosition) || !drop->IsLookedAt(eyePosition, eyeDirection))
-                                continue;
-                            const float distSq = (node->GetWorldPosition() - eyePosition).LengthSquared();
-                            if (distSq < bestDistSq)
+                            const ea::string& dropName = drop->GetWeapon().name_;
+                            for (unsigned slot = 0; slot < 2; ++slot)
                             {
-                                bestDistSq = distSq;
-                                lookedDrop = drop;
+                                if (Weapon* held = holder_->GetWeapon(slot))
+                                {
+                                    if (held->GetName() == dropName)
+                                    {
+                                        isMatchingHeld = true;
+                                        const int maxAmmo = held->GetMaxAmmo();
+                                        isFull = (maxAmmo <= 0 || held->GetAmmo() >= maxAmmo);
+                                        break;
+                                    }
+                                }
                             }
                         }
+
+                        const float distSq = (node->GetWorldPosition() - eyePosition).LengthSquared();
+                        if (!isMatchingHeld)
+                        {
+                            if (distSq < bestSwappableDistSq)
+                            {
+                                bestSwappableDistSq = distSq;
+                                bestSwappable = drop;
+                            }
+                        }
+                        else if (!isFull)
+                        {
+                            if (distSq < bestNonFullDistSq)
+                            {
+                                bestNonFullDistSq = distSq;
+                                bestNonFull = drop;
+                            }
+                        }
+                        else if (distSq < bestFullDistSq)
+                        {
+                            bestFullDistSq = distSq;
+                            bestFullFallback = drop;
+                        }
                     }
+
+                    WeaponDrop* lookedDrop = bestSwappable ? bestSwappable
+                        : (bestNonFull ? bestNonFull : bestFullFallback);
 
                     if (lookedDrop)
                     {
@@ -878,9 +927,8 @@ void Game::UpdateInteractions(float timeStep)
         URHO3D_LOGINFO("Station menu closed without a change");
 }
 
-void Game::UpdateAbilities(float timeStep, bool tookDamage)
+void Game::UpdateAbilities(float timeStep)
 {
-    recallCooldown_ = Max(0.0f, recallCooldown_ - timeStep);
     healBeaconCooldown_ = Max(0.0f, healBeaconCooldown_ - timeStep);
 
     if (!input_ || !player_)
@@ -889,69 +937,10 @@ void Game::UpdateAbilities(float timeStep, bool tookDamage)
     const InputState& state = input_->GetLastState();
     const bool cyclePressed = state.cycleTurret_ && !previousCycleTurret_;
     const bool beaconPressed = state.healBeacon_ && !previousHealBeacon_;
-    const bool recallPressed = state.recall_ && !previousRecall_;
     previousCycleTurret_ = state.cycleTurret_;
     previousHealBeacon_ = state.healBeacon_;
-    previousRecall_ = state.recall_;
 
     const bool blocked = playerDown_ || mountedTurret_ != nullptr || (menu_ && menu_->IsOpen());
-
-    if (recallActive_)
-    {
-        if (blocked)
-        {
-            CancelRecall(false);
-        }
-        else if (tookDamage)
-        {
-            CancelRecall(true);
-        }
-        else if (recallPressed)
-        {
-            CancelRecall(false);
-            Alert("Recall cancelled");
-        }
-        else
-        {
-            recallTimer_ -= timeStep;
-            const float progress = Tuning::RecallChannelSeconds > 0.0f
-                ? Clamp(1.0f - recallTimer_ / Tuning::RecallChannelSeconds, 0.0f, 1.0f)
-                : 1.0f;
-            if (soundManager_)
-                soundManager_->SetRecallLoop(true, progress);
-
-            if (recallTimer_ <= 0.0f)
-            {
-                recallActive_ = false;
-                recallTimer_ = 0.0f;
-                recallCooldown_ = Tuning::RecallCooldownSeconds;
-                if (soundManager_)
-                {
-                    soundManager_->SetRecallLoop(false);
-                    soundManager_->Play2D("recall_complete", 0.85f);
-                }
-                player_->WarpTo(level_.spawnPosition_, level_.spawnYaw_);
-                if (health_)
-                    health_->SetSpawnProtection(Tuning::SpawnProtectionSeconds);
-                Alert("Recalled to Home Base!");
-            }
-        }
-    }
-    else if (recallPressed && !blocked)
-    {
-        if (recallCooldown_ > 0.0f)
-        {
-            Alert(Format("Recall cooling down (%.1fs)", recallCooldown_));
-        }
-        else
-        {
-            recallActive_ = true;
-            recallTimer_ = Tuning::RecallChannelSeconds;
-            if (soundManager_)
-                soundManager_->SetRecallLoop(true, 0.0f);
-        }
-    }
-
     if (blocked)
         return;
 
@@ -971,18 +960,6 @@ void Game::UpdateAbilities(float timeStep, bool tookDamage)
         if (!msg.empty())
             Alert(msg);
     }
-}
-
-void Game::CancelRecall(bool interruptedByDamage)
-{
-    if (!recallActive_)
-        return;
-    recallActive_ = false;
-    recallTimer_ = 0.0f;
-    if (soundManager_)
-        soundManager_->SetRecallLoop(false);
-    if (interruptedByDamage)
-        Alert("Recall interrupted by damage!");
 }
 
 void Game::CreateTurrets()
@@ -1130,7 +1107,6 @@ void Game::MountTurret(Turret* turret)
     if (!turret || mountedTurret_ || !player_)
         return;
 
-    CancelRecall(false);
     mountedTurret_ = turret;
     if (messages_)
         messages_->SetPrompt("");
@@ -1190,8 +1166,9 @@ void Game::UpdateEnemyBars()
     }
 
     // "Looking at an enemy" is the crosshair ray reaching its body first: the same test a shot makes,
-    // so what shows a bar is what the gun would hit.
+    // so what shows a bar is what the gun would hit. Also check if looking at the Generator.
     Enemy* aimed = nullptr;
+    Structure* aimedStructure = nullptr;
     if (auto* physics = scene_->GetComponent<PhysicsWorld>())
     {
         Vector3 eyePosition;
@@ -1201,6 +1178,23 @@ void Game::UpdateEnemyBars()
         physics->RaycastSingle(result, Ray(eyePosition, eyeDirection), 300.0f, Layer::World | Layer::Enemy);
         Node* hitNode = result.body_ ? result.body_->GetNode() : nullptr;
         aimed = hitNode ? hitNode->GetComponent<Enemy>() : nullptr;
+        Node* cursor = hitNode;
+        for (int depth = 0; depth < 3 && cursor && !aimedStructure; ++depth, cursor = cursor->GetParent())
+            aimedStructure = cursor->GetComponent<Structure>();
+    }
+
+    // Push the Generator bar first (index 0) so EnemyHealthBars::MaxBars never drops it under 10x swarmers.
+    if (generator_ && generator_->GetHealth() && generator_->GetHealth()->IsAlive())
+    {
+        const bool generatorAimed = (aimedStructure == generator_);
+        if (generatorAimed || generator_->GetDamageFlash() > 0.0f)
+        {
+            EnemyBarInput genBar;
+            genBar.anchor_ = generator_->GetNode()->GetWorldPosition()
+                + Vector3(0.0f, generator_->GetBarHeightOffset(), 0.0f);
+            genBar.fraction_ = generator_->GetFraction();
+            bars.push_back(genBar);
+        }
     }
 
     ea::vector<Node*> nodes;
@@ -1419,7 +1413,6 @@ void Game::TeleportQA()
     }
 
     DismountTurret();
-    CancelRecall(false);
     player_->WarpTo(snapped, dest.yaw_);
     if (health_)
         health_->SetSpawnProtection(Tuning::SpawnProtectionSeconds);
@@ -1608,14 +1601,12 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     }
 
     // One log line per hit: the only evidence a headless run has that enemy fire lands at all.
-    bool tookDamageThisFrame = false;
     if (health_)
     {
         const float current = health_->GetCurrent();
         if (lastHealthSeen_ >= 0.0f && current < lastHealthSeen_)
         {
             const float damageAmount = lastHealthSeen_ - current;
-            tookDamageThisFrame = true;
             if (playerHud_)
                 playerHud_->TriggerDamageFlash(damageAmount, health_->GetMax());
             URHO3D_LOGINFO("Player took {:.0f} damage: {:.0f} / {:.0f} hp", damageAmount,
@@ -1636,7 +1627,7 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     // Combat runs in every mode, including headless: it is scene state, not presentation, and a
     // headless run that quietly did not fire would be a different game from the one being played.
     UpdateCombat();
-    UpdateAbilities(timeStep, tookDamageThisFrame);
+    UpdateAbilities(timeStep);
     UpdateInteractions(timeStep);
     UpdateRespawn(timeStep);
 
@@ -1706,20 +1697,18 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
                     return;
                 }
             }
-            bool ffDamage = false;
             if (health_)
             {
                 const float cur = health_->GetCurrent();
                 if (lastHealthSeen_ >= 0.0f && cur < lastHealthSeen_)
                 {
-                    ffDamage = true;
                     if (playerHud_)
                         playerHud_->TriggerDamageFlash(lastHealthSeen_ - cur, health_->GetMax());
                 }
                 lastHealthSeen_ = cur;
             }
             UpdateCombat();
-            UpdateAbilities(step, ffDamage);
+            UpdateAbilities(step);
             UpdateInteractions(step);
             UpdateRespawn(step);
             if (waves_ && mission_ == MissionState::Playing)
@@ -1773,12 +1762,35 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
             progState.healingBeaconUnlocked_ = progression_->IsUnlocked(BlueprintId::HealingBeacon);
         }
         progState.healingBeaconCooldown_ = healBeaconCooldown_;
-        progState.recallActive_ = recallActive_;
-        progState.recallProgress_ = Tuning::RecallChannelSeconds > 0.0f
-            ? Clamp(1.0f - recallTimer_ / Tuning::RecallChannelSeconds, 0.0f, 1.0f)
-            : 0.0f;
-        progState.recallRemaining_ = recallTimer_;
-        progState.recallCooldown_ = recallCooldown_;
+        if (scene_ && !level_.outposts_.empty())
+        {
+            const Vector3 playerPos = player_->GetPosition();
+            outpostScanBuf_.clear();
+            scene_->GetChildrenWithComponent(outpostScanBuf_, Outpost::GetTypeStatic(), true);
+            for (Node* opNode : outpostScanBuf_)
+            {
+                auto* outpost = opNode ? opNode->GetComponent<Outpost>() : nullptr;
+                if (!outpost || outpost->IsInnerCleared())
+                    continue;
+                bool inZone = false;
+                float progress = 0.0f;
+                bool contested = false;
+                bool losing = false;
+                int defenders = 0;
+                ea::string name;
+                if (outpost->GetCaptureHudInfo(playerPos, inZone, progress, contested, losing, defenders, name))
+                {
+                    progState.captureVisible_ = true;
+                    progState.captureInZone_ = inZone;
+                    progState.captureProgress_ = progress;
+                    progState.captureContested_ = contested;
+                    progState.captureLosing_ = losing;
+                    progState.captureDefenders_ = defenders;
+                    progState.captureOutpostName_ = name;
+                    break;
+                }
+            }
+        }
         progState.playerDown_ = playerDown_;
         progState.respawnRemaining_ = respawnTimer_;
         progState.spawnProtectionRemaining_ = health_ ? health_->GetSpawnProtectionRemaining() : 0.0f;
@@ -1805,8 +1817,27 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
         auto* engineInput = GetSubsystem<Input>();
         const bool shown = options_.minimap_ || (engineInput && engineInput->GetKeyDown(KEY_TAB));
         minimap_->SetVisible(shown);
-        if (shown && player_)
-            minimap_->UpdateMarker(player_->GetPosition(), player_->GetYaw());
+        if (shown)
+        {
+            if (player_)
+                minimap_->UpdateMarker(player_->GetPosition(), player_->GetYaw());
+            minimapEnemyDots_.clear();
+            if (scene_)
+            {
+                enemyScanBuf_.clear();
+                scene_->GetChildrenWithComponent(enemyScanBuf_, Enemy::GetTypeStatic(), true);
+                for (Node* eNode : enemyScanBuf_)
+                {
+                    auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
+                    if (!enemy || !enemy->IsAlive())
+                        continue;
+                    minimapEnemyDots_.push_back(EnemyMinimapDot{
+                        eNode->GetWorldPosition(),
+                        enemy->GetKind() == EnemyKind::Swarmer });
+                }
+            }
+            minimap_->UpdateEnemies(minimapEnemyDots_);
+        }
     }
 
     if (overlay_ && overlay_->IsPerfVisible())
@@ -2016,6 +2047,15 @@ void Game::HandleTargetHit(StringHash eventType, VariantMap& eventData)
         soundManager_->Play2D("hitmarker", killed ? 0.85f : 0.65f, killed ? 1.15f : 1.0f);
 }
 
+void Game::HandleCreditPickedUp(StringHash eventType, VariantMap& eventData)
+{
+    using namespace CreditPickedUp;
+
+    const int amount = eventData[P_AMOUNT].GetInt();
+    if (amount > 0)
+        Alert(Format("+%d Cr snatched!", amount));
+}
+
 void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
 {
     using namespace HealthDestroyed;
@@ -2068,7 +2108,6 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
 
     // Hero-defense death: the player goes down for a few seconds and comes back at the spawn. The
     // mission carries on without them — that is the clock the waves run against.
-    CancelRecall(false);
     if (soundManager_)
         soundManager_->StopLoops();
     DismountTurret();
@@ -2304,7 +2343,6 @@ void Game::HandleEndFrame(StringHash eventType, VariantMap& eventData)
 
 void Game::ResetToSpawn()
 {
-    CancelRecall(false);
     DismountTurret();
     if (player_)
         player_->WarpTo(level_.spawnPosition_, level_.spawnYaw_);
@@ -2484,7 +2522,8 @@ void Game::RefreshPerfSceneCounts()
         {
             if (node->GetName() == "Projectile")
                 ++projectiles;
-            if (node->HasComponent<WeaponDrop>() || node->HasComponent<HealPack>())
+            if (node->HasComponent<WeaponDrop>() || node->HasComponent<HealPack>()
+                || node->HasComponent<CreditPickup>())
                 ++pickups;
         }
     }

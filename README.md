@@ -39,7 +39,7 @@ A named `--level` skips the menu; `--menu` forces it back on.
 | right mouse | jetpack (hold; small hop when pressed with zero fuel on ground); zoom while mounted on a turret |
 | left mouse | fire |
 | `Q` | swap weapon |
-| `E` | use a loadout station, build/upgrade an auto-turret, climb into / out of a gun emplacement, or pick up / refill a dropped weapon |
+| `E` | use a loadout station, build/upgrade an auto-turret, climb into / out of a gun emplacement, or swap to a new dropped weapon (carried weapons auto-refill when walked over) |
 | `F` | repair pack |
 | `Z` | third-person camera |
 | `TAB` | minimap |

@@ -82,6 +82,8 @@ struct WeaponDesc
 
     /// Hitscan only: cone half-angle in degrees. 0 is perfectly accurate.
     float spreadDegrees_{0.0f};
+    /// Hitscan only: number of rays/pellets fired per trigger pull.
+    int pelletCount_{1};
     /// Projectile only: how far gravity pulls the shot, as a multiple of world gravity. 0 flies
     /// straight, 1 arcs like a thrown object.
     float gravityScale_{0.0f};

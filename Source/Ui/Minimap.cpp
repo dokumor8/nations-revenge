@@ -81,6 +81,40 @@ SharedPtr<Image> BuildArrowImage(Context* context)
     return image;
 }
 
+SharedPtr<Image> BuildCircleDotImage(Context* context)
+{
+    constexpr int size = 16;
+    const float center = size * 0.5f;
+    const float outerRadius = size * 0.5f - 1.0f;
+    const float innerRadius = outerRadius - 1.25f;
+
+    SharedPtr<Image> image = MakeShared<Image>(context);
+    image->SetSize(size, size, 4);
+    unsigned char* pixels = image->GetData();
+
+    for (int y = 0; y < size; ++y)
+    {
+        for (int x = 0; x < size; ++x)
+        {
+            const float dx = (static_cast<float>(x) + 0.5f) - center;
+            const float dy = (static_cast<float>(y) + 0.5f) - center;
+            const float dist = Sqrt(dx * dx + dy * dy);
+            float alpha = 0.0f;
+            if (dist <= innerRadius)
+                alpha = 1.0f;
+            else if (dist < outerRadius)
+                alpha = 1.0f - (dist - innerRadius) / (outerRadius - innerRadius);
+
+            unsigned char* pixel = pixels + (y * size + x) * 4;
+            pixel[0] = 255;
+            pixel[1] = 255;
+            pixel[2] = 255;
+            pixel[3] = static_cast<unsigned char>(Clamp(RoundToInt(alpha * 255.0f), 0, 255));
+        }
+    }
+    return image;
+}
+
 }
 
 Minimap::Minimap(Context* context)
@@ -96,6 +130,7 @@ Minimap::~Minimap()
             surface->SetViewport(0, nullptr);
     }
     markerWidgets_.clear();
+    enemyDotWidgets_.clear();
     if (frame_)
         frame_->Remove();
 }
@@ -149,6 +184,14 @@ void Minimap::Start(Scene* scene, const Vector3& centre, float viewSize)
     frame_->SetPosition(-16, 16);
     frame_->SetColor(Color::WHITE);
     frame_->SetVisible(false);
+
+    enemyDotTexture_ = MakeShared<Texture2D>(context_);
+    enemyDotTexture_->SetNumLevels(1);
+    enemyDotTexture_->SetFilterMode(FILTER_BILINEAR);
+    enemyDotTexture_->SetAddressMode(TextureCoordinate::U, ADDRESS_CLAMP);
+    enemyDotTexture_->SetAddressMode(TextureCoordinate::V, ADDRESS_CLAMP);
+    if (SharedPtr<Image> dotImage = BuildCircleDotImage(context_))
+        enemyDotTexture_->SetData(dotImage);
 
     // Scale player arrow in world units so it reads ~18-22 px tall on the 440px minimap.
     const float markerSize = Clamp(viewSize_ * 0.045f, 36.0f, 130.0f);
@@ -286,6 +329,70 @@ void Minimap::UpdateMarker(const Vector3& worldPosition, float yaw)
     markerNode_->SetRotation(Quaternion(yaw + ArrowYawOffset, Vector3::UP));
 }
 
+void Minimap::UpdateEnemies(const ea::vector<EnemyMinimapDot>& enemies)
+{
+    if (!frame_)
+        return;
+
+    if (!visible_)
+    {
+        for (const SharedPtr<BorderImage>& dot : enemyDotWidgets_)
+        {
+            if (dot)
+                dot->SetVisible(false);
+        }
+        return;
+    }
+
+    const unsigned count = Min(static_cast<unsigned>(enemies.size()), MaxEnemyDots);
+    while (enemyDotWidgets_.size() < count)
+    {
+        BorderImage* dot = frame_->CreateChild<BorderImage>();
+        if (enemyDotTexture_)
+        {
+            dot->SetTexture(enemyDotTexture_);
+            dot->SetFullImageRect();
+        }
+        dot->SetBlendMode(BLEND_ALPHA);
+        dot->SetPriority(-1);
+        dot->SetFocusMode(FM_NOTFOCUSABLE);
+        dot->SetEnabled(false);
+        dot->SetVisible(false);
+        enemyDotWidgets_.push_back(SharedPtr<BorderImage>(dot));
+    }
+
+    const float orthoHeight = viewSize_;
+    const float orthoWidth = viewSize_ * (static_cast<float>(MapWidth) / static_cast<float>(MapHeight));
+
+    const Color normalDotColor(1.00f, 0.36f, 0.14f, 0.95f);
+    const Color swarmerDotColor(1.00f, 0.52f, 0.22f, 0.90f);
+
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const EnemyMinimapDot& info = enemies[i];
+        BorderImage* dot = enemyDotWidgets_[i];
+        if (!dot)
+            continue;
+
+        const float u = Clamp(0.5f + (info.pos_.x_ - centre_.x_) / orthoWidth, 0.04f, 0.96f);
+        const float v = Clamp(0.5f - (info.pos_.z_ - centre_.z_) / orthoHeight, 0.04f, 0.96f);
+        const int px = RoundToInt(u * static_cast<float>(MapWidth));
+        const int py = RoundToInt(v * static_cast<float>(MapHeight));
+
+        const int dotSize = info.isSwarmer_ ? 3 : 6;
+        dot->SetSize(dotSize, dotSize);
+        dot->SetPosition(px - dotSize / 2, py - dotSize / 2);
+        dot->SetColor(info.isSwarmer_ ? swarmerDotColor : normalDotColor);
+        dot->SetVisible(true);
+    }
+
+    for (unsigned i = count; i < enemyDotWidgets_.size(); ++i)
+    {
+        if (enemyDotWidgets_[i])
+            enemyDotWidgets_[i]->SetVisible(false);
+    }
+}
+
 void Minimap::SetVisible(bool visible)
 {
     if (visible_ == visible)
@@ -294,6 +401,14 @@ void Minimap::SetVisible(bool visible)
     visible_ = visible;
     if (frame_)
         frame_->SetVisible(visible);
+    if (!visible)
+    {
+        for (const SharedPtr<BorderImage>& dot : enemyDotWidgets_)
+        {
+            if (dot)
+                dot->SetVisible(false);
+        }
+    }
     if (markerNode_)
         markerNode_->SetEnabled(visible);
     if (texture_)

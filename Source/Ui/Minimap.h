@@ -37,6 +37,12 @@ struct MinimapMarker
     bool cleared_{false};
 };
 
+struct EnemyMinimapDot
+{
+    Vector3 pos_;
+    bool isSwarmer_{false};
+};
+
 class Minimap : public Object
 {
     URHO3D_OBJECT(Minimap, Object);
@@ -58,6 +64,15 @@ public:
     /// Update outpost / stronghold / base waypoint markers rendered over the minimap frame.
     void SetMarkers(const ea::vector<MinimapMarker>& markers);
 
+    /// Update live enemy dots rendered over the minimap frame (unrotated, pooled up to MaxEnemyDots).
+    void UpdateEnemies(const ea::vector<EnemyMinimapDot>& enemies);
+
+    /// Read-only access to pooled enemy dot widgets (for diagnostics/tests).
+    const ea::vector<SharedPtr<BorderImage>>& GetEnemyDotWidgets() const { return enemyDotWidgets_; }
+
+    /// Maximum pooled enemy dots on the minimap.
+    static constexpr unsigned MaxEnemyDots = 512;
+
     /// Default North-South orthographic span in metres.
     static constexpr float ViewSize = 760.0f;
 
@@ -68,11 +83,13 @@ private:
     void RebuildMarkerWidgets();
 
     SharedPtr<Texture2D> texture_;
+    SharedPtr<Texture2D> enemyDotTexture_;
     SharedPtr<Node> cameraNode_;
     SharedPtr<BorderImage> frame_;
     SharedPtr<Node> markerNode_;
     ea::vector<MinimapMarker> markers_;
     ea::vector<SharedPtr<UIElement>> markerWidgets_;
+    ea::vector<SharedPtr<BorderImage>> enemyDotWidgets_;
     Vector3 centre_;
     float viewSize_{ViewSize};
     bool visible_{};

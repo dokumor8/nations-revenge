@@ -1,10 +1,12 @@
 //
 // Tiered two-layer Enemy Outpost on the East/West flanks:
-// - Outer Layer ("Skim & Zoom"): exposed relay spire with 4.5 m proximity skim capture OR weapon
-//   destruction -> instant Credits + minor drop without stopping.
-// - Inner Layer ("Breach & Brawl"): 3-walled + roofed vault bunker sunk ~10 m into hillside,
-//   housing outpost_vault_core.mdl + garrison defenders -> unlocks category Blueprint + drops
-//   weapon crate + dims/shrinks the 160 m color-coded Sky Beacon.
+// - Outer Layer ("Skim & Zoom"): exposed relay cache that must be destroyed by weapon damage
+//   (can be blasted from afar), dropping high-speed-snatchable CreditPickups, a HealPack, and a
+//   WeaponDrop on the pad.
+// - Inner Layer ("Control Point"): 3-walled + roofed vault bunker sunk ~10 m into hillside,
+//   housing an indestructible Tribes-style tug-of-war capture beacon (orange -> blue) with pooled
+//   3D tether beams, 10 s doorway reinforcement spawns (with alive cap), and blueprint/credit
+//   rewards upon reaching 100%.
 //
 #pragma once
 
@@ -41,6 +43,9 @@ class Outpost : public LogicComponent
     URHO3D_OBJECT(Outpost, LogicComponent);
 
 public:
+    static constexpr float CaptureRadius = 11.5f;
+    static constexpr float CaptureVerticalMargin = 8.0f;
+
     explicit Outpost(Context* context);
     static void RegisterObject(Context* context);
 
@@ -54,20 +59,28 @@ public:
     const Vector3& GetInnerPosition() const { return innerSnappedPos_; }
     bool IsOuterCleared() const { return outerCleared_; }
     bool IsInnerCleared() const { return innerCleared_; }
+    float GetCaptureProgress() const { return captureProgress_; }
+
+    /// Query HUD capture status for this outpost relative to `playerPos`.
+    /// Returns true when the HUD capture bar should be displayed for this outpost.
+    bool GetCaptureHudInfo(const Vector3& playerPos, bool& outInZone, float& outProgress,
+        bool& outContested, bool& outLosing, int& outDefenders, ea::string& outName) const;
 
     MinimapMarker GetMinimapMarker() const;
     static Color ColorForCategory(RewardCategory category);
     static const char* CategoryLabel(RewardCategory category);
 
-    /// Callback invoked when the outer relay or inner vault is cleared (for HUD alerts & suit updates).
+    /// Callback invoked when the outer relay or inner control point is cleared.
     ea::function<void(const ea::string& message, bool blueprintUnlocked)> onCleared;
 
 private:
     Vector3 SnapToTerrain(const Vector3& pos) const;
     void BuildOuterLayer();
     void BuildInnerLayer();
+    void BuildTethers();
     void BuildSkyBeacon();
-    void SpawnDefenders(const Vector3& anchor, int count, bool outer);
+    void SpawnDefenders(const Vector3& anchor, int count);
+    void SpawnReinforcements(int count);
     void CompleteOuterLayer();
     void CompleteInnerLayer();
 
@@ -77,15 +90,30 @@ private:
     bool outerCleared_{false};
     bool innerCleared_{false};
 
+    float captureProgress_{0.0f};
+    int enemiesInZoneCount_{0};
+    float defenderSpawnTimer_{10.0f};
+    bool zoneRingBlue_{false};
+
     WeakPtr<Progression> progression_;
     WeakPtr<MaterialLibrary> materials_;
     WeakPtr<Node> player_;
     WeakPtr<Node> outerNode_;
     WeakPtr<Health> outerHealth_;
     WeakPtr<Node> innerCoreNode_;
-    WeakPtr<Health> innerHealth_;
+    SharedPtr<Material> innerBeaconMaterial_;
+    WeakPtr<Node> zoneRingNode_;
+    SharedPtr<Material> zoneRingMaterial_;
     WeakPtr<Node> beaconNode_;
     SharedPtr<Material> beaconMaterial_;
+
+    SharedPtr<Material> blueTetherMaterial_;
+    SharedPtr<Material> orangeTetherMaterial_;
+    WeakPtr<Node> blueTether_;
+    ea::vector<WeakPtr<Node>> orangeTethers_;
+    ea::vector<WeakPtr<Node>> defenders_;
+    ea::vector<Node*> enemyScanBuf_;
+    ea::vector<Node*> enemiesInZoneBuf_;
 };
 
 /// Spawn an Outpost node at the level's OutpostDesc position.

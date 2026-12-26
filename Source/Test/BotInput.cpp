@@ -1,7 +1,9 @@
 #include "Test/BotInput.h"
 
+#include <Urho3D/Math/BoundingBox.h>
 #include <Urho3D/Math/MathDefs.h>
 #include <Urho3D/Math/Ray.h>
+#include <Urho3D/Physics/CollisionShape.h>
 #include <Urho3D/Physics/PhysicsWorld.h>
 #include <Urho3D/Scene/Node.h>
 #include <Urho3D/Scene/Scene.h>
@@ -33,19 +35,54 @@ float WrapAngleDelta(float delta)
     return delta;
 }
 
-bool HasLineOfSight(PhysicsWorld* physics, const Vector3& from, const Vector3& to)
+bool HasLineOfSight(PhysicsWorld* physics, Structure* generator, const Vector3& from,
+    const Vector3& to, bool* outBlockedByGen = nullptr)
 {
-    if (!physics)
-        return true;
+    if (outBlockedByGen)
+        *outBlockedByGen = false;
 
     const Vector3 delta = to - from;
     const float distance = delta.Length();
     if (distance < 0.2f)
         return true;
 
-    PhysicsRaycastResult result;
-    physics->RaycastSingle(result, Ray(from, delta / distance), Max(distance - 0.8f, 0.0f), Layer::World);
-    return !result.body_;
+    const Vector3 dir = delta / distance;
+    if (physics)
+    {
+        PhysicsRaycastResult result;
+        physics->RaycastSingle(result, Ray(from, dir), Max(distance - 0.8f, 0.0f), Layer::World);
+        if (result.body_)
+            return false;
+    }
+
+    if (generator && generator->GetNode())
+    {
+        BoundingBox genBox;
+        if (auto* shape = generator->GetNode()->GetComponent<CollisionShape>())
+            genBox = shape->GetWorldBoundingBox();
+        if (!genBox.Defined())
+        {
+            const Vector3 genPos = generator->GetNode()->GetWorldPosition();
+            const Vector3 half(2.75f, 2.75f, 2.75f);
+            genBox = BoundingBox(genPos - half, genPos + half);
+        }
+
+        const Vector3 pad(0.2f, 0.2f, 0.2f);
+        const BoundingBox expandedGenBox(genBox.min_ - pad, genBox.max_ + pad);
+        const BoundingBox& testBox = (expandedGenBox.IsInside(from) == OUTSIDE) ? expandedGenBox : genBox;
+        if (testBox.IsInside(from) == OUTSIDE)
+        {
+            const float hitDist = Ray(from, dir).HitDistance(testBox);
+            if (hitDist < distance - 0.2f)
+            {
+                if (outBlockedByGen)
+                    *outBlockedByGen = true;
+                return false;
+            }
+        }
+    }
+
+    return true;
 }
 
 } // namespace
@@ -121,6 +158,10 @@ InputState BotInputSource::SampleImpl(float timeStep)
         if (Abs(rel.x_) < 22.0f && Abs(rel.z_) < 18.0f
             && (Abs(tgtRel.x_) > 23.0f || Abs(tgtRel.z_) > 19.0f))
         {
+            const bool targetInRespawnRoom = Abs(tgtRel.x_) < 9.5f && tgtRel.z_ < -17.5f && tgtRel.z_ > -34.0f;
+            if (targetInRespawnRoom)
+                return baseCenter_ + Vector3(0.0f, 0.0f, -20.0f);
+
             const Vector3 doors[3] = {
                 baseCenter_ + Vector3(0.0f, 0.0f, 24.0f),
                 baseCenter_ + Vector3(28.0f, 0.0f, 0.0f),
@@ -142,7 +183,7 @@ InputState BotInputSource::SampleImpl(float timeStep)
 
         // Inside Courtyard -> exit via nearest open gate if target is outside courtyard.
         if (Abs(rel.x_) < 98.0f && Abs(rel.z_) < 88.0f
-            && (Abs(tgtRel.x_) > 102.0f || Abs(tgtRel.z_) > 92.0f))
+            && (Abs(tgtRel.x_) > 99.0f || Abs(tgtRel.z_) > 89.0f))
         {
             const Vector3 gates[3] = {
                 baseCenter_ + Vector3(0.0f, 0.0f, 98.0f),
@@ -194,10 +235,11 @@ InputState BotInputSource::SampleImpl(float timeStep)
     auto moveToward = [&](const Vector3& rawTarget, float desiredStopDist) -> float
     {
         const Vector3 target = routeTarget(rawTarget);
+        const float stopDist = (target - rawTarget).LengthSquared() > 1.0f ? 2.5f : desiredStopDist;
         Vector3 to = target - pos;
         to.y_ = 0.0f;
         const float dist = to.Length();
-        if (dist <= desiredStopDist)
+        if (dist <= stopDist)
         {
             stuckTimer_ = 0.0f;
             return dist;
@@ -235,16 +277,21 @@ InputState BotInputSource::SampleImpl(float timeStep)
         return (rawTarget - pos).Length();
     };
 
-    // 1. Repair generator when hurt and repair pack is ready/active.
-    if (generator_ && generator_->GetFraction() < 0.78f && repair_
-        && (repair_->IsReady() || repair_->IsActive()))
+    // 1. Trigger RepairPack when generator is hurt and pack is ready (do not stall combat while active).
+    if (generator_ && generator_->GetFraction() < 0.80f && repair_ && repair_->IsReady())
     {
         const Vector3 genPos = generator_->GetNode()->GetWorldPosition();
-        const float dist = moveToward(genPos, RepairPack::Radius * 0.65f);
-        aimAt(genPos + Vector3(0.0f, 1.5f, 0.0f));
-        if (dist <= RepairPack::Radius * 0.85f && repair_->IsReady())
+        const float distToGen = (genPos - pos).Length();
+        if (distToGen <= RepairPack::Radius * 0.85f)
+        {
             state.repair_ = true;
-        return state;
+        }
+        else
+        {
+            moveToward(genPos, RepairPack::Radius * 0.65f);
+            aimAt(genPos + Vector3(0.0f, 1.5f, 0.0f));
+            return state;
+        }
     }
 
     // 2. Resupply at the loadout station if low on health (with no pending heal) or out of ammo.
@@ -276,8 +323,11 @@ InputState BotInputSource::SampleImpl(float timeStep)
             const Vector3 stPos = bestStation->GetWorldPosition();
             aimAt(stPos + Vector3(0.0f, 1.2f, 0.0f));
             moveToward(stPos, 1.8f);
-            if (bestDist <= 3.2f)
+            if (bestDist <= 2.5f && useCooldown_ <= 0.0f)
+            {
                 state.use_ = true;
+                useCooldown_ = 0.45f;
+            }
             return state;
         }
     }
@@ -327,6 +377,7 @@ InputState BotInputSource::SampleImpl(float timeStep)
         ea::vector<Node*> socketNodes;
         scene_->GetChildrenWithComponent(socketNodes, AutoTurret::GetTypeStatic(), true);
         AutoTurret* bestSocket = nullptr;
+        float bestSocketScore = M_LARGE_VALUE;
         float bestSocketDist = M_LARGE_VALUE;
         for (Node* sNode : socketNodes)
         {
@@ -340,9 +391,27 @@ InputState BotInputSource::SampleImpl(float timeStep)
                 && progression_->CanAfford(Progression::GetTurretUpgradeCost(turret->GetTier()));
             if (!canBuild && !canUpgrade)
                 continue;
-            const float d = (sNode->GetWorldPosition() - pos).Length();
-            if (d < bestSocketDist)
+
+            const Vector3 sPos = sNode->GetWorldPosition();
+            const float d = (sPos - pos).Length();
+            const bool isForward = (sPos.z_ >= baseCenter_.z_ - 10.0f)
+                && !turret->GetSocketName().starts_with("SocketCore");
+
+            float score = d;
+            if (!turret->IsBuilt())
             {
+                // Unbuilt forward perimeter sockets first (North/West/East), rear sockets much later.
+                score += isForward ? -(sPos.z_ - baseCenter_.z_) * 0.5f : 2000.0f;
+            }
+            else
+            {
+                // Upgrade forward perimeter turrets before rear sockets; prefer lower tiers first.
+                score += (isForward ? 1000.0f : 3000.0f) + static_cast<float>(turret->GetTier()) * 200.0f;
+            }
+
+            if (score < bestSocketScore)
+            {
+                bestSocketScore = score;
                 bestSocketDist = d;
                 bestSocket = turret;
             }
@@ -361,6 +430,41 @@ InputState BotInputSource::SampleImpl(float timeStep)
         }
     }
 
+    const bool needsWaveResupply = (!targetNode || nearestEnemyToBase > 160.0f)
+        && ((w0 && w0->GetMaxAmmo() > 0 && w0->GetAmmo() * 2 < w0->GetMaxAmmo())
+            || (w1 && w1->GetMaxAmmo() > 0 && w1->GetAmmo() * 2 < w1->GetMaxAmmo()));
+    if (needsWaveResupply)
+    {
+        ea::vector<Node*> stations;
+        scene_->GetChildrenWithComponent(stations, LoadoutStation::GetTypeStatic(), true);
+        Node* bestStation = nullptr;
+        float bestDist = M_LARGE_VALUE;
+        for (Node* sNode : stations)
+        {
+            auto* st = sNode ? sNode->GetComponent<LoadoutStation>() : nullptr;
+            if (!st || st->IsLocked())
+                continue;
+            const float d = (sNode->GetWorldPosition() - pos).Length();
+            if (d < bestDist)
+            {
+                bestDist = d;
+                bestStation = sNode;
+            }
+        }
+        if (bestStation)
+        {
+            const Vector3 stPos = bestStation->GetWorldPosition();
+            aimAt(stPos + Vector3(0.0f, 1.2f, 0.0f));
+            moveToward(stPos, 1.8f);
+            if (bestDist <= 2.5f && useCooldown_ <= 0.0f)
+            {
+                state.use_ = true;
+                useCooldown_ = 0.45f;
+            }
+            return state;
+        }
+    }
+
     if (!targetNode)
     {
         // Between waves: patrol the North courtyard in front of the hall so we are ready for any gate.
@@ -370,13 +474,55 @@ InputState BotInputSource::SampleImpl(float timeStep)
         return state;
     }
 
-    const Vector3 targetAim = targetNode->GetWorldPosition() + Vector3(0.0f, 1.15f, 0.0f);
+    auto* targetEnemy = targetNode->GetComponent<Enemy>();
+    const float aimHeight = targetEnemy ? targetEnemy->GetHeight() * 0.55f : 1.0f;
+    const Vector3 targetAim = targetNode->GetWorldPosition() + Vector3(0.0f, aimHeight, 0.0f);
     const float aimErr = aimAt(targetAim);
     const float dist = (targetNode->GetWorldPosition() - pos).Length();
 
-    if (dist > 55.0f)
+    bool blockedByGen = false;
+    const bool hasLos = HasLineOfSight(physics, generator_, eye, targetAim, &blockedByGen);
+    const Vector3 targetPos = targetNode->GetWorldPosition();
+    const bool insideRespawnRoom = pos.z_ < baseCenter_.z_ - 17.0f;
+    if (insideRespawnRoom && targetPos.z_ > baseCenter_.z_ - 17.0f)
     {
-        moveToward(targetNode->GetWorldPosition(), 35.0f);
+        moveToward(targetPos, 2.0f);
+    }
+    else if (dist > 55.0f || !hasLos)
+    {
+        moveToward(targetPos, hasLos ? 35.0f : 2.0f);
+        if (!hasLos)
+        {
+            const float distToGenFlat = Vector2(pos.x_ - guardPoint.x_, pos.z_ - guardPoint.z_).Length();
+            if (!insideRespawnRoom
+                && (blockedByGen || (generator_ && dist < 35.0f && distToGenFlat < 14.0f)))
+            {
+                Vector3 toTargetFlat(targetPos.x_ - pos.x_, 0.0f, targetPos.z_ - pos.z_);
+                if (toTargetFlat.LengthSquared() > 1e-4f)
+                {
+                    toTargetFlat.Normalize();
+                    const Vector3 perp(-toTargetFlat.z_, 0.0f, toTargetFlat.x_);
+                    const Vector3 toGenFlat(guardPoint.x_ - pos.x_, 0.0f, guardPoint.z_ - pos.z_);
+                    const float side = (toGenFlat.DotProduct(perp) > 0.0f) ? -1.0f : 1.0f;
+
+                    Vector3 flankDir = perp * side + toTargetFlat * 0.35f;
+                    if (distToGenFlat < 7.0f && toGenFlat.LengthSquared() > 1e-4f)
+                        flankDir -= toGenFlat.Normalized() * 0.5f;
+                    if (flankDir.LengthSquared() > 1e-4f)
+                    {
+                        flankDir.Normalize();
+                        const Vector3 fwd = Quaternion(player_->GetYaw(), Vector3::UP) * Vector3::FORWARD;
+                        const Vector3 right = Quaternion(player_->GetYaw(), Vector3::UP) * Vector3::RIGHT;
+                        state.moveForward_ = Clamp(flankDir.DotProduct(fwd), -1.0f, 1.0f);
+                        state.moveRight_ = Clamp(flankDir.DotProduct(right), -1.0f, 1.0f);
+                    }
+                }
+            }
+            else
+            {
+                state.moveRight_ = Clamp(state.moveRight_ + strafeSign_ * 0.55f, -1.0f, 1.0f);
+            }
+        }
     }
     else
     {
@@ -388,7 +534,7 @@ InputState BotInputSource::SampleImpl(float timeStep)
             state.moveForward_ = 0.7f;
     }
 
-    if (aimErr < 8.0f && dist < 190.0f && HasLineOfSight(physics, eye, targetAim))
+    if (aimErr < 8.0f && dist < 190.0f && hasLos)
         state.fire_ = true;
 
     return state;

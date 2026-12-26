@@ -1,7 +1,7 @@
 //
 // The player's own status, always on screen: hit points and jetpack fuel (bottom left), the two
-// carried weapons with their ammo (bottom right), plus progression, wave countdown, recall, and
-// respawn indicators.
+// carried weapons with their ammo (bottom right), plus progression, wave countdown, outpost
+// capture, and respawn indicators.
 //
 // The bars are read without looking away from the middle of the screen, so they are bars first and
 // numbers second: a bar is read in a glance while moving, the number is there when the exact value
@@ -33,7 +33,7 @@ using namespace Urho3D;
 class Health;
 class WeaponHolder;
 
-/// Snapshot of progression, wave, recall, and respawn state displayed on the HUD.
+/// Snapshot of progression, wave, outpost capture, and respawn state displayed on the HUD.
 struct HudProgressionState
 {
     int credits_{0};
@@ -43,10 +43,13 @@ struct HudProgressionState
     bool healingBeaconUnlocked_{false};
     float healingBeaconCooldown_{0.0f};
 
-    bool recallActive_{false};
-    float recallProgress_{0.0f};
-    float recallRemaining_{0.0f};
-    float recallCooldown_{0.0f};
+    bool captureVisible_{false};
+    bool captureInZone_{false};
+    float captureProgress_{0.0f};
+    bool captureContested_{false};
+    bool captureLosing_{false};
+    int captureDefenders_{0};
+    ea::string captureOutpostName_;
 
     bool playerDown_{false};
     float respawnRemaining_{0.0f};
@@ -76,7 +79,7 @@ public:
     void SetVisible(bool visible);
     bool IsVisible() const { return visible_; }
 
-    /// Update the progression / wave / recall snapshot shown alongside the vitals.
+    /// Update the progression / wave / capture snapshot shown alongside the vitals.
     void SetProgressionState(const HudProgressionState& state);
 
     /// Refresh the bars for this frame. Called every frame; a null health means zero, not "unknown",
@@ -108,10 +111,10 @@ private:
 
     SharedPtr<Text> waveText_;
 
-    SharedPtr<UIElement> recallRoot_;
-    SharedPtr<BorderImage> recallTrack_;
-    SharedPtr<BorderImage> recallFill_;
-    SharedPtr<Text> recallText_;
+    SharedPtr<UIElement> captureRoot_;
+    SharedPtr<BorderImage> captureTrack_;
+    SharedPtr<BorderImage> captureFill_;
+    SharedPtr<Text> captureText_;
 
     SharedPtr<Text> respawnText_;
 

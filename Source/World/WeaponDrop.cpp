@@ -39,6 +39,7 @@ constexpr float GroundProbeDown = 60.0f;
 /// Explicit [E] pickup reach and look-cone parameters.
 constexpr float DropReachHorizontal = 3.6f;
 constexpr float DropReachVertical = 3.0f;
+constexpr float DropRefillVertical = 2.4f;
 constexpr float DropLookRadius = 1.15f;
 constexpr float DropLookMarginDegrees = 10.0f;
 
@@ -121,13 +122,61 @@ ea::string WeaponDrop::GetPromptText(const WeaponHolder* holder) const
             {
                 const int amount = Min(ammo_, maxAmmo - held->GetAmmo());
                 if (amount > 0)
-                    return Format("[E] Refill %s (+%d)", desc_.name_.c_str(), amount);
+                    return Format("Auto-refill {} (+{})", desc_.name_.c_str(), amount);
             }
-            return Format("%s (ammo full)", desc_.name_.c_str());
+            return Format("{} (ammo full)", desc_.name_.c_str());
         }
     }
 
-    return Format("[E] Pick up %s (%d ammo)", desc_.name_.c_str(), ammo_);
+    return Format("[E] Pick up {} ({} ammo)", desc_.name_.c_str(), ammo_);
+}
+
+bool WeaponDrop::TryAutoRefill(Node* playerNode, ea::string& outMsg)
+{
+    outMsg.clear();
+    if (!playerNode || done_ || !node_ || !node_->IsEnabled() || ammo_ <= 0)
+        return false;
+
+    auto* holder = playerNode->GetComponent<WeaponHolder>();
+    auto* health = playerNode->GetComponent<Health>();
+    if (!holder || (health && !health->IsAlive()))
+        return false;
+
+    const Vector3 bodyCentre = playerNode->GetWorldPosition() + Vector3(0.0f, Tuning::PlayerHeight * 0.5f, 0.0f);
+    const Vector3 delta = bodyCentre - node_->GetWorldPosition();
+    const float horizontal = Vector2(delta.x_, delta.z_).Length();
+    if (horizontal > Tuning::WeaponDropRefillRadius || Abs(delta.y_) > DropRefillVertical)
+        return false;
+
+    for (unsigned slot = 0; slot < 2; ++slot)
+    {
+        Weapon* held = holder->GetWeapon(slot);
+        if (!held || held->GetName() != desc_.name_)
+            continue;
+
+        const int maxAmmo = held->GetMaxAmmo();
+        if (maxAmmo > 0 && held->GetAmmo() < maxAmmo)
+        {
+            const int taken = Min(ammo_, maxAmmo - held->GetAmmo());
+            if (taken > 0)
+            {
+                held->SetAmmo(held->GetAmmo() + taken);
+                ammo_ -= taken;
+                outMsg = Format("Refilled {} (+{})", desc_.name_.c_str(), taken);
+                URHO3D_LOGINFO("Weapon box: auto-refilled {} by {} ({} left in the box)",
+                    held->GetName().c_str(), taken, ammo_);
+                if (ammo_ <= 0)
+                {
+                    done_ = true;
+                    node_->SetEnabled(false);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    return false;
 }
 
 bool WeaponDrop::TryInteract(Node* playerNode, ea::string& outMsg)
@@ -161,13 +210,13 @@ bool WeaponDrop::TryInteract(Node* playerNode, ea::string& outMsg)
         const int taken = Min(ammo_, room);
         if (taken <= 0)
         {
-            outMsg = Format("%s ammo already full", desc_.name_.c_str());
+            outMsg = Format("{} ammo already full", desc_.name_.c_str());
             return false;
         }
 
         held->SetAmmo(held->GetAmmo() + taken);
         ammo_ -= taken;
-        outMsg = Format("Refilled %s (+%d)", desc_.name_.c_str(), taken);
+        outMsg = Format("Refilled {} (+{})", desc_.name_.c_str(), taken);
         URHO3D_LOGINFO("Weapon box: refilled {} by {} ({} left in the box)", held->GetName().c_str(), taken, ammo_);
         if (ammo_ <= 0)
         {
@@ -185,7 +234,7 @@ bool WeaponDrop::TryInteract(Node* playerNode, ea::string& outMsg)
             SpawnWeaponDrop(scene, playerNode->GetWorldPosition(), current->GetDesc(), current->GetAmmo(), false);
 
     holder->SetWeapon(active, desc_, ammo_);
-    outMsg = Format("Equipped %s (%d ammo)", desc_.name_.c_str(), ammo_);
+    outMsg = Format("Equipped {} ({} ammo)", desc_.name_.c_str(), ammo_);
     URHO3D_LOGINFO("Weapon box: swapped {} for {} ({} rounds)",
         current ? current->GetName().c_str() : "empty slot", desc_.name_.c_str(), ammo_);
     done_ = true;

@@ -54,6 +54,10 @@ public:
     bool IsDestroyed() const { return destroyed_; }
     /// 0..1 of maximum health, or 0 when there is no Health component.
     float GetFraction() const;
+    /// Seconds remaining for the overhead health bar flash after taking damage.
+    float GetDamageFlash() const { return damageFlash_; }
+    /// Vertical offset above node world position for floating overhead health bars.
+    float GetBarHeightOffset() const;
 
 private:
     void Paint(Material* material);
@@ -63,6 +67,7 @@ private:
     SharedPtr<Material> wreckMaterial_;
 
     float lastFraction_{1.0f};
+    float damageFlash_{0.0f};
     bool destroyed_{};
     bool critical_{};
     bool friendly_{true};
