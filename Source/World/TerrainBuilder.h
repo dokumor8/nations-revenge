@@ -32,12 +32,15 @@ using namespace Urho3D;
 float TerrainNoise(float x, float z, unsigned seed, int octaves, float frequency);
 
 /// Raw height in metres for one grid sample, before BuildTerrain rescales the field to the full
-/// requested amplitude. x and z are integer vertex indices, not world metres.
+/// requested amplitude. x and z are integer vertex indices, not world metres. Uses isotropic
+/// sampling when desc.sizeZ_ > 0.
 float TerrainHeightAt(const TerrainDesc& desc, int x, int z);
 
 /// Build a terrain into the scene: the Terrain component, its patches and a static heightfield
-/// collision shape over the same samples. Returns the terrain node, or null if the description is
-/// unusable. Safe (and expected) to call with no Graphics subsystem present.
+/// collision shape over the same samples (supporting non-square size_ x sizeZ_, multi-pad unions,
+/// higher-frequency hill detail, and optional 8/16-bit PNG heightmap loading/export). Returns the
+/// terrain node, or null if the description is unusable. Safe (and expected) to call with no
+/// Graphics subsystem present.
 Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Material* material);
 
 }

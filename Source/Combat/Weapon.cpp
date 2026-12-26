@@ -16,6 +16,8 @@
 #include <Urho3D/Scene/Node.h>
 #include <Urho3D/Scene/Scene.h>
 
+#include "Audio/SoundManager.h"
+#include "Combat/BeamEffect.h"
 #include "Combat/CombatTuning.h"
 #include "Combat/ExplosionEffect.h"
 #include "Combat/Health.h"
@@ -75,6 +77,61 @@ Health* FindHealth(Node* node, unsigned maxDepth = 4)
     return nullptr;
 }
 
+/// Emit E_TARGET_HIT when an attack reduces a non-player target's Health.
+void EmitTargetHit(Node* attacker, Node* target, bool killed)
+{
+    if (!target || target == attacker || target->GetName() == "Player")
+        return;
+
+    using namespace TargetHit;
+    VariantMap& eventData = target->GetEventDataMap();
+    eventData[P_ATTACKER] = attacker;
+    eventData[P_TARGET] = target;
+    eventData[P_KILLED] = killed;
+    target->SendEvent(E_TARGET_HIT, eventData);
+}
+
+const char* SoundNameForWeapon(const WeaponDesc& desc)
+{
+    const ea::string& n = desc.name_;
+    if (n.contains("Spinfusor"))
+        return "spinfusor_fire";
+    if (n.contains("Chaingun"))
+        return "chaingun_fire";
+    if (n.contains("Laser") || n.contains("Rail"))
+        return "laser_fire";
+    if (n.contains("Turret"))
+        return "turret_fire";
+    if (n.contains("Grenade") || n.contains("Cannon") || n.contains("Flak"))
+        return "grenade_fire";
+    return desc.projectileSpeed_ <= 0.0f ? "laser_fire" : "chaingun_fire";
+}
+
+void EmitWeaponFired(Object* sender, const WeaponDesc& desc, const Vector3& muzzlePos, Node* owner)
+{
+    Object* emitter = owner ? static_cast<Object*>(owner) : sender;
+    if (emitter)
+    {
+        using namespace WeaponFired;
+        VariantMap& eventData = emitter->GetEventDataMap();
+        eventData[P_NODE] = owner;
+        eventData[P_WEAPON] = desc.name_;
+        eventData[P_POSITION] = muzzlePos;
+        emitter->SendEvent(E_WEAPON_FIRED, eventData);
+    }
+
+    if (auto* sounds = sender ? sender->GetSubsystem<SoundManager>() : nullptr)
+    {
+        const char* sfx = SoundNameForWeapon(desc);
+        const bool isPlayer = owner && owner->GetName() == "Player";
+        const bool isChaingun = desc.name_.contains("Chaingun");
+        if (isPlayer)
+            sounds->Play2D(sfx, isChaingun ? 0.48f : 0.72f);
+        else
+            sounds->Play3D(sfx, muzzlePos, isChaingun ? 0.42f : 0.72f, 1.0f, 10.0f, 160.0f);
+    }
+}
+
 /// Damage the given node if it carries hit points. Returns whether anything was hit at all, which is
 /// the difference between "a wall took the shot" and "a target did".
 bool DamageNode(Node* node, float amount, Node* source)
@@ -83,7 +140,13 @@ bool DamageNode(Node* node, float amount, Node* source)
     if (!health)
         return false;
 
-    health->ApplyDamage(amount, source);
+    const float before = health->GetCurrent();
+    if (before <= 0.0f || amount <= 0.0f)
+        return true;
+
+    const bool killed = health->ApplyDamage(amount, source);
+    if (health->GetCurrent() < before)
+        EmitTargetHit(source, health->GetNode(), killed);
     return true;
 }
 
@@ -149,7 +212,14 @@ void ApplySplash(PhysicsWorld* physics, const Vector3& centre, float radius, flo
         damaged.push_back(health);
 
         const float distance = DistanceToBlast(node, centre);
-        health->ApplyDamage(damage * Clamp(1.0f - distance / radius, 0.0f, 1.0f), source);
+        const float dealt = damage * Clamp(1.0f - distance / radius, 0.0f, 1.0f);
+        if (dealt <= 0.0f)
+            continue;
+
+        const float before = health->GetCurrent();
+        const bool killed = health->ApplyDamage(dealt, source);
+        if (before > 0.0f && health->GetCurrent() < before)
+            EmitTargetHit(source, health->GetNode(), killed);
     }
 }
 
@@ -308,7 +378,7 @@ private:
         // Hidden immediately so the last frame of a spent shot is not a bolt sitting in mid-air;
         // the node itself goes at the end of the frame, where deleting it is safe.
         if (node_)
-            node_->SetEnabled(false);
+            node_->SetEnabledRecursive(false);
     }
 
     void HandleEndFrame(StringHash eventType, VariantMap& eventData)
@@ -496,6 +566,22 @@ bool HitscanWeapon::TryFire(const WeaponContext& context)
     if (result.body_)
         DamageNode(result.body_->GetNode(), desc_.damage_, context.owner_);
 
+    const Vector3 reference = Abs(direction.y_) < 0.9f ? Vector3::UP : Vector3::RIGHT;
+    const Vector3 right = reference.CrossProduct(direction).Normalized();
+    const Vector3 up = direction.CrossProduct(right).Normalized();
+    const Vector3 muzzle = context.origin_ + right * 0.22f - up * 0.18f + direction * 0.60f;
+
+    if (desc_.spreadDegrees_ <= 0.15f)
+    {
+        const bool hit = result.body_ != nullptr;
+        const Vector3 endPoint = hit ? result.position_ : (context.origin_ + direction * desc_.range_);
+        const Color beamColor = desc_.name_.contains("Rail")
+            ? Color(0.55f, 0.78f, 1.00f, 0.95f)
+            : Color(0.30f, 0.92f, 1.00f, 0.92f);
+        SpawnBeamEffect(scene, muzzle, endPoint, beamColor, hit);
+    }
+
+    EmitWeaponFired(this, desc_, muzzle, context.owner_);
     return true;
 }
 
@@ -529,6 +615,7 @@ bool ProjectileWeapon::TryFire(const WeaponContext& context)
         return false;
     }
 
+    EmitWeaponFired(this, desc_, node->GetWorldPosition(), context.owner_);
     return true;
 }
 

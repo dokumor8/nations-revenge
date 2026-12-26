@@ -39,6 +39,8 @@ struct EnemyPath
     /// The road's inner end (just outside its gate), the approach points through the courtyard, and
     /// the spot where the enemy stops to work on the generator.
     ea::vector<Vector3> route_;
+    /// Full road from outer edge down to the generator (used by Boss Doom March).
+    ea::vector<Vector3> fullRoute_;
     ea::string direction_;
 };
 
@@ -52,8 +54,16 @@ public:
     void Setup(Scene* scene, Node* generator, const ea::vector<EnemyPath>& paths,
         const WaveSchedule& schedule);
 
+    /// Enable anti-stall Boss Doom Wave after the final scheduled wave (used when level has Stronghold).
+    void SetDoomWaveEnabled(bool enabled, float delayAfterLastWave = 150.0f);
+
     /// Advance the schedule. Call once per frame.
     void Update(float timeStep);
+
+    /// QA F5: immediately advance clock to the next pending wave (or trigger Doom Wave).
+    void SkipToNextWave();
+    /// QA F8 / timeout: trigger the anti-stall Boss Doom Wave immediately.
+    void TriggerDoomWave();
 
     /// True once every small wave of every wave has spawned and every enemy is dead or gone: the win
     /// condition.
@@ -61,13 +71,21 @@ public:
     /// Waves whose first enemy has appeared so far.
     int GetWavesStarted() const { return wavesStarted_; }
     int GetWaveCount() const { return (int)schedule_.waves_.size(); }
+    int GetCurrentWaveNumber() const { return wavesStarted_; }
+    int GetTotalWaves() const { return (int)schedule_.waves_.size(); }
     /// Seconds until the next wave that has not started, or negative when there is none pending.
     float GetTimeToNextWave() const;
+    /// HUD helper: seconds until next scheduled wave, or until Doom Wave if enabled.
+    float GetNextWaveCountdown() const;
     /// Enemies alive in the scene right now.
     int GetLiveEnemies() const { return liveEnemies_; }
+    int GetLiveEnemyCount() const { return liveEnemies_; }
+    bool IsDoomWaveActive() const { return doomWaveActive_; }
 
     /// The directions a wave comes from ("east, west") and its number when an announced wave starts.
     ea::function<void(const ea::string& directions, int wave, int total)> onWaveStarted;
+    /// Called once when the anti-stall Boss Doom Wave triggers.
+    ea::function<void()> onDoomWave;
     /// Called once, when the last enemy of the last wave is gone.
     ea::function<void()> onCompleted;
 
@@ -109,6 +127,12 @@ private:
     int wavesStarted_{};
     int liveEnemies_{};
     float diagnosticTimer_{5.0f};
+
+    bool doomEnabled_{false};
+    float doomDelayAfterLast_{150.0f};
+    float doomCountdown_{0.0f};
+    bool doomWaveTriggered_{false};
+    bool doomWaveActive_{false};
 };
 
 /// Build the enemy approaches from a level's roads. A road is authored from the gate outward; its

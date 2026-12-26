@@ -41,15 +41,15 @@ void HudMessages::Start()
 
     auto* font = cache->GetResource<Font>("Fonts/Anonymous Pro.ttf");
 
-    // Alerts sit under the top of the screen, centred. The player is looking at the middle of the
-    // world, so the top edge is where a line can be noticed without being looked at.
+    // Alerts sit under the top-centre wave status line so they never collide with wave countdowns.
     alertPanel_ = ui->GetRoot()->CreateChild<UIElement>();
     alertPanel_->SetAlignment(HA_CENTER, VA_TOP);
-    alertPanel_->SetPosition(0, 46);
+    alertPanel_->SetPosition(0, 48);
 
     alertText_ = alertPanel_->CreateChild<Text>();
-    alertText_->SetFont(font, 17);
+    alertText_->SetFont(font, 16);
     alertText_->SetTextAlignment(HA_CENTER);
+    alertText_->SetRowSpacing(1.18f);
     alertText_->SetColor(Color(1.0f, 0.86f, 0.55f));
     alertText_->SetTextEffect(TE_SHADOW);
     alertText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.85f));

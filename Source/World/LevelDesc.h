@@ -171,8 +171,20 @@ struct RoadDesc
     float floorStart_{1.0f};
     /// Elevation of the valley floor at points_.back() (map edge), in world metres.
     float floorEnd_{1.0f};
-    /// Half-width of the flat roadbed at the bottom of the valley, in metres.
+    /// Flat roadbed half-width at the bottom of the valley, in metres.
     float flatWidth_{0.0f};
+    /// Optional explicit cardinal direction override ("north", "south", "east", "west").
+    ea::string direction_;
+};
+
+/// A rectangular flat pad levelled to a fixed world height, with a smooth cosine skirt back into
+/// the surrounding terrain.
+struct TerrainPadDesc
+{
+    Vector2 centre_;
+    Vector2 size_;
+    float height_{};
+    float blend_{24.0f};
 };
 
 /// A heightmap terrain: real ground with hills to fly over, land on and get launched by.
@@ -186,9 +198,11 @@ struct TerrainDesc
     /// World position of the terrain's minimum corner: min x and min z are the corner, and y is the
     /// base the heightmap rises from. The tallest sample lands at y + amplitude.
     Vector3 position_;
-    /// Quads per side. The heightmap gets size+1 samples so the far edge lands exactly size*spacing
+    /// Quads per side along X. The heightmap gets size+1 samples so the far edge lands exactly size*spacing
     /// from the corner, matching the arithmetic a level author writes down.
     int size_{256};
+    /// Quads along Z. 0 means square (use size_). Both size_ and sizeZ_ must be multiples of 32.
+    int sizeZ_{0};
     /// Metres between neighbouring vertices.
     float spacing_{4.0f};
     /// Optional carve: lower the terrain along a straight line so that a plateau has a smooth valley
@@ -232,6 +246,20 @@ struct TerrainDesc
     float padHeight_{};
     /// Metres of blend around the pad where it returns to the noise height.
     float padBlend_{24.0f};
+    /// Multi-pad list; singular JSON "pad" is also appended here on load.
+    ea::vector<TerrainPadDesc> pads_;
+
+    /// Optional PNG resource path (8-bit grayscale/RGBA, 16-bit grayscale PNG, or R+G 16-bit PNG).
+    ea::string heightmap_;
+    /// Optional output PNG path (relative to NR_PROJECT_ROOT or absolute) to dump final 16-bit heightmap.
+    ea::string exportHeightmap_;
+    /// Apply pad/roads/site/carve modifiers on top of a loaded heightmap.
+    bool applyModifiersToHeightmap_{true};
+
+    /// Higher-frequency hill detail (added on top of macro FBM noise while keeping slopes skiable).
+    float detailAmplitude_{0.0f};
+    int detailOctaves_{3};
+    float detailFrequency_{14.0f};
 
     /// Peak-to-trough height in metres: the lowest sample sits at position_.y_ and the highest
     /// amplitude above it. The generated field is rescaled to use the whole range.
@@ -274,6 +302,61 @@ struct TrackDesc
     ea::vector<Vector2> profile_;
 };
 
+/// Reward category advertised upfront by an Enemy Outpost's sky beacon & minimap marker.
+enum class RewardCategory
+{
+    TurretBlueprint,
+    SupportModule,
+    WeaponsVault,
+    SuitLab
+};
+
+/// A tiered two-layer Enemy Outpost: exposed "Skim & Zoom" outer relay plus enclosed
+/// "Breach & Brawl" inner vault core.
+struct OutpostDesc
+{
+    ea::string name_;
+    int tier_{1};
+    RewardCategory category_{RewardCategory::TurretBlueprint};
+    Vector3 center_;
+    float yaw_{0.0f};
+    Vector3 outerPos_;
+    float outerHealth_{200.0f};
+    int outerCredits_{150};
+    Vector3 innerPos_;
+    float innerHealth_{600.0f};
+    int innerCredits_{350};
+    int defenderCount_{3};
+    bool hasOuter_{true};
+};
+
+/// A physical Home Base perimeter socket where the player can build/upgrade an auto-turret.
+struct TurretSocketDesc
+{
+    ea::string name_;
+    Vector3 position_;
+    float yaw_{0.0f};
+};
+
+/// The Enemy Main Stronghold + Boss guarding the North end of the 1x2 map.
+struct StrongholdDesc
+{
+    ea::string name_{"EnemyStronghold"};
+    Vector3 corePosition_;
+    float coreHealth_{3500.0f};
+    Vector3 bossPosition_;
+    float bossHealth_{2600.0f};
+    int garrisonCount_{5};
+};
+
+/// Safe enclosed Respawn Room attached to the Home Base hall.
+struct RespawnRoomDesc
+{
+    Vector3 center_;
+    Vector3 size_{18.0f, 7.0f, 14.0f};
+    float doorWidth_{8.0f};
+};
+
 /// One level.
 struct LevelDesc
 {
@@ -307,6 +390,18 @@ struct LevelDesc
     /// The alert rings around the base, when the level builds one.
     BaseZoneDesc baseZone_;
     bool hasBaseZone_{};
+    /// Tiered two-layer enemy outposts.
+    ea::vector<OutpostDesc> outposts_;
+    /// Physical Home Base auto-turret sockets.
+    ea::vector<TurretSocketDesc> turretSockets_;
+    /// Enemy Main Stronghold + Boss.
+    StrongholdDesc stronghold_;
+    bool hasStronghold_{};
+    /// Safe enclosed respawn alcove.
+    RespawnRoomDesc respawnRoom_;
+    bool hasRespawnRoom_{};
+    /// Seconds after the last scheduled wave before the anti-stall Boss Doom Wave launches.
+    float doomWaveDelay_{150.0f};
 
     /// Load a level from a JSON file in the resource cache (for example
     /// "Levels/_dev_sandbox.json"). Logs what went wrong and returns false on failure.

@@ -36,6 +36,10 @@ struct InputState
     bool use_{};
     /// Run the repair pack. An action, not a hold.
     bool repair_{};
+    /// Base defense & field actions (edge-detected by consumers, matching weaponSwitch_ / use_).
+    bool recall_{};         ///< B: channel Recall / Town Portal to Home Base
+    bool healBeacon_{};     ///< G: deploy Healing Beacon
+    bool cycleTurret_{};    ///< T: cycle unlocked Auto-Turret kit
 };
 
 /// Produces an InputState every fixed step.

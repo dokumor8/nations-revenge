@@ -1,0 +1,522 @@
+#include "World/AutoTurret.h"
+
+#include <Urho3D/Core/Context.h>
+#include <Urho3D/Graphics/Material.h>
+#include <Urho3D/Graphics/Model.h>
+#include <Urho3D/Graphics/StaticModel.h>
+#include <Urho3D/IO/Log.h>
+#include <Urho3D/Math/MathDefs.h>
+#include <Urho3D/Math/Quaternion.h>
+#include <Urho3D/Math/Ray.h>
+#include <Urho3D/Physics/CollisionShape.h>
+#include <Urho3D/Physics/PhysicsWorld.h>
+#include <Urho3D/Physics/RigidBody.h>
+#include <Urho3D/Resource/ResourceCache.h>
+#include <Urho3D/Scene/Node.h>
+#include <Urho3D/Scene/Scene.h>
+
+#include "Combat/CombatTuning.h"
+#include "Combat/Health.h"
+#include "Core/CollisionLayers.h"
+#include "Core/MaterialLibrary.h"
+#include "Ui/DebugOverlay.h"
+#include "World/Enemy.h"
+
+namespace Nr
+{
+
+namespace
+{
+
+constexpr float SocketReachHorizontal = 4.6f;
+constexpr float SocketReachVertical = 3.5f;
+constexpr float SocketLookRadius = 1.4f;
+constexpr float SocketLookMarginDegrees = 8.0f;
+constexpr float SocketMountHeight = 0.55f;
+constexpr float MuzzleHeight = 0.72f;
+constexpr float MuzzleForwardOffset = 1.55f;
+
+float BaseHealthForKind(TurretKind kind)
+{
+    switch (kind)
+    {
+    case TurretKind::Pulse: return 400.0f;
+    case TurretKind::Flak: return 550.0f;
+    case TurretKind::Rail: return 450.0f;
+    }
+    return 400.0f;
+}
+
+WeaponDesc BaseWeaponForKind(TurretKind kind)
+{
+    switch (kind)
+    {
+    case TurretKind::Pulse: return CombatTuning::AutoTurretPulse();
+    case TurretKind::Flak: return CombatTuning::AutoTurretFlak();
+    case TurretKind::Rail: return CombatTuning::AutoTurretRail();
+    }
+    return CombatTuning::AutoTurretPulse();
+}
+
+const char* HeadStemForKind(TurretKind kind)
+{
+    switch (kind)
+    {
+    case TurretKind::Pulse: return "turret_pulse";
+    case TurretKind::Flak: return "turret_flak";
+    case TurretKind::Rail: return "turret_rail";
+    }
+    return "turret_pulse";
+}
+
+void ApplyThreeSlotMaterials(StaticModel* model, ResourceCache* cache, const ea::string& stem,
+    Material* fallbackSlot0)
+{
+    if (!model || !cache)
+        return;
+
+    Material* m0 = cache->GetResource<Material>(Format("Materials/%s_body_Lit.xml", stem.c_str()));
+    Material* m1 = cache->GetResource<Material>(Format("Materials/%s_structure_Lit.xml", stem.c_str()));
+    Material* m2 = cache->GetResource<Material>(Format("Materials/%s_accent_Lit.xml", stem.c_str()));
+
+    if (m0 || fallbackSlot0)
+        model->SetMaterial(0, m0 ? m0 : fallbackSlot0);
+    if (m1)
+        model->SetMaterial(1, m1);
+    if (m2)
+        model->SetMaterial(2, m2);
+}
+
+Vector3 BallisticAimDirection(const Vector3& origin, const Vector3& target, float speed, float gravity)
+{
+    const Vector3 delta = target - origin;
+    const float horizontal = Vector2(delta.x_, delta.z_).Length();
+    if (horizontal < 0.1f || speed <= 0.0f || gravity <= 0.0f)
+        return delta.Normalized();
+
+    const float v2 = speed * speed;
+    const float root = v2 * v2 - gravity * (gravity * horizontal * horizontal + 2.0f * delta.y_ * v2);
+    if (root < 0.0f)
+        return delta.Normalized();
+
+    const float angle = atanf((v2 - sqrtf(root)) / (gravity * horizontal));
+    const Vector3 flat = Vector3(delta.x_, 0.0f, delta.z_) / horizontal;
+    return (flat * cosf(angle) + Vector3::UP * sinf(angle)).Normalized();
+}
+
+} // namespace
+
+AutoTurret::AutoTurret(Context* context)
+    : LogicComponent(context)
+{
+    SetUpdateEventMask(USE_FIXEDUPDATE);
+}
+
+void AutoTurret::RegisterObject(Context* context)
+{
+    context->AddFactoryReflection<AutoTurret>("Component/Nr/AutoTurret");
+}
+
+void AutoTurret::Setup(const TurretSocketDesc& desc, MaterialLibrary* materials)
+{
+    socketName_ = desc.name_.empty() ? "TurretSocket" : desc.name_;
+    restYaw_ = desc.yaw_;
+    currentYaw_ = desc.yaw_;
+    materials_ = materials;
+    tier_ = 0;
+
+    if (!node_)
+        return;
+
+    auto* cache = GetSubsystem<ResourceCache>();
+
+    // Socket base visual (Models/turret_base.mdl: 2.8 x 0.55 x 2.8 m, pivot at Y=0).
+    Node* baseVisual = node_->CreateChild("SocketVisual");
+    baseVisual->SetRotation(Quaternion(restYaw_, Vector3::UP));
+    auto* baseModel = baseVisual->CreateComponent<StaticModel>();
+    Model* baseMesh = cache ? cache->GetResource<Model>("Models/turret_base.mdl") : nullptr;
+    if (baseMesh)
+    {
+        baseModel->SetModel(baseMesh);
+        ApplyThreeSlotMaterials(baseModel, cache, "turret_base",
+            materials ? materials->Get("turretSocket") : nullptr);
+    }
+    else
+    {
+        baseVisual->SetPosition(Vector3(0.0f, SocketMountHeight * 0.5f, 0.0f));
+        baseVisual->SetScale(Vector3(2.8f, SocketMountHeight, 2.8f));
+        baseModel->SetModel(cache ? cache->GetResource<Model>("Models/Box.mdl") : nullptr);
+        if (materials)
+            baseModel->SetMaterial(materials->Get("turretSocket"));
+    }
+
+    // Socket collision on Layer::World (sibling of swivel head, with no Health ancestor so player
+    // shots hitting the concrete/steel socket pad cannot damage the turret).
+    Node* baseCol = node_->CreateChild("SocketCollision");
+    baseCol->SetRotation(Quaternion(restYaw_, Vector3::UP));
+    auto* body = baseCol->CreateComponent<RigidBody>();
+    body->SetMass(0.0f);
+    body->SetCollisionLayerAndMask(Layer::World,
+        Layer::World | Layer::Player | Layer::Enemy | Layer::Projectile);
+    auto* shape = baseCol->CreateComponent<CollisionShape>();
+    shape->SetBox(Vector3(2.8f, SocketMountHeight, 2.8f), Vector3(0.0f, SocketMountHeight * 0.5f, 0.0f));
+}
+
+bool AutoTurret::IsBuilt() const
+{
+    return tier_ > 0 && health_ && health_->IsAlive();
+}
+
+bool AutoTurret::InReach(const Vector3& eyePosition) const
+{
+    if (!node_)
+        return false;
+    const Vector3 anchor = node_->GetWorldPosition() + Vector3(0.0f, 1.0f, 0.0f);
+    const Vector3 delta = eyePosition - anchor;
+    const float horizontal = Vector2(delta.x_, delta.z_).Length();
+    return horizontal <= SocketReachHorizontal && Abs(delta.y_) <= SocketReachVertical;
+}
+
+bool AutoTurret::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const
+{
+    if (!node_)
+        return false;
+
+    const Vector3 center = node_->GetWorldPosition() + Vector3(0.0f, 0.9f, 0.0f);
+    const Vector3 toSocket = center - eyePosition;
+    const float distance = toSocket.Length();
+    if (distance < 0.05f)
+        return true;
+
+    const float cone = atan2f(SocketLookRadius, Max(distance, 0.5f)) +
+        SocketLookMarginDegrees * M_DEGTORAD;
+    return eyeDirection.Normalized().DotProduct(toSocket / distance) >= cosf(cone);
+}
+
+ea::string AutoTurret::GetPromptText(const Progression& prog) const
+{
+    if (!IsBuilt())
+    {
+        const TurretKind selected = prog.GetSelectedTurret();
+        const char* name = Progression::GetTurretName(selected);
+        const int cost = Progression::GetTurretBuildCost(selected);
+        if (!prog.IsUnlocked(Progression::BlueprintForTurret(selected)))
+            return Format("[Locked] %s Turret | [T] Switch", name);
+        return Format("[E] Build %s Turret (%d Cr) | [T] Switch", name, cost);
+    }
+
+    const char* name = Progression::GetTurretName(kind_);
+    if (tier_ < 3)
+    {
+        const int nextTier = tier_ + 1;
+        const int cost = Progression::GetTurretUpgradeCost(tier_);
+        return Format("[E] Upgrade %s T%d (%d Cr)", name, nextTier, cost);
+    }
+
+    return Format("[T3 Max] %s Turret", name);
+}
+
+bool AutoTurret::TryInteract(Progression& prog, ea::string& outMsg)
+{
+    if (!IsBuilt())
+    {
+        const TurretKind selected = prog.GetSelectedTurret();
+        if (!prog.IsUnlocked(Progression::BlueprintForTurret(selected)))
+        {
+            outMsg = Format("%s Turret blueprint locked — raid Turret Outpost",
+                Progression::GetTurretName(selected));
+            return false;
+        }
+
+        const int cost = Progression::GetTurretBuildCost(selected);
+        if (!prog.SpendCredits(cost))
+        {
+            outMsg = Format("Need %d Cr to build %s Turret (have %d Cr)",
+                cost, Progression::GetTurretName(selected), prog.GetCredits());
+            return false;
+        }
+
+        ClearTurretHead();
+        kind_ = selected;
+        tier_ = 1;
+        BuildTurretHead(kind_);
+        ApplyTierStats();
+
+        outMsg = Format("Built %s Turret T1 (-%d Cr)", Progression::GetTurretName(kind_), cost);
+        URHO3D_LOGINFO("AutoTurret '{}': built {} T1", socketName_.c_str(), Progression::GetTurretName(kind_));
+        return true;
+    }
+
+    if (tier_ >= 3)
+    {
+        outMsg = Format("%s Turret is already at T3 Max", Progression::GetTurretName(kind_));
+        return false;
+    }
+
+    const int cost = Progression::GetTurretUpgradeCost(tier_);
+    if (!prog.SpendCredits(cost))
+    {
+        outMsg = Format("Need %d Cr to upgrade %s Turret to T%d (have %d Cr)",
+            cost, Progression::GetTurretName(kind_), tier_ + 1, prog.GetCredits());
+        return false;
+    }
+
+    ++tier_;
+    ApplyTierStats();
+
+    outMsg = Format("Upgraded %s Turret to T%d (-%d Cr)", Progression::GetTurretName(kind_), tier_, cost);
+    URHO3D_LOGINFO("AutoTurret '{}': upgraded {} to T{}", socketName_.c_str(),
+        Progression::GetTurretName(kind_), tier_);
+    return true;
+}
+
+void AutoTurret::BuildTurretHead(TurretKind kind)
+{
+    if (!node_)
+        return;
+
+    auto* cache = GetSubsystem<ResourceCache>();
+    const char* stem = HeadStemForKind(kind);
+    currentYaw_ = restYaw_;
+
+    Node* head = node_->CreateChild("TurretHead");
+    head->SetPosition(Vector3(0.0f, SocketMountHeight, 0.0f));
+    head->SetRotation(Quaternion(currentYaw_, Vector3::UP));
+    swivelNode_ = head;
+
+    Node* visual = head->CreateChild("Visual");
+    auto* model = visual->CreateComponent<StaticModel>();
+    Model* mesh = cache ? cache->GetResource<Model>(Format("Models/%s.mdl", stem)) : nullptr;
+    if (mesh)
+    {
+        model->SetModel(mesh);
+        ApplyThreeSlotMaterials(model, cache, stem,
+            materials_ ? materials_->Get("accent") : nullptr);
+    }
+    else
+    {
+        visual->SetPosition(Vector3(0.0f, 0.65f, 0.0f));
+        visual->SetScale(Vector3(1.4f, 1.1f, 1.6f));
+        model->SetModel(cache ? cache->GetResource<Model>("Models/Box.mdl") : nullptr);
+        if (materials_)
+            model->SetMaterial(materials_->Get("accent"));
+    }
+
+    // Friendly turret head sits on Layer::Player so player shots (Layer::World|Layer::Enemy) and
+    // turret shots never friendly-fire it, while enemy shots (Layer::World|Layer::Player) hit it!
+    auto* body = head->CreateComponent<RigidBody>();
+    body->SetKinematic(true);
+    body->SetCollisionLayerAndMask(Layer::Player,
+        Layer::World | Layer::Enemy | Layer::Projectile);
+
+    auto* shape = head->CreateComponent<CollisionShape>();
+    shape->SetBox(Vector3(1.5f, 1.4f, 1.6f), Vector3(0.0f, 0.7f, 0.0f));
+
+    auto* hp = head->CreateComponent<Health>();
+    hp->SetMax(BaseHealthForKind(kind), true);
+    health_ = hp;
+
+    baseWeaponDesc_ = BaseWeaponForKind(kind);
+}
+
+void AutoTurret::ApplyTierStats()
+{
+    if (tier_ <= 0)
+        return;
+
+    const float baseHp = BaseHealthForKind(kind_);
+    float hpScale = 1.0f;
+    float dmgScale = 1.0f;
+    float rateScale = 1.0f;
+    if (tier_ == 2)
+    {
+        hpScale = 1.50f;
+        dmgScale = 1.40f;
+        rateScale = 1.25f;
+    }
+    else if (tier_ >= 3)
+    {
+        hpScale = 2.25f;
+        dmgScale = 1.40f * 1.45f;
+        rateScale = 1.25f * 1.25f;
+    }
+
+    if (health_)
+    {
+        const float newMax = baseHp * hpScale;
+        const float prevMax = health_->GetMax();
+        const float gained = Max(0.0f, newMax - prevMax);
+        health_->SetMaxHealth(newMax, false);
+        if (gained > 0.0f)
+            health_->Heal(gained);
+    }
+
+    activeWeaponDesc_ = baseWeaponDesc_;
+    activeWeaponDesc_.damage_ = baseWeaponDesc_.damage_ * dmgScale;
+    activeWeaponDesc_.fireInterval_ = baseWeaponDesc_.fireInterval_ / rateScale;
+
+    if (activeWeaponDesc_.projectileSpeed_ <= 0.0f)
+        weapon_ = MakeShared<HitscanWeapon>(context_, activeWeaponDesc_);
+    else
+        weapon_ = MakeShared<ProjectileWeapon>(context_, activeWeaponDesc_);
+
+    if (swivelNode_)
+    {
+        // Subtle scale cue on Tier 2 / Tier 3 so upgrades read at a glance.
+        const float s = tier_ == 1 ? 1.0f : (tier_ == 2 ? 1.08f : 1.16f);
+        swivelNode_->SetScale(Vector3::ONE * s);
+    }
+}
+
+void AutoTurret::ClearTurretHead()
+{
+    if (swivelNode_)
+    {
+        swivelNode_->Remove();
+        swivelNode_.Reset();
+    }
+    health_.Reset();
+    weapon_.Reset();
+    tier_ = 0;
+}
+
+bool AutoTurret::HasLineOfSight(const Vector3& from, const Vector3& to, float targetRadius) const
+{
+    Scene* scene = node_ ? node_->GetScene() : nullptr;
+    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
+    if (!physics)
+        return true;
+
+    const Vector3 delta = to - from;
+    const float dist = delta.Length();
+    if (dist <= 0.5f)
+        return true;
+
+    PhysicsRaycastResult result;
+    physics->RaycastSingle(result, Ray(from, delta / dist), Max(0.0f, dist - targetRadius), Layer::World);
+    return !result.body_;
+}
+
+Node* AutoTurret::FindTarget(Vector3& outAimPoint) const
+{
+    Scene* scene = node_ ? node_->GetScene() : nullptr;
+    if (!scene || !swivelNode_)
+        return nullptr;
+
+    const Vector3 muzzleOrigin = swivelNode_->GetWorldPosition() + Vector3(0.0f, MuzzleHeight, 0.0f);
+    const float maxRange = activeWeaponDesc_.range_;
+    float bestDistSq = maxRange * maxRange;
+    Node* bestTarget = nullptr;
+
+    ea::vector<Node*> enemies;
+    scene->GetChildrenWithComponent(enemies, Enemy::GetTypeStatic(), true);
+
+    for (Node* enemyNode : enemies)
+    {
+        auto* enemy = enemyNode ? enemyNode->GetComponent<Enemy>() : nullptr;
+        if (!enemy || !enemy->IsAlive())
+            continue;
+
+        const Vector3 aimPoint = enemyNode->GetWorldPosition() +
+            Vector3(0.0f, enemy->GetHeight() * 0.55f, 0.0f);
+        const float distSq = (aimPoint - muzzleOrigin).LengthSquared();
+        if (distSq > bestDistSq)
+            continue;
+
+        if (!HasLineOfSight(muzzleOrigin, aimPoint, 0.8f))
+            continue;
+
+        bestDistSq = distSq;
+        bestTarget = enemyNode;
+        outAimPoint = aimPoint;
+    }
+
+    return bestTarget;
+}
+
+void AutoTurret::FixedUpdate(float timeStep)
+{
+    if (tier_ <= 0 || timeStep <= 0.0f)
+        return;
+
+    if (!health_ || !health_->IsAlive() || !swivelNode_)
+    {
+        URHO3D_LOGINFO("AutoTurret '{}': destroyed — socket cleared for rebuild", socketName_.c_str());
+        ClearTurretHead();
+        return;
+    }
+
+    if (weapon_)
+        weapon_->Update(timeStep);
+
+    Vector3 targetAimPoint;
+    Node* target = FindTarget(targetAimPoint);
+    if (!target)
+        return;
+
+    const Vector3 headPos = swivelNode_->GetWorldPosition() + Vector3(0.0f, MuzzleHeight, 0.0f);
+    const Vector3 flatDelta(targetAimPoint.x_ - headPos.x_, 0.0f, targetAimPoint.z_ - headPos.z_);
+    if (flatDelta.LengthSquared() > 1e-4f)
+    {
+        const float desiredYaw = atan2f(flatDelta.x_, flatDelta.z_) / M_DEGTORAD;
+        float diff = desiredYaw - currentYaw_;
+        while (diff > 180.0f) diff -= 360.0f;
+        while (diff < -180.0f) diff += 360.0f;
+        const float maxTurn = 240.0f * timeStep;
+        currentYaw_ += Clamp(diff, -maxTurn, maxTurn);
+        swivelNode_->SetRotation(Quaternion(currentYaw_, Vector3::UP));
+    }
+
+    // Solve firing direction from muzzle outside the turret head collision volume.
+    Vector3 aimDir = (targetAimPoint - headPos).Normalized();
+    const Vector3 muzzle = headPos + aimDir * MuzzleForwardOffset;
+    if (activeWeaponDesc_.gravityScale_ > 0.0f && activeWeaponDesc_.projectileSpeed_ > 0.0f)
+    {
+        Scene* scene = node_->GetScene();
+        auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
+        const float gravity = physics ? physics->GetGravity().Length() * activeWeaponDesc_.gravityScale_ : 0.0f;
+        aimDir = BallisticAimDirection(muzzle, targetAimPoint, activeWeaponDesc_.projectileSpeed_, gravity);
+    }
+    else
+    {
+        aimDir = (targetAimPoint - muzzle).Normalized();
+    }
+
+    // Fire when approximately facing the target.
+    const Vector3 forward = swivelNode_->GetWorldRotation() * Vector3::FORWARD;
+    const Vector3 flatAim = Vector3(aimDir.x_, 0.0f, aimDir.z_).Normalized();
+    if (flatAim.LengthSquared() > 1e-4f && forward.DotProduct(flatAim) < 0.90f)
+        return;
+
+    if (weapon_)
+    {
+        WeaponContext ctx;
+        ctx.origin_ = muzzle;
+        ctx.direction_ = aimDir;
+        ctx.hitMask_ = Layer::World | Layer::Enemy;
+        ctx.owner_ = swivelNode_;
+        // Weapon::TryFire handles projectile/hitscan, BeamEffect for Rail, and SoundManager::Play3D.
+        weapon_->TryFire(ctx);
+    }
+}
+
+Node* CreateAutoTurretSocket(Scene* scene, const TurretSocketDesc& desc, MaterialLibrary* materials)
+{
+    if (!scene)
+        return nullptr;
+
+    Context* ctx = scene->GetContext();
+    if (!ctx->IsReflected<AutoTurret>())
+        AutoTurret::RegisterObject(ctx);
+
+    Node* node = scene->CreateChild(desc.name_.empty() ? "TurretSocket" : desc.name_);
+    node->SetWorldPosition(desc.position_);
+
+    auto* turret = node->CreateComponent<AutoTurret>();
+    if (turret)
+        turret->Setup(desc, materials);
+
+    return node;
+}
+
+}

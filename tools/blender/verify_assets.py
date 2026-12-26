@@ -11,9 +11,11 @@ and asserts the things the engine actually cares about:
   * the file is Y-up, i.e. the model stands on Y = 0 and its height is along Y
     rather than Z - this is what proves the Blender Z-up -> glTF Y-up swizzle
     happened and that the importer's X mirror does not need a rotation fixup;
-  * the model faces +Z: the emissive visor is the frontmost geometry (max Z > 0)
-    while the jetpack / thruster block is the rearmost (min Z < 0);
+  * the model faces +Z: the emissive visor/front accent reaches into +Z while
+    the rear thruster/counterweight structure reaches into -Z;
   * the emissive accent survived the export as an emissiveFactor;
+  * every asset emits all 3 material slots in deterministic primitive order:
+    [0] <name>_body, [1] <name>_structure, [2] <name>_accent;
   * the overall bounds match the size the level design assumes.
 
 Exit code is non-zero if anything does not hold.
@@ -32,18 +34,33 @@ TOLERANCE = 1.0e-3
 
 # asset -> ((min X, max X), (min Y, max Y), (min Z, max Z))
 EXPECTED_BOUNDS = {
-    "crate": ((-0.50, 0.50), (0.00, 1.00), (-0.50, 0.50)),
-    "ramp": ((-2.00, 2.00), (0.00, 2.00), (-4.00, 4.00)),
-    "pillar": ((-0.50, 0.50), (0.00, 8.00), (-0.50, 0.50)),
-    "trooper": ((-0.39, 0.39), (0.00, 1.80), (-0.34, 0.17)),
-    "mech": ((-0.91, 0.91), (0.00, 3.00), (-0.56, 0.36)),
+    "crate": ((-0.500, 0.500), (0.000, 1.000), (-0.500, 0.500)),
+    "ramp": ((-2.000, 2.000), (0.000, 2.000), (-4.000, 4.000)),
+    "pillar": ((-0.500, 0.500), (0.000, 8.000), (-0.500, 0.500)),
+    "trooper": ((-0.390, 0.390), (0.000, 1.800), (-0.340, 0.170)),
+    "mech": ((-0.910, 0.910), (0.000, 3.000), (-0.560, 0.360)),
+    "turret_base": ((-1.400, 1.400), (0.000, 0.550), (-1.400, 1.400)),
+    "turret_pulse": ((-0.720, 0.720), (0.000, 1.350), (-0.750, 1.350)),
+    "turret_flak": ((-1.057, 1.057), (0.000, 1.500), (-0.850, 1.100)),
+    "turret_rail": ((-0.750, 0.750), (0.000, 1.350), (-0.900, 2.300)),
+    "healing_beacon": ((-0.800, 0.800), (0.000, 2.400), (-0.505, 0.880)),
+    "outpost_relay": ((-1.200, 1.200), (0.000, 4.500), (-1.200, 1.200)),
+    "outpost_vault_core": ((-1.600, 1.600), (0.000, 4.000), (-1.600, 1.600)),
+    "boss": ((-1.600, 1.600), (0.000, 4.500), (-1.070, 1.050)),
 }
 
 # asset -> (group that must be in front (+Z), group that must be behind (-Z))
 EXPECTED_FACING = {
     "trooper": ("accent", "structure"),
     "mech": ("accent", "structure"),
+    "turret_base": ("accent", "structure"),
+    "turret_pulse": ("accent", "structure"),
+    "turret_flak": ("accent", "structure"),
+    "turret_rail": ("accent", "structure"),
+    "boss": ("accent", "structure"),
 }
+
+EXPECTED_SLOTS = ("body", "structure", "accent")
 
 
 def read_glb(path):
@@ -75,11 +92,7 @@ def read_glb(path):
 
 
 def group_bounds(document, material_suffix):
-    """Union of the POSITION accessor bounds of every primitive using the material.
-
-    The exporter splits a mesh into one primitive per material and writes exact
-    min/max into the POSITION accessor, so this needs no buffer decoding.
-    """
+    """Union of the POSITION accessor bounds of every primitive using the material."""
     result = None
     for mesh in document.get("meshes", []):
         for primitive in mesh.get("primitives", []):
@@ -108,7 +121,6 @@ def check_asset(path):
     document = read_glb(path)
     failures = []
 
-    # A non-identity node transform would make the accessor bounds a lie.
     identity_matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
     for node in document.get("nodes", []):
         if "matrix" in node and node["matrix"] != identity_matrix:
@@ -119,6 +131,21 @@ def check_asset(path):
             failures.append("node '{}' is rotated by {}".format(node.get("name"), node["rotation"]))
         if "scale" in node and any(abs(v - 1.0) > 1e-6 for v in node["scale"]):
             failures.append("node '{}' is scaled by {}".format(node.get("name"), node["scale"]))
+
+    # Verify deterministic 3-slot primitive/material order: [0]=body, [1]=structure, [2]=accent.
+    meshes = document.get("meshes", [])
+    if len(meshes) != 1:
+        failures.append("expected 1 mesh, found {}".format(len(meshes)))
+    else:
+        primitives = meshes[0].get("primitives", [])
+        expected_names = ["{}_{}".format(name, s) for s in EXPECTED_SLOTS]
+        actual_names = []
+        for prim in primitives:
+            mat_idx = prim.get("material")
+            mat_name = document["materials"][mat_idx].get("name", "") if mat_idx is not None else "<none>"
+            actual_names.append(mat_name)
+        if actual_names != expected_names:
+            failures.append("primitive material slot order {} != expected {}".format(actual_names, expected_names))
 
     bounds = [[float("inf")] * 3, [float("-inf")] * 3]
     groups = {}
@@ -139,14 +166,13 @@ def check_asset(path):
 
     expected = EXPECTED_BOUNDS.get(name)
     if expected is None:
-        print("  no expectations recorded for '{}'".format(name))
+        failures.append("no EXPECTED_BOUNDS recorded for '{}'".format(name))
     else:
         for axis, axis_name in enumerate("XYZ"):
             if not close(bounds[0][axis], expected[axis][0]) or not close(bounds[1][axis], expected[axis][1]):
                 failures.append("{} bounds [{:+.3f}, {:+.3f}] do not match the expected [{:+.3f}, {:+.3f}]".format(
                     axis_name, bounds[0][axis], bounds[1][axis], expected[axis][0], expected[axis][1]))
 
-    # Y-up with the origin at the base of the model.
     if not close(bounds[0][1], 0.0):
         failures.append("model does not stand on Y = 0 (min Y is {:+.3f})".format(bounds[0][1]))
 
@@ -167,7 +193,6 @@ def check_asset(path):
             print("  facing   {} front at Z {:+.3f}, {} back at Z {:+.3f} -> faces +Z".format(
                 front_group, front[1][2], back_group, back[0][2]))
 
-    # The emissive accent has to survive the export.
     if "_accent" in groups:
         emissive = [m for m in document.get("materials", []) if m.get("emissiveFactor")]
         if not emissive or max(max(m["emissiveFactor"]) for m in emissive) <= 0.0:

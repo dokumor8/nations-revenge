@@ -23,6 +23,9 @@
 #include "Core/MaterialLibrary.h"
 #include "Core/Tuning.h"
 #include "Movement/PlayerController.h"
+#include "Ui/DebugOverlay.h"
+#include "World/AutoTurret.h"
+#include "World/HealingBeacon.h"
 
 namespace Nr
 {
@@ -36,6 +39,8 @@ constexpr float DeathDuration = 0.6f;
 constexpr float DamageFlashSeconds = 2.0f;
 /// Where the enemy's eyes are, for sight and for the muzzle.
 constexpr float EnemyEyeHeight = 1.5f;
+constexpr float HeavyEyeHeight = 2.1f;
+constexpr float BossEyeHeight = 3.4f;
 /// How far above the head the ground probe starts. A step up a valley wall must not start inside it.
 constexpr float GroundProbeUp = 6.0f;
 /// How far the ground probe reaches.
@@ -44,6 +49,8 @@ constexpr float GroundProbeDown = 400.0f;
 /// trooper's. Both dimensions are diameters/heights in metres, matching CollisionShape::SetCapsule.
 constexpr float HeavyDiameter = 1.1f;
 constexpr float HeavyHeight = 2.5f;
+constexpr float BossDiameter = 2.2f;
+constexpr float BossHeight = 4.5f;
 
 /// The launch direction that lands a projectile of this speed on a target, at this gravity.
 ///
@@ -124,6 +131,31 @@ void Enemy::Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node*
     deathTimer_ = 0.0f;
 }
 
+int Enemy::GetKillCredits(EnemyKind kind)
+{
+    switch (kind)
+    {
+    case EnemyKind::Rookie: return 25;
+    case EnemyKind::Elite: return 55;
+    case EnemyKind::Heavy: return 110;
+    case EnemyKind::Boss: return 1000;
+    }
+    return 25;
+}
+
+void Enemy::SwitchToDoomMarch(const ea::vector<Vector3>& path, Node* generator)
+{
+    route_ = path;
+    waypoint_ = 0;
+    inside_ = false;
+    desc_.guardOnly_ = false;
+    if (generator)
+        generator_ = generator;
+    phase_ = Phase::Walking;
+    heavyPhase_ = HeavyPhase::Engaging;
+    patienceTimer_ = 0.0f;
+}
+
 void Enemy::Start()
 {
     health_ = node_->GetComponent<Health>();
@@ -168,12 +200,19 @@ float Enemy::GetHealthFraction() const
 
 float Enemy::GetHeight() const
 {
+    if (desc_.kind_ == EnemyKind::Boss)
+        return BossHeight;
     return desc_.kind_ == EnemyKind::Heavy ? HeavyHeight : Tuning::PlayerHeight;
 }
 
 Vector3 Enemy::Eye() const
 {
-    return node_->GetWorldPosition() + Vector3(0.0f, EnemyEyeHeight, 0.0f);
+    float h = EnemyEyeHeight;
+    if (desc_.kind_ == EnemyKind::Boss)
+        h = BossEyeHeight;
+    else if (desc_.kind_ == EnemyKind::Heavy)
+        h = HeavyEyeHeight;
+    return node_->GetWorldPosition() + Vector3(0.0f, h, 0.0f);
 }
 
 Vector3 Enemy::PlayerAimPoint() const
@@ -197,7 +236,7 @@ Vector3 Enemy::OnGround(const Vector3& position) const
     return position;
 }
 
-bool Enemy::CanSee(const Vector3& target) const
+bool Enemy::CanSee(const Vector3& target, float targetMargin) const
 {
     const Vector3 eye = Eye();
     const Vector3 toTarget = target - eye;
@@ -213,15 +252,87 @@ bool Enemy::CanSee(const Vector3& target) const
     // Stopped just short of the target: the target is on another layer, so a clear ray means a clear
     // line of sight. A wall between them ends the ray early, which is the whole test.
     PhysicsRaycastResult result;
-    physics->RaycastSingle(result, Ray(eye, toTarget / distance), Max(distance - 0.6f, 0.0f), Layer::World);
+    physics->RaycastSingle(result, Ray(eye, toTarget / distance), Max(distance - targetMargin, 0.0f), Layer::World);
     return !result.body_;
+}
+
+Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
+{
+    outIsPlayer = false;
+    outAimPoint = Vector3::ZERO;
+
+    Scene* scene = node_ ? node_->GetScene() : nullptr;
+    if (!scene)
+        return nullptr;
+
+    const Vector3 eye = Eye();
+    float bestDistSq = desc_.sightRange_ * desc_.sightRange_;
+    Node* best = nullptr;
+
+    if (player_ && playerHealth_ && playerHealth_->IsAlive())
+    {
+        const Vector3 pAim = PlayerAimPoint();
+        const float dSq = (pAim - eye).LengthSquared();
+        if (dSq <= bestDistSq && CanSee(pAim, 0.6f))
+        {
+            bestDistSq = dSq;
+            best = player_.Get();
+            outIsPlayer = true;
+            outAimPoint = pAim;
+        }
+    }
+
+    ea::vector<Node*> turrets;
+    scene->GetChildrenWithComponent(turrets, AutoTurret::GetTypeStatic(), true);
+    for (Node* tNode : turrets)
+    {
+        auto* turret = tNode ? tNode->GetComponent<AutoTurret>() : nullptr;
+        if (!turret || !turret->IsBuilt() || !turret->GetHealth())
+            continue;
+
+        Node* headNode = turret->GetHealth()->GetNode();
+        if (!headNode)
+            continue;
+
+        const Vector3 tAim = headNode->GetWorldPosition() + Vector3(0.0f, 0.75f, 0.0f);
+        const float dSq = (tAim - eye).LengthSquared();
+        if (dSq < bestDistSq && CanSee(tAim, 1.8f))
+        {
+            bestDistSq = dSq;
+            best = headNode;
+            outIsPlayer = false;
+            outAimPoint = tAim;
+        }
+    }
+
+    ea::vector<Node*> beacons;
+    scene->GetChildrenWithComponent(beacons, HealingBeacon::GetTypeStatic(), true);
+    for (Node* bNode : beacons)
+    {
+        auto* beacon = bNode ? bNode->GetComponent<HealingBeacon>() : nullptr;
+        if (!beacon || !beacon->IsAlive())
+            continue;
+
+        const Vector3 bAim = bNode->GetWorldPosition() + Vector3(0.0f, 1.2f, 0.0f);
+        const float dSq = (bAim - eye).LengthSquared();
+        if (dSq < bestDistSq && CanSee(bAim, 1.0f))
+        {
+            bestDistSq = dSq;
+            best = bNode;
+            outIsPlayer = false;
+            outAimPoint = bAim;
+        }
+    }
+
+    return best;
 }
 
 void Enemy::Walk(float timeStep)
 {
     if (waypoint_ >= route_.size())
     {
-        inside_ = true;
+        if (!desc_.guardOnly_)
+            inside_ = true;
         return;
     }
 
@@ -233,7 +344,7 @@ void Enemy::Walk(float timeStep)
     if (distance <= desc_.waypointRadius_)
     {
         ++waypoint_;
-        if (waypoint_ >= route_.size())
+        if (waypoint_ >= route_.size() && !desc_.guardOnly_)
             inside_ = true;
         return;
     }
@@ -288,18 +399,17 @@ Vector3 Enemy::AimAt(const Vector3& target)
     return BallisticDirection(eye, target, projectileSpeed_, gravity);
 }
 
-void Enemy::ShootAt(Node* target)
+void Enemy::ShootAt(Node* target, const Vector3& aimPoint, bool friendlyTarget, bool isPlayer)
 {
     if (!holder_ || !target)
         return;
 
-    const bool atPlayer = target == player_.Get();
-    const Vector3 targetPoint = atPlayer ? AimPointFor(PlayerAimPoint()) : target->GetWorldPosition();
+    const Vector3 targetPoint = isPlayer ? AimPointFor(aimPoint) : aimPoint;
     const Vector3 direction = AimAt(targetPoint);
 
-    // The mask follows the target: the player is on the Player layer, the generator on Enemy. A
-    // fixed mask would make one of the two invulnerable to this enemy, silently.
-    holder_->SetHitMask(atPlayer ? (Layer::World | Layer::Player) : (Layer::World | Layer::Enemy));
+    // Friendly targets (player, AutoTurret heads, HealingBeacons) live on Layer::Player;
+    // the Home Base generator lives on Layer::Enemy.
+    holder_->SetHitMask(friendlyTarget ? (Layer::World | Layer::Player) : (Layer::World | Layer::Enemy));
     holder_->SetAim(Eye(), direction);
     holder_->SetTriggerHeld(true);
 
@@ -389,24 +499,28 @@ void Enemy::FixedUpdate(float timeStep)
         alert_ = Max(0.0f, alert_ - timeStep);
     }
 
-    // A dead player is not a target: while the player waits out the respawn they are ignored, and
-    // an enemy at the generator goes back to it instead of shooting a body.
-    const bool playerUp = player_ && playerHealth_ && playerHealth_->IsAlive();
-    const bool visible = playerUp && CanSee(PlayerAimPoint());
+    bool targetIsPlayer = false;
+    Vector3 targetAimPoint;
+    Node* friendlyTarget = FindFriendlyTarget(targetIsPlayer, targetAimPoint);
+    const bool visible = friendlyTarget != nullptr;
 
-    // At the generator: shoot it, and turn on the player while hurt or standing close enough to be
-    // in the way.
+    // At the generator: shoot it, and turn on nearby friendly targets while hurt or close enough.
     if (inside_)
     {
-        const bool inTheWay = visible && (alert_ > 0.0f ||
-            (player_->GetWorldPosition() - node_->GetWorldPosition()).Length() <= desc_.guardRange_);
-        ShootAt(inTheWay ? player_.Get() : generator_);
+        const bool inTheWay = visible && (alert_ > 0.0f || !targetIsPlayer ||
+            (friendlyTarget->GetWorldPosition() - node_->GetWorldPosition()).Length() <= desc_.guardRange_);
+        if (inTheWay)
+            ShootAt(friendlyTarget, targetAimPoint, true, targetIsPlayer);
+        else if (generator_)
+            ShootAt(generator_, generator_->GetWorldPosition(), false, false);
+        else
+            HoldFire();
         return;
     }
 
-    if (desc_.kind_ == EnemyKind::Heavy)
+    if (desc_.kind_ == EnemyKind::Heavy || desc_.kind_ == EnemyKind::Boss)
     {
-        FixedUpdateHeavy(timeStep, tookDamage, visible);
+        FixedUpdateHeavy(timeStep, tookDamage, visible, friendlyTarget, targetAimPoint, targetIsPlayer);
         return;
     }
 
@@ -431,7 +545,7 @@ void Enemy::FixedUpdate(float timeStep)
             HoldFire();
             break;
         }
-        ShootAt(player_);
+        ShootAt(friendlyTarget, targetAimPoint, true, targetIsPlayer);
         Strafe(timeStep);
         phaseTimer_ -= timeStep;
         if (phaseTimer_ <= 0.0f)
@@ -458,12 +572,13 @@ void Enemy::FixedUpdate(float timeStep)
     }
 }
 
-void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible)
+void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible, Node* target,
+    const Vector3& targetAimPoint, bool targetIsPlayer)
 {
     switch (heavyPhase_)
     {
     case HeavyPhase::Ignoring:
-        // Normal march: the player is scenery until the patience timer runs out or the tank is hurt.
+        // Normal march: targets are scenery until the patience timer runs out or the tank is hurt.
         HoldFire();
         Walk(timeStep);
         if (tookDamage)
@@ -493,9 +608,9 @@ void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible)
         Walk(timeStep);
         if (tookDamage)
             lostSightTimer_ = 0.0f;
-        if (visible)
+        if (visible && target)
         {
-            ShootAt(player_);
+            ShootAt(target, targetAimPoint, true, targetIsPlayer);
             lostSightTimer_ = 0.0f;
         }
         else
@@ -512,11 +627,11 @@ void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible)
         HoldFire();
         if (tookDamage)
             lostSightTimer_ = 0.0f;
-        if (visible)
+        if (visible && target)
         {
             heavyPhase_ = HeavyPhase::Engaging;
             lostSightTimer_ = 0.0f;
-            ShootAt(player_);
+            ShootAt(target, targetAimPoint, true, targetIsPlayer);
         }
         else
         {
@@ -557,61 +672,79 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
     }
     node->SetWorldPosition(spawn);
 
-    // The same capsule the player shows in third person, in the enemy's colour. A body the player can
-    // see and hit without an authored asset. A heavy is a walking tank: wider and taller, with dark
-    // armour plates that break its silhouette away from the troopers'.
     const bool heavy = desc.kind_ == EnemyKind::Heavy;
-    const float diameter = heavy ? HeavyDiameter : Tuning::PlayerDiameter;
-    const float height = heavy ? HeavyHeight : Tuning::PlayerHeight;
+    const bool boss = desc.kind_ == EnemyKind::Boss;
+    const float diameter = boss ? BossDiameter : (heavy ? HeavyDiameter : Tuning::PlayerDiameter);
+    const float height = boss ? BossHeight : (heavy ? HeavyHeight : Tuning::PlayerHeight);
     const float radius = diameter * 0.5f;
     const float cylinderHeight = Max(0.05f, height - diameter);
 
-    Node* body = node->CreateChild("Body");
-    body->SetPosition(Vector3(0.0f, height * 0.5f, 0.0f));
+    auto* materials = scene->GetContext()->GetSubsystem<MaterialLibrary>();
+    Material* slot0Material = material;
+    if (boss && materials)
+        slot0Material = materials->Get("boss");
 
-    Node* trunk = body->CreateChild("Trunk");
-    auto* trunkModel = trunk->CreateComponent<StaticModel>();
-    trunkModel->SetModel(cache->GetResource<Model>("Models/Cylinder.mdl"));
-    trunkModel->SetMaterial(material);
-    trunk->SetScale(Vector3(diameter, cylinderHeight, diameter));
+    const char* modelPath = boss ? "Models/boss.mdl" : (heavy ? "Models/mech.mdl" : "Models/trooper.mdl");
+    const char* stem = boss ? "boss" : (heavy ? "mech" : "trooper");
+    Model* m3Model = cache ? cache->GetResource<Model>(modelPath) : nullptr;
 
-    for (int i = 0; i < 2; ++i)
+    if (m3Model)
     {
-        Node* cap = body->CreateChild("Cap");
-        auto* capModel = cap->CreateComponent<StaticModel>();
-        capModel->SetModel(cache->GetResource<Model>("Models/Sphere.mdl"));
-        capModel->SetMaterial(material);
-        cap->SetScale(Vector3(diameter, diameter, diameter));
-        cap->SetPosition(Vector3(0.0f, (i == 0 ? -0.5f : 0.5f) * cylinderHeight, 0.0f));
+        Node* visual = node->CreateChild("Visual");
+        auto* staticModel = visual->CreateComponent<StaticModel>();
+        staticModel->SetModel(m3Model);
+        if (slot0Material)
+            staticModel->SetMaterial(0, slot0Material);
+        else if (Material* m0 = cache->GetResource<Material>(Format("Materials/%s_body_Lit.xml", stem)))
+            staticModel->SetMaterial(0, m0);
+        if (Material* m1 = cache->GetResource<Material>(Format("Materials/%s_structure_Lit.xml", stem)))
+            staticModel->SetMaterial(1, m1);
+        if (Material* m2 = cache->GetResource<Material>(Format("Materials/%s_accent_Lit.xml", stem)))
+            staticModel->SetMaterial(2, m2);
     }
-
-    if (heavy)
+    else
     {
-        // Shoulder/chest plates from the material library's dark "structure" stock, so the tank reads
-        // as armoured at a glance even when its main body carries the same enemy colour.
-        Material* armorMaterial = material;
-        if (auto* materials = scene->GetContext()->GetSubsystem<MaterialLibrary>())
-            armorMaterial = materials->Get("structure");
+        Node* body = node->CreateChild("Body");
+        body->SetPosition(Vector3(0.0f, height * 0.5f, 0.0f));
 
-        Model* boxModel = cache->GetResource<Model>("Models/Box.mdl");
-        for (int side = -1; side <= 1; side += 2)
+        Node* trunk = body->CreateChild("Trunk");
+        auto* trunkModel = trunk->CreateComponent<StaticModel>();
+        trunkModel->SetModel(cache->GetResource<Model>("Models/Cylinder.mdl"));
+        trunkModel->SetMaterial(slot0Material);
+        trunk->SetScale(Vector3(diameter, cylinderHeight, diameter));
+
+        for (int i = 0; i < 2; ++i)
         {
-            Node* plate = body->CreateChild("ArmorPlate");
-            auto* plateModel = plate->CreateComponent<StaticModel>();
-            plateModel->SetModel(boxModel);
-            plateModel->SetMaterial(armorMaterial);
-            plate->SetScale(Vector3(diameter * 0.5f, cylinderHeight * 0.6f, diameter * 1.45f));
-            plate->SetPosition(Vector3((float)side * (diameter * 0.5f + diameter * 0.12f), 0.0f, 0.0f));
+            Node* cap = body->CreateChild("Cap");
+            auto* capModel = cap->CreateComponent<StaticModel>();
+            capModel->SetModel(cache->GetResource<Model>("Models/Sphere.mdl"));
+            capModel->SetMaterial(slot0Material);
+            cap->SetScale(Vector3(diameter, diameter, diameter));
+            cap->SetPosition(Vector3(0.0f, (i == 0 ? -0.5f : 0.5f) * cylinderHeight, 0.0f));
         }
-    }
 
-    // A head, so the silhouette reads as a person rather than a pill.
-    Node* head = node->CreateChild("Head");
-    auto* headModel = head->CreateComponent<StaticModel>();
-    headModel->SetModel(cache->GetResource<Model>("Models/Sphere.mdl"));
-    headModel->SetMaterial(material);
-    head->SetScale(Vector3(radius * 1.6f, radius * 1.6f, radius * 1.6f));
-    head->SetPosition(Vector3(0.0f, height - radius, 0.0f));
+        if (heavy || boss)
+        {
+            Material* armorMaterial = materials ? materials->Get("structure") : slot0Material;
+            Model* boxModel = cache->GetResource<Model>("Models/Box.mdl");
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Node* plate = body->CreateChild("ArmorPlate");
+                auto* plateModel = plate->CreateComponent<StaticModel>();
+                plateModel->SetModel(boxModel);
+                plateModel->SetMaterial(armorMaterial);
+                plate->SetScale(Vector3(diameter * 0.5f, cylinderHeight * 0.6f, diameter * 1.45f));
+                plate->SetPosition(Vector3((float)side * (diameter * 0.5f + diameter * 0.12f), 0.0f, 0.0f));
+            }
+        }
+
+        Node* head = node->CreateChild("Head");
+        auto* headModel = head->CreateComponent<StaticModel>();
+        headModel->SetModel(cache->GetResource<Model>("Models/Sphere.mdl"));
+        headModel->SetMaterial(slot0Material);
+        head->SetScale(Vector3(radius * 1.6f, radius * 1.6f, radius * 1.6f));
+        head->SetPosition(Vector3(0.0f, height - radius, 0.0f));
+    }
 
     // Hit points before the Enemy component, whose Start() reads them.
     auto* hitPoints = node->CreateComponent<Health>();
@@ -628,7 +761,7 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
 
     auto* holder = node->CreateComponent<WeaponHolder>();
     // The enemy carries its own weapon rows (CombatTuning::EnemyChaingun / EnemyGrenadeLauncher /
-    // HeavyCannon): weaker, slower and wider than the player's copy of the same shape.
+    // HeavyCannon / BossCannon): weaker, slower and wider than the player's copy of the same shape.
     WeaponDesc weapon = CombatTuning::EnemyChaingun();
     if (desc.weapon_ == EnemyWeapon::GrenadeLauncher)
         weapon = CombatTuning::EnemyGrenadeLauncher();
@@ -636,6 +769,8 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
         weapon = CombatTuning::EnemySpinfusor();
     else if (desc.weapon_ == EnemyWeapon::HeavyCannon)
         weapon = CombatTuning::HeavyCannon();
+    else if (desc.weapon_ == EnemyWeapon::BossCannon)
+        weapon = CombatTuning::BossCannon();
     holder->SetWeapon(0, weapon);
     holder->SelectSlot(0);
     // Shots hit the world and the player. Deliberately not Enemy: enemies do not shoot each other.

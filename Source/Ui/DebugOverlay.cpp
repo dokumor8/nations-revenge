@@ -1,7 +1,11 @@
 #include "Ui/DebugOverlay.h"
 
 #include <Urho3D/Graphics/Graphics.h>
+#include <Urho3D/Graphics/Texture2D.h>
+#include <Urho3D/Math/MathDefs.h>
+#include <Urho3D/Resource/Image.h>
 #include <Urho3D/Resource/ResourceCache.h>
+#include <Urho3D/UI/BorderImage.h>
 #include <Urho3D/UI/Font.h>
 #include <Urho3D/UI/Text.h>
 #include <Urho3D/UI/UI.h>
@@ -21,6 +25,128 @@ namespace Nr
 
 namespace
 {
+
+constexpr int CrosshairSize = 33;
+constexpr int CrosshairCenter = CrosshairSize / 2;
+constexpr float HitmarkerDuration = 0.18f;
+
+void SetRgbaPixel(unsigned char* data, int size, int x, int y,
+    unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+    if (x < 0 || x >= size || y < 0 || y >= size)
+        return;
+    unsigned char* p = data + (y * size + x) * 4;
+    p[0] = r;
+    p[1] = g;
+    p[2] = b;
+    p[3] = a;
+}
+
+/// Build a pixel-exact 33x33 RGBA crosshair: 1px center dot at (16,16) and symmetric 1px white arms
+/// at +/-[4..11] px with a 1px dark outline so it stays legible against both bright sky and dark walls.
+SharedPtr<Image> BuildCrosshairImage(Context* context)
+{
+    SharedPtr<Image> image = MakeShared<Image>(context);
+    image->SetSize(CrosshairSize, CrosshairSize, 4);
+    unsigned char* data = image->GetData();
+    const int byteCount = CrosshairSize * CrosshairSize * 4;
+    for (int i = 0; i < byteCount; ++i)
+        data[i] = 0;
+
+    bool core[CrosshairSize][CrosshairSize]{};
+    core[CrosshairCenter][CrosshairCenter] = true;
+    for (int d = 4; d <= 11; ++d)
+    {
+        core[CrosshairCenter][CrosshairCenter - d] = true;
+        core[CrosshairCenter][CrosshairCenter + d] = true;
+        core[CrosshairCenter - d][CrosshairCenter] = true;
+        core[CrosshairCenter + d][CrosshairCenter] = true;
+    }
+
+    // 1px dark outline around every core pixel.
+    for (int y = 0; y < CrosshairSize; ++y)
+    {
+        for (int x = 0; x < CrosshairSize; ++x)
+        {
+            if (core[y][x])
+                continue;
+            bool adjacent = false;
+            for (int dy = -1; dy <= 1 && !adjacent; ++dy)
+            {
+                for (int dx = -1; dx <= 1; ++dx)
+                {
+                    const int nx = x + dx;
+                    const int ny = y + dy;
+                    if (nx >= 0 && nx < CrosshairSize && ny >= 0 && ny < CrosshairSize && core[ny][nx])
+                    {
+                        adjacent = true;
+                        break;
+                    }
+                }
+            }
+            if (adjacent)
+                SetRgbaPixel(data, CrosshairSize, x, y, 8, 12, 16, 200);
+        }
+    }
+
+    // Crisp white core pixels on top.
+    for (int y = 0; y < CrosshairSize; ++y)
+    {
+        for (int x = 0; x < CrosshairSize; ++x)
+        {
+            if (core[y][x])
+                SetRgbaPixel(data, CrosshairSize, x, y, 255, 255, 255, 245);
+        }
+    }
+
+    return image;
+}
+
+/// Build a matching 33x33 diagonal X hitmarker texture (white core + subtle dark casing so
+/// BorderImage tinting produces crisp white hits and bright red kills).
+SharedPtr<Image> BuildHitmarkerImage(Context* context)
+{
+    SharedPtr<Image> image = MakeShared<Image>(context);
+    image->SetSize(CrosshairSize, CrosshairSize, 4);
+    unsigned char* data = image->GetData();
+    const int byteCount = CrosshairSize * CrosshairSize * 4;
+    for (int i = 0; i < byteCount; ++i)
+        data[i] = 0;
+
+    bool core[CrosshairSize][CrosshairSize]{};
+    for (int d = 5; d <= 11; ++d)
+    {
+        core[CrosshairCenter - d][CrosshairCenter - d] = true;
+        core[CrosshairCenter - d][CrosshairCenter + d] = true;
+        core[CrosshairCenter + d][CrosshairCenter - d] = true;
+        core[CrosshairCenter + d][CrosshairCenter + d] = true;
+    }
+
+    for (int y = 0; y < CrosshairSize; ++y)
+    {
+        for (int x = 0; x < CrosshairSize; ++x)
+        {
+            if (core[y][x])
+                continue;
+            const bool adjacent =
+                (x > 0 && core[y][x - 1]) || (x + 1 < CrosshairSize && core[y][x + 1])
+                || (y > 0 && core[y - 1][x]) || (y + 1 < CrosshairSize && core[y + 1][x]);
+            if (adjacent)
+                SetRgbaPixel(data, CrosshairSize, x, y, 16, 16, 16, 190);
+        }
+    }
+
+    for (int y = 0; y < CrosshairSize; ++y)
+    {
+        for (int x = 0; x < CrosshairSize; ++x)
+        {
+            if (core[y][x])
+                SetRgbaPixel(data, CrosshairSize, x, y, 255, 255, 255, 255);
+        }
+    }
+
+    return image;
+}
 
 /// A ten-cell bar. At a glance while moving, a bar is read faster than a number, and both are shown
 /// anyway because the number is what gets tuned and the bar is what gets played.
@@ -57,6 +183,8 @@ DebugOverlay::~DebugOverlay()
         panel_->Remove();
     if (crosshair_)
         crosshair_->Remove();
+    if (hitmarker_)
+        hitmarker_->Remove();
 }
 
 void DebugOverlay::Start()
@@ -77,16 +205,40 @@ void DebugOverlay::Start()
     text_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.7f));
     text_->SetPosition(0, 0);
 
-    // Aiming reference. Drawn as text so it needs no texture and cannot fail to load, and kept out
-    // of the debug panel so F1 does not take it away.
-    crosshair_ = ui->GetRoot()->CreateChild<Text>();
-    crosshair_->SetFont(cache->GetResource<Font>("Fonts/Anonymous Pro.ttf"), 16);
+    // Pixel-exact 33x33 aiming crosshair backed by a nearest-filtered RGBA Texture2D, independent of
+    // the debug panel so F1 never hides the reticle.
+    crosshairTexture_ = MakeShared<Texture2D>(context_);
+    crosshairTexture_->SetNumLevels(1);
+    crosshairTexture_->SetFilterMode(FILTER_NEAREST);
+    if (SharedPtr<Image> crosshairImage = BuildCrosshairImage(context_))
+        crosshairTexture_->SetData(crosshairImage);
+
+    crosshair_ = ui->GetRoot()->CreateChild<BorderImage>();
+    crosshair_->SetTexture(crosshairTexture_);
+    crosshair_->SetFullImageRect();
+    crosshair_->SetBlendMode(BLEND_ALPHA);
     crosshair_->SetAlignment(HA_CENTER, VA_CENTER);
-    crosshair_->SetTextAlignment(HA_CENTER);
-    crosshair_->SetText("  |\n--+--\n  |");
-    crosshair_->SetColor(Color(0.95f, 0.98f, 1.0f, 0.85f));
-    crosshair_->SetTextEffect(TE_SHADOW);
-    crosshair_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.85f));
+    crosshair_->SetPosition(0, 0);
+    crosshair_->SetSize(CrosshairSize, CrosshairSize);
+    crosshair_->SetColor(Color::WHITE);
+    crosshair_->SetVisible(crosshairVisible_);
+
+    // Matching 33x33 diagonal X hitmarker flashing white on hit or bright red on kill.
+    hitmarkerTexture_ = MakeShared<Texture2D>(context_);
+    hitmarkerTexture_->SetNumLevels(1);
+    hitmarkerTexture_->SetFilterMode(FILTER_NEAREST);
+    if (SharedPtr<Image> hitImage = BuildHitmarkerImage(context_))
+        hitmarkerTexture_->SetData(hitImage);
+
+    hitmarker_ = ui->GetRoot()->CreateChild<BorderImage>();
+    hitmarker_->SetTexture(hitmarkerTexture_);
+    hitmarker_->SetFullImageRect();
+    hitmarker_->SetBlendMode(BLEND_ALPHA);
+    hitmarker_->SetAlignment(HA_CENTER, VA_CENTER);
+    hitmarker_->SetPosition(0, 0);
+    hitmarker_->SetSize(CrosshairSize, CrosshairSize);
+    hitmarker_->SetColor(Color::WHITE);
+    hitmarker_->SetVisible(false);
 }
 
 void DebugOverlay::SetCrosshairVisible(bool visible)
@@ -94,6 +246,43 @@ void DebugOverlay::SetCrosshairVisible(bool visible)
     crosshairVisible_ = visible;
     if (crosshair_)
         crosshair_->SetVisible(visible);
+    if (hitmarker_)
+        hitmarker_->SetVisible(visible && hitmarkerTimer_ > 0.0f);
+}
+
+void DebugOverlay::TriggerHitmarker(bool killed)
+{
+    hitmarkerTimer_ = HitmarkerDuration;
+    hitmarkerKill_ = killed;
+    if (hitmarker_)
+    {
+        const Color color = killed ? Color(1.0f, 0.22f, 0.18f, 1.0f) : Color(1.0f, 1.0f, 1.0f, 1.0f);
+        hitmarker_->SetColor(color);
+        hitmarker_->SetVisible(crosshairVisible_);
+    }
+}
+
+void DebugOverlay::Update(float timeStep)
+{
+    if (hitmarkerTimer_ <= 0.0f)
+        return;
+
+    hitmarkerTimer_ = Max(0.0f, hitmarkerTimer_ - Max(timeStep, 0.0f));
+    if (!hitmarker_)
+        return;
+
+    if (hitmarkerTimer_ <= 0.0f || !crosshairVisible_)
+    {
+        hitmarker_->SetVisible(false);
+        return;
+    }
+
+    const float alpha = Clamp(hitmarkerTimer_ / HitmarkerDuration, 0.0f, 1.0f);
+    const Color color = hitmarkerKill_
+        ? Color(1.0f, 0.22f, 0.18f, alpha)
+        : Color(1.0f, 1.0f, 1.0f, alpha);
+    hitmarker_->SetColor(color);
+    hitmarker_->SetVisible(true);
 }
 
 void DebugOverlay::Toggle()

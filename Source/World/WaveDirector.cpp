@@ -8,6 +8,7 @@
 #include <Urho3D/Scene/Node.h>
 #include <Urho3D/Scene/Scene.h>
 
+#include "Audio/SoundManager.h"
 #include "Core/MaterialLibrary.h"
 #include "World/Enemy.h"
 #include "World/LevelDesc.h"
@@ -48,6 +49,9 @@ void WaveDirector::Setup(Scene* scene, Node* generator, const ea::vector<EnemyPa
     elapsed_ = 0.0f;
     liveEnemies_ = 0;
     diagnosticTimer_ = 5.0f;
+    doomCountdown_ = doomDelayAfterLast_;
+    doomWaveTriggered_ = false;
+    doomWaveActive_ = false;
 
     states_.clear();
     unsigned ordinal = 0;
@@ -65,6 +69,107 @@ void WaveDirector::Setup(Scene* scene, Node* generator, const ea::vector<EnemyPa
         }
         states_.push_back(state);
     }
+}
+
+void WaveDirector::SetDoomWaveEnabled(bool enabled, float delayAfterLastWave)
+{
+    doomEnabled_ = enabled;
+    doomDelayAfterLast_ = Max(0.0f, delayAfterLastWave);
+    doomCountdown_ = doomDelayAfterLast_;
+}
+
+void WaveDirector::SkipToNextWave()
+{
+    if (complete_)
+        return;
+
+    float earliest = M_LARGE_VALUE;
+    for (unsigned i = 0; i < states_.size(); ++i)
+    {
+        if (!states_[i].started_ && schedule_.waves_[i].at_ < earliest)
+            earliest = schedule_.waves_[i].at_;
+    }
+
+    if (earliest < M_LARGE_VALUE)
+    {
+        elapsed_ = Max(elapsed_, earliest);
+        URHO3D_LOGINFO("WaveDirector: skipped clock to {:.1f}s", elapsed_);
+        return;
+    }
+
+    if (doomEnabled_ && !doomWaveTriggered_)
+        TriggerDoomWave();
+}
+
+void WaveDirector::TriggerDoomWave()
+{
+    if (doomWaveTriggered_ || !scene_)
+        return;
+
+    doomWaveTriggered_ = true;
+    doomWaveActive_ = true;
+
+    URHO3D_LOGINFO("DOOM WAVE — THE BOSS MARCHES ON YOUR BASE!");
+    if (auto* sounds = GetSubsystem<SoundManager>())
+        sounds->Play2D("wave_horn", 0.90f, 0.82f);
+
+    // Choose the central ("north") full valley route for the Boss Doom March.
+    ea::vector<Vector3> bossRoute;
+    if (!paths_.empty())
+    {
+        unsigned bestPath = 0;
+        for (unsigned i = 0; i < paths_.size(); ++i)
+        {
+            if (paths_[i].direction_ == "north")
+            {
+                bestPath = i;
+                break;
+            }
+        }
+        bossRoute = !paths_[bestPath].fullRoute_.empty() ? paths_[bestPath].fullRoute_ : paths_[bestPath].route_;
+    }
+
+    // Switch any live Boss in the scene to march straight down the central valley to Home Base A.
+    ea::vector<Node*> enemies;
+    scene_->GetChildrenWithComponent(enemies, Enemy::GetTypeStatic(), true);
+    for (Node* enemyNode : enemies)
+    {
+        auto* enemy = enemyNode ? enemyNode->GetComponent<Enemy>() : nullptr;
+        if (enemy && enemy->IsAlive() && enemy->GetKind() == EnemyKind::Boss)
+        {
+            enemy->SwitchToDoomMarch(bossRoute, generator_);
+            URHO3D_LOGINFO("Boss switched to Doom March ({} waypoints)", bossRoute.size());
+        }
+    }
+
+    // Spawn the massive final siege escort (8 Rookies, 4 Elites, 3 Heavies) across approaches.
+    if (!paths_.empty())
+    {
+        for (int i = 0; i < 8; ++i)
+            SpawnOne(static_cast<unsigned>(i) % paths_.size(), "mixed", "", i);
+        for (int i = 0; i < 4; ++i)
+            SpawnOne(static_cast<unsigned>(i) % paths_.size(), "spinfusor", "elite", i);
+        for (int i = 0; i < 3; ++i)
+            SpawnOne(static_cast<unsigned>(i) % paths_.size(), "heavy", "heavy", i);
+    }
+
+    if (onDoomWave)
+        onDoomWave();
+}
+
+float WaveDirector::GetNextWaveCountdown() const
+{
+    if (complete_)
+        return -1.0f;
+
+    const float next = GetTimeToNextWave();
+    if (next >= 0.0f)
+        return next;
+
+    if (doomEnabled_ && !doomWaveTriggered_)
+        return allSpawned_ ? Max(0.0f, doomCountdown_) : doomDelayAfterLast_;
+
+    return -1.0f;
 }
 
 unsigned WaveDirector::ResolvePath(unsigned ordinal, const ea::string& from) const
@@ -167,8 +272,13 @@ void WaveDirector::Update(float timeStep)
             }
 
             URHO3D_LOGINFO("Wave {} of {} — {} ({} enemies)", i + 1, total, directions.c_str(), enemyCount);
-            if (wave.announce_ && onWaveStarted)
-                onWaveStarted(directions, i + 1, total);
+            if (wave.announce_)
+            {
+                if (auto* sounds = GetSubsystem<SoundManager>())
+                    sounds->Play2D("wave_horn", 0.85f);
+                if (onWaveStarted)
+                    onWaveStarted(directions, i + 1, total);
+            }
         }
 
         for (unsigned g = 0; g < state.smallWaves_.size(); ++g)
@@ -189,7 +299,14 @@ void WaveDirector::Update(float timeStep)
     allSpawned_ = allDone;
 
     liveEnemies_ = CountLiveEnemies();
-    if (allSpawned_ && liveEnemies_ == 0)
+    if (allSpawned_ && doomEnabled_ && !doomWaveTriggered_)
+    {
+        doomCountdown_ -= timeStep;
+        if (doomCountdown_ <= 0.0f)
+            TriggerDoomWave();
+    }
+
+    if (allSpawned_ && liveEnemies_ == 0 && !doomEnabled_)
     {
         complete_ = true;
         URHO3D_LOGINFO("All {} waves cleared", total);
@@ -316,6 +433,9 @@ void WaveDirector::ReportProgress() const
 ea::vector<EnemyPath> BuildEnemyPaths(const LevelDesc& level, float spawnDistance)
 {
     ea::vector<EnemyPath> paths;
+    const Vector2 baseAnchor = level.hasBaseZone_
+        ? Vector2(level.baseZone_.centre_.x_, level.baseZone_.centre_.z_)
+        : Vector2::ZERO;
 
     for (const TerrainDesc& terrain : level.terrains_)
     {
@@ -326,12 +446,12 @@ ea::vector<EnemyPath> BuildEnemyPaths(const LevelDesc& level, float spawnDistanc
 
             // The authored road runs gate-first: points_.front() is just outside the gate and the
             // rest runs out to the map edge. The spawn centre is the point nearest the requested
-            // distance; a wave appears in the open around it rather than at the edge of the map.
+            // distance from the Home Base anchor (or origin when no defenseBase is present).
             unsigned spawnIndex = 0;
             float best = M_LARGE_VALUE;
             for (unsigned i = 0; i < road.points_.size(); ++i)
             {
-                const float difference = Abs(road.points_[i].Length() - spawnDistance);
+                const float difference = Abs((road.points_[i] - baseAnchor).Length() - spawnDistance);
                 if (difference < best)
                 {
                     best = difference;
@@ -347,23 +467,36 @@ ea::vector<EnemyPath> BuildEnemyPaths(const LevelDesc& level, float spawnDistanc
             for (const Vector2& point : road.approach_)
                 path.route_.push_back(Vector3(point.x_, 0.0f, point.y_));
 
+            // Full road from outer edge down to the generator (used by Boss Doom March).
+            for (unsigned i = static_cast<unsigned>(road.points_.size()); i > 0; --i)
+                path.fullRoute_.push_back(Vector3(road.points_[i - 1].x_, 0.0f, road.points_[i - 1].y_));
+            for (const Vector2& point : road.approach_)
+                path.fullRoute_.push_back(Vector3(point.x_, 0.0f, point.y_));
+
             path.spawnCentre_ = Vector3(road.points_[spawnIndex].x_, 0.0f, road.points_[spawnIndex].y_);
 
             // The spawn area's forward axis points down the road at the base.
             const Vector3 inward = path.route_.front() - path.spawnCentre_;
+            const Vector3 toBase = Vector3(baseAnchor.x_, 0.0f, baseAnchor.y_) - path.spawnCentre_;
             path.spawnForward_ = inward.LengthSquared() > M_EPSILON ? inward.Normalized()
-                                                                    : (-path.spawnCentre_).Normalized();
+                                                                    : toBase.Normalized();
             path.spawnForward_.y_ = 0.0f;
             path.spawnForward_.Normalize();
 
-            // +z is north and +x is east. That matches the minimap, which looks straight down with
-            // the world's +x to the right and +z up the screen, so "north" on the alert is up on the
-            // map and "east" is right. Getting this backwards makes the alerts worse than useless.
-            const Vector2 outer = road.points_[spawnIndex];
-            if (Abs(outer.x_) >= Abs(outer.y_))
-                path.direction_ = outer.x_ >= 0.0f ? "east" : "west";
+            // +z is north and +x is east. Allow explicit RoadDesc::direction_ override first,
+            // otherwise classify relative to baseAnchor.
+            if (!road.direction_.empty())
+            {
+                path.direction_ = road.direction_;
+            }
             else
-                path.direction_ = outer.y_ >= 0.0f ? "north" : "south";
+            {
+                const Vector2 rel = road.points_[spawnIndex] - baseAnchor;
+                if (Abs(rel.x_) >= Abs(rel.y_))
+                    path.direction_ = rel.x_ >= 0.0f ? "east" : "west";
+                else
+                    path.direction_ = rel.y_ >= 0.0f ? "north" : "south";
+            }
 
             paths.push_back(path);
         }

@@ -24,6 +24,13 @@ namespace Nr
 
 using namespace Urho3D;
 
+/// Raised when an explosion spawns in the scene.
+URHO3D_EVENT(E_EXPLOSION, Explosion)
+{
+    URHO3D_PARAM(P_POSITION, Position); // Vector3
+    URHO3D_PARAM(P_RADIUS, Radius);     // float
+}
+
 /// A blast drawn as a bright core inside an expanding, fading shell. Self-deleting.
 class ExplosionEffect : public LogicComponent
 {

@@ -1,115 +1,300 @@
 {
-  "name": "Defense Prototype",
-  "description": "Development prototype of the base-defense mode. One walled, roofed compound with a central hall and a canopy over its roof hole, sitting in a central basin surrounded by large skiable hills, with four curved low road valleys carved through the hills like a Phillips screw. Big waves of enemies march in down the valleys, fight the player, and attack the generator: hold for every wave to win, lose the generator to lose. The turrets on the walls can be manned, and the map edge is an invisible barrier.",
+  "name": "Nations Revenge — Valley Front",
+  "description": "1x2 rectangular battleground (1280 x 2560 m) with Home Base A at the South basin, Enemy Main Stronghold B and Boss on the North plateau, sweeping skiable valleys with higher-frequency hill detail, five two-layer flank outposts, six perimeter turret sockets, safe South respawn room, and timed siege waves.",
 
-  "spawn": { "position": [0, 4, -10], "yaw": 0 },
+  "spawn": { "position": [0, 1.5, -906], "yaw": 0 },
 
   "sun": { "direction": [0.32, -0.86, 0.40], "brightness": 1.30, "shadows": true },
   "ambient": [0.36, 0.40, 0.48],
-  "fog": { "color": [0.58, 0.68, 0.82], "start": 900, "end": 4000 },
+  "fog": { "color": [0.58, 0.68, 0.82], "start": 1200, "end": 4200 },
 
   "terrain": {
     "name": "BaseTerrain",
-    "position": [-768, 1, -768],
+    "position": [-640, 1, -1280],
     "size": 256,
-    "spacing": 6,
-    "amplitude": 110,
-    "hillFloor": 10,
+    "sizeZ": 512,
+    "spacing": 5.0,
+    "amplitude": 115,
+    "hillFloor": 12,
     "octaves": 3,
-    "frequency": 5.2,
-    "seed": 7,
+    "frequency": 4.5,
+    "seed": 19,
+    "detailAmplitude": 10.0,
+    "detailOctaves": 3,
+    "detailFrequency": 14.0,
     "material": "terrain",
 
-    "pad": { "position": [0, 0], "size": [220, 190], "height": 1.0, "blend": 220 },
+    "pads": [
+      { "position": [0, -880], "size": [240, 220], "height": 1.0, "blend": 240 },
+      { "position": [0, 880], "size": [180, 160], "height": 12.0, "blend": 200 }
+    ],
 
     "roads": [
       {
-        "points": [[95.0, 0.0], [160.9, 2.7], [226.8, 11.3], [292.7, 23.1], [358.6, 32.9], [424.5, 34.3], [490.5, 22.4], [556.4, -4.2], [622.3, -42.1], [688.2, -83.3], [754.1, -116.7], [820.0, -130.6]],
-        "approach": [[18, 0], [0, 4]],
-        "flatWidth": 24,
-        "width": 175,
+        "direction": "north",
+        "points": [
+          [0, -790], [18, -640], [34, -460], [14, -260], [-22, -60],
+          [-34, 150], [-10, 360], [24, 560], [12, 710], [0, 795]
+        ],
+        "approach": [[0, -830], [0, -856], [0, -870]],
+        "flatWidth": 28,
+        "width": 170,
         "floorStart": 1.0,
-        "floorEnd": 15.0
+        "floorEnd": 12.0
       },
       {
-        "points": [[-95.0, 0.0], [-160.9, -1.3], [-226.8, -8.6], [-292.7, -21.1], [-358.6, -34.5], [-424.5, -42.1], [-490.5, -37.7], [-556.4, -17.6], [-622.3, 17.4], [-688.2, 61.7], [-754.1, 105.0], [-820.0, 134.9]],
-        "approach": [[-18, 0], [0, 4]],
+        "direction": "west",
+        "points": [
+          [-100, -880], [-240, -740], [-340, -560], [-400, -340], [-420, -100],
+          [-430, 140], [-380, 380], [-300, 580], [-180, 760], [-75, 830]
+        ],
+        "approach": [[-45, -880], [-22, -880], [0, -870]],
         "flatWidth": 24,
-        "width": 175,
+        "width": 165,
         "floorStart": 1.0,
-        "floorEnd": 15.0
+        "floorEnd": 14.0
       },
       {
-        "points": [[0.0, -80.0], [1.8, -147.3], [9.6, -214.5], [22.0, -281.8], [34.3, -349.1], [39.9, -416.4], [32.9, -483.6], [10.4, -550.9], [-25.9, -618.2], [-69.6, -685.5], [-110.0, -752.7], [-134.8, -820.0]],
-        "approach": [[0, -45], [30, -30], [30, 0], [18, 0], [0, 4]],
+        "direction": "east",
+        "points": [
+          [100, -880], [240, -740], [340, -520], [390, -280], [420, -40],
+          [410, 180], [350, 420], [250, 640], [140, 790], [75, 830]
+        ],
+        "approach": [[45, -880], [22, -880], [0, -870]],
         "flatWidth": 24,
-        "width": 175,
+        "width": 165,
         "floorStart": 1.0,
-        "floorEnd": 15.0
-      },
-      {
-        "points": [[0.0, 80.0], [-3.4, 147.3], [-12.3, 214.5], [-23.4, 281.8], [-31.0, 349.1], [-29.2, 416.4], [-13.9, 483.6], [15.1, 550.9], [53.1, 618.2], [91.4, 685.5], [118.6, 752.7], [124.0, 820.0]],
-        "approach": [[0, 45], [30, 30], [30, 0], [18, 0], [0, 4]],
-        "flatWidth": 24,
-        "width": 175,
-        "floorStart": 1.0,
-        "floorEnd": 15.0
+        "floorEnd": 14.0
       }
     ]
   },
 
   "defenseBase": {
-    "position": [0, 0, 0],
+    "position": [0, 0, -880],
     "ground": 1.0,
     "foundation": 16,
     "courtyard": {
-      "size": [190, 160],
-      "wallHeight": 10,
-      "wallThickness": 3,
-      "gateWidth": 16,
+      "size": [200, 180],
+      "wallHeight": 11,
+      "wallThickness": 3.5,
+      "gateWidth": 20,
+      "southGate": false,
       "material": "tower"
     },
     "building": {
-      "size": [40, 32],
-      "wallHeight": 9,
+      "size": [44, 36],
+      "wallHeight": 10,
       "wallThickness": 2,
       "doorWidth": 14,
+      "northDoorWidth": 14,
+      "southDoorWidth": 8,
       "doorHeight": 7,
       "roofThickness": 1.5,
       "roofHole": 12,
-      "canopy": { "size": 16, "height": 5, "thickness": 1.5, "pillar": 1.5 },
+      "canopy": { "size": 18, "height": 5, "thickness": 1.5, "pillar": 1.5 },
       "material": "structure",
       "ceilingMaterial": "tower"
     },
     "turrets": ["east", "west"]
   },
 
-  "generator": { "name": "Generator", "position": [0, 5, 10], "size": [5, 5, 5], "health": 4000 },
+  "respawnRoom": {
+    "center": [0, 1, -905],
+    "size": [18, 7, 14],
+    "doorWidth": 8.0
+  },
 
-  "waveDefaults": { "stagger": 0.6, "spawnDistance": 330, "spawnSpread": 30 },
+  "generator": {
+    "name": "Generator",
+    "position": [0, 5.0, -870],
+    "size": [5.5, 5.5, 5.5],
+    "health": 8000
+  },
+
+  "turretSockets": [
+    { "name": "SocketNorthWest", "position": [-52, 1, -792], "yaw": 0 },
+    { "name": "SocketNorthEast", "position": [52, 1, -792], "yaw": 0 },
+    { "name": "SocketWest", "position": [-92, 1, -840], "yaw": -90 },
+    { "name": "SocketEast", "position": [92, 1, -840], "yaw": 90 },
+    { "name": "SocketCoreWest", "position": [-48, 1, -920], "yaw": -45 },
+    { "name": "SocketCoreEast", "position": [48, 1, -920], "yaw": 45 }
+  ],
+
+  "stronghold": {
+    "name": "EnemyStronghold",
+    "corePosition": [0, 16, 905],
+    "coreHealth": 3500,
+    "bossPosition": [0, 13, 860],
+    "bossHealth": 2600,
+    "garrisonCount": 5
+  },
+
+  "outposts": [
+    {
+      "name": "OutpostW1",
+      "tier": 1,
+      "category": "TurretBlueprint",
+      "center": [-340, 26, -340],
+      "yaw": 65,
+      "outerPos": [-275, 22, -370],
+      "outerHealth": 180,
+      "outerCredits": 140,
+      "innerPos": [-340, 26, -340],
+      "innerHealth": 520,
+      "innerCredits": 320,
+      "defenderCount": 3,
+      "hasOuter": true
+    },
+    {
+      "name": "OutpostE1",
+      "tier": 1,
+      "category": "SupportModule",
+      "center": [340, 28, -280],
+      "yaw": -65,
+      "outerPos": [275, 24, -310],
+      "outerHealth": 180,
+      "outerCredits": 140,
+      "innerPos": [340, 28, -280],
+      "innerHealth": 520,
+      "innerCredits": 320,
+      "defenderCount": 3,
+      "hasOuter": true
+    },
+    {
+      "name": "OutpostW2",
+      "tier": 2,
+      "category": "WeaponsVault",
+      "center": [-390, 42, 140],
+      "yaw": 90,
+      "outerPos": [-320, 34, 110],
+      "outerHealth": 230,
+      "outerCredits": 170,
+      "innerPos": [-390, 42, 140],
+      "innerHealth": 720,
+      "innerCredits": 420,
+      "defenderCount": 4,
+      "hasOuter": true
+    },
+    {
+      "name": "OutpostE2",
+      "tier": 2,
+      "category": "SuitLab",
+      "center": [380, 38, 180],
+      "yaw": -90,
+      "outerPos": [315, 32, 145],
+      "outerHealth": 230,
+      "outerCredits": 170,
+      "innerPos": [380, 38, 180],
+      "innerHealth": 720,
+      "innerCredits": 420,
+      "defenderCount": 4,
+      "hasOuter": true
+    },
+    {
+      "name": "OutpostN3",
+      "tier": 3,
+      "category": "TurretBlueprint",
+      "center": [-340, 52, 620],
+      "yaw": 115,
+      "outerPos": [-270, 44, 585],
+      "outerHealth": 280,
+      "outerCredits": 200,
+      "innerPos": [-340, 52, 620],
+      "innerHealth": 950,
+      "innerCredits": 550,
+      "defenderCount": 5,
+      "hasOuter": true
+    }
+  ],
+
+  "waveDefaults": { "stagger": 0.6, "spawnDistance": 520, "spawnSpread": 28 },
+  "doomWaveDelay": 150,
 
   "waves": [
-    { "at": 0,   "smallWaves": [ { "from": "east",  "count": 3 }, { "from": "west",  "count": 3 } ] },
-    { "at": 65,  "smallWaves": [ { "from": "south", "count": 4, "weapon": "chaingun" }, { "from": "north", "count": 3, "weapon": "grenade" } ] },
-    { "at": 120, "smallWaves": [ { "from": "east",  "count": 2, "type": "elite" }, { "from": "west",  "count": 2, "type": "elite" }, { "from": "south", "count": 3 } ] },
-    { "at": 160, "smallWaves": [ { "from": "north", "count": 1, "type": "heavy" }, { "from": "east",  "count": 4, "weapon": "grenade" } ] },
-    { "at": 210, "smallWaves": [ { "from": "west",  "count": 3, "type": "elite" }, { "from": "south", "count": 4 } ] },
-    { "at": 255, "smallWaves": [ { "from": "east",  "count": 1, "type": "heavy" }, { "from": "west",  "count": 1, "type": "heavy" }, { "from": "south", "count": 3, "type": "elite" }, { "from": "north", "count": 3, "weapon": "grenade" } ] }
+    {
+      "at": 20,
+      "smallWaves": [
+        { "from": "north", "count": 4, "weapon": "mixed" },
+        { "from": "west", "count": 2, "weapon": "chaingun" }
+      ]
+    },
+    {
+      "at": 95,
+      "smallWaves": [
+        { "from": "north", "count": 3, "weapon": "mixed" },
+        { "from": "north", "count": 1, "type": "elite" },
+        { "from": "east", "count": 2, "weapon": "grenade" }
+      ]
+    },
+    {
+      "at": 255,
+      "smallWaves": [
+        { "from": "north", "count": 3, "weapon": "mixed" },
+        { "from": "north", "count": 1, "type": "elite" },
+        { "from": "west", "count": 2, "weapon": "chaingun" },
+        { "from": "west", "count": 1, "type": "heavy" },
+        { "from": "east", "count": 1, "weapon": "grenade" },
+        { "from": "east", "count": 1, "type": "elite" }
+      ]
+    },
+    {
+      "at": 435,
+      "smallWaves": [
+        { "from": "north", "count": 4, "weapon": "mixed" },
+        { "from": "north", "count": 1, "type": "elite" },
+        { "from": "north", "count": 1, "type": "heavy" },
+        { "from": "west", "count": 2, "weapon": "grenade" },
+        { "from": "west", "count": 1, "type": "elite" },
+        { "from": "west", "count": 1, "type": "heavy" },
+        { "from": "east", "count": 2, "weapon": "chaingun" },
+        { "from": "east", "count": 1, "type": "elite" }
+      ]
+    },
+    {
+      "at": 615,
+      "smallWaves": [
+        { "from": "north", "count": 4, "weapon": "mixed" },
+        { "from": "north", "count": 2, "type": "elite" },
+        { "from": "north", "count": 1, "type": "heavy" },
+        { "from": "west", "count": 2, "weapon": "grenade" },
+        { "from": "west", "count": 1, "type": "elite" },
+        { "from": "west", "count": 1, "type": "heavy" },
+        { "from": "east", "count": 2, "weapon": "mixed" },
+        { "from": "east", "count": 1, "type": "elite" },
+        { "from": "east", "count": 1, "type": "heavy" }
+      ]
+    }
   ],
 
   "boxes": [
-    { "name": "GeneratorPedestal", "material": "tower", "position": [0, 0, 10], "size": [9, 5, 9] },
-    { "name": "Console", "material": "accent", "position": [13, 1.7, 12], "size": [2.5, 1.4, 1.2] },
-    { "name": "CrateA", "material": "structure", "position": [-15, 2.5, -11], "size": [3, 3, 3] },
-    { "name": "CrateB", "material": "structure", "position": [-15, 5.5, -11], "size": [3, 3, 3] },
+    { "name": "GeneratorPedestal", "material": "tower", "position": [0, 0, -870], "size": [10, 5, 10] },
+    { "name": "Console", "material": "accent", "position": [14, 1.7, -866], "size": [2.5, 1.4, 1.2] },
+    { "name": "CrateA", "material": "structure", "position": [-16, 2.5, -888], "size": [3, 3, 3] },
+    { "name": "CrateB", "material": "structure", "position": [-16, 5.5, -888], "size": [3, 3, 3] },
 
-    { "name": "BoundNorth", "position": [0, 1500, -760], "size": [1600, 6000, 40], "visible": false },
-    { "name": "BoundSouth", "position": [0, 1500, 760], "size": [1600, 6000, 40], "visible": false },
-    { "name": "BoundEast", "position": [760, 1500, 0], "size": [40, 6000, 1600], "visible": false },
-    { "name": "BoundWest", "position": [-760, 1500, 0], "size": [40, 6000, 1600], "visible": false }
+    { "name": "StrongholdWallSouthW", "material": "tower", "position": [-43.5, 15, 815], "size": [63, 18, 3.5] },
+    { "name": "StrongholdWallSouthE", "material": "tower", "position": [43.5, 15, 815], "size": [63, 18, 3.5] },
+    { "name": "StrongholdWallNorth", "material": "tower", "position": [0, 15, 945], "size": [154, 18, 3.5] },
+    { "name": "StrongholdWallWest", "material": "tower", "position": [-75, 15, 880], "size": [3.5, 18, 130] },
+    { "name": "StrongholdWallEast", "material": "tower", "position": [75, 15, 880], "size": [3.5, 18, 130] },
+    { "name": "StrongholdBastionSW", "material": "tower", "position": [-75, 18, 815], "size": [10, 24, 10] },
+    { "name": "StrongholdBastionSE", "material": "tower", "position": [75, 18, 815], "size": [10, 24, 10] },
+    { "name": "StrongholdBastionNW", "material": "tower", "position": [-75, 18, 945], "size": [10, 24, 10] },
+    { "name": "StrongholdBastionNE", "material": "tower", "position": [75, 18, 945], "size": [10, 24, 10] },
+    { "name": "StrongholdRampWest", "material": "ramp", "position": [-90, 14.5, 875], "size": [18, 2, 26], "rotation": [0, 0, -28] },
+    { "name": "StrongholdRampEast", "material": "ramp", "position": [90, 14.5, 875], "size": [18, 2, 26], "rotation": [0, 0, 28] },
+    { "name": "StrongholdCorePlinth", "material": "structure", "position": [0, 12.0, 905], "size": [14, 3.0, 14] },
+    { "name": "StrongholdSanctumPillarW", "material": "tower", "position": [-12, 19, 905], "size": [3, 14, 3] },
+    { "name": "StrongholdSanctumPillarE", "material": "tower", "position": [12, 19, 905], "size": [3, 14, 3] },
+
+    { "name": "BoundNorth", "position": [0, 1500, 1270], "size": [1320, 6000, 40], "visible": false },
+    { "name": "BoundSouth", "position": [0, 1500, -1270], "size": [1320, 6000, 40], "visible": false },
+    { "name": "BoundEast", "position": [630, 1500, 0], "size": [40, 6000, 2600], "visible": false },
+    { "name": "BoundWest", "position": [-630, 1500, 0], "size": [40, 6000, 2600], "visible": false }
   ],
 
   "stations": [
-    { "name": "BaseArmory", "preset": "medium-trooper", "position": [-12, 1, 9], "radius": 3.5 }
+    { "name": "BaseArmoryInner", "preset": "medium-trooper", "position": [-6, 1, -902], "radius": 3.0 },
+    { "name": "BaseArmoryOuter", "preset": "medium-trooper", "position": [16, 1, -876], "radius": 3.5 }
   ]
 }

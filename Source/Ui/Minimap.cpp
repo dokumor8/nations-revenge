@@ -25,26 +25,15 @@ namespace Nr
 namespace
 {
 
-/// The render target and the on-screen frame. Small on purpose: it is a map, not a window.
-constexpr int MapWidth = 360;
-constexpr int MapHeight = 260;
-/// How high the minimap camera sits. Inside the level's light zone: above it there is no ambient and
-/// the map comes out black.
+/// Portrait 1x2 render target and on-screen frame matching the 1x2 rectangular map.
+constexpr int MapWidth = 220;
+constexpr int MapHeight = 440;
+/// How high the minimap camera sits.
 constexpr float CameraHeight = 460.0f;
-/// How high the player's arrow floats. Above the terrain and the roofs, and with an orthographic
-/// camera straight down the height costs no accuracy: x and z land where they should.
+/// How high the player's arrow floats above terrain and structures.
 constexpr float MarkerHeight = 300.0f;
-/// How wide the arrow is drawn on the ground, in metres. A 760 m map is 260 px tall, so this is a
-/// little over twenty pixels.
-constexpr float MarkerSize = 62.0f;
-/// Turns the arrow texture onto the map's compass. The texture's apex sits at v = 0, and Plane.mdl
-/// puts v = 0 at its own +z (checked against the model's vertices: v0 is at (+0.5, 0, +0.5) with
-/// uv (1, 0) and v1 at (-0.5, 0, -0.5) with uv (0, 1)). Yaw 0 is also +z, so no correction is
-/// needed and the two agree by construction rather than by luck.
 constexpr float ArrowYawOffset = 0.0f;
 
-/// A triangle pointing up the image, on transparency. Generated rather than authored: it is a debug
-/// compass, and a 64x64 arrow does not need a file.
 SharedPtr<Image> BuildArrowImage(Context* context)
 {
     constexpr int size = 64;
@@ -106,43 +95,50 @@ Minimap::~Minimap()
         if (auto* surface = texture_->GetRenderSurface())
             surface->SetViewport(0, nullptr);
     }
+    markerWidgets_.clear();
     if (frame_)
         frame_->Remove();
 }
 
 void Minimap::Start(Scene* scene, const Vector3& centre)
 {
+    Start(scene, centre, ViewSize);
+}
+
+void Minimap::Start(Scene* scene, const Vector3& centre, float viewSize)
+{
+    if (frame_)
+        return;
+
     auto* ui = GetSubsystem<UI>();
     auto* cache = GetSubsystem<ResourceCache>();
     if (!scene || !ui || !cache)
         return;
+
+    viewSize_ = Max(viewSize, 10.0f);
+    centre_ = centre;
 
     texture_ = MakeShared<Texture2D>(context_);
     texture_->SetSize(MapWidth, MapHeight, TextureFormat::TEX_FORMAT_RGBA8_UNORM,
         TextureFlag::BindRenderTarget, 1);
     texture_->SetFilterMode(FILTER_BILINEAR);
 
-    // Straight down, north up. The tiny offset keeps the look direction off the up axis, which is
-    // the degenerate case for a look-at.
+    // Straight down, north (+Z) up.
     cameraNode_ = scene->CreateChild("MinimapCamera");
     cameraNode_->SetPosition(centre + Vector3(0.0f, CameraHeight, 0.01f));
     cameraNode_->LookAt(centre, Vector3::FORWARD);
 
     auto* camera = cameraNode_->CreateComponent<Camera>();
     camera->SetOrthographic(true);
-    camera->SetOrthoSize(ViewSize);
+    camera->SetOrthoSize(viewSize_);
     camera->SetNearClip(1.0f);
     camera->SetFarClip(4000.0f);
 
-    // The scene is rendered again into the texture. The engine only updates a render-surface viewport
-    // while the texture is visible, so a hidden map costs nothing.
     auto* surface = texture_->GetRenderSurface();
     SharedPtr<Viewport> viewport = MakeShared<Viewport>(context_, scene, camera);
     if (surface)
     {
         surface->SetViewport(0, viewport);
-        // The map starts hidden: stay in manual mode until SetVisible(true) turns live updates on,
-        // so we do not re-render the whole scene into the minimap texture while TAB is not held.
         surface->SetUpdateMode(SURFACE_MANUALUPDATE);
     }
 
@@ -151,14 +147,12 @@ void Minimap::Start(Scene* scene, const Vector3& centre)
     frame_->SetSize(MapWidth, MapHeight);
     frame_->SetAlignment(HA_RIGHT, VA_TOP);
     frame_->SetPosition(-16, 16);
-    // Untinted: the map is the scene, and tinting it would be a lie about what is out there.
     frame_->SetColor(Color::WHITE);
     frame_->SetVisible(false);
 
-    centre_ = centre;
+    // Scale player arrow in world units so it reads ~18-22 px tall on the 440px minimap.
+    const float markerSize = Clamp(viewSize_ * 0.045f, 36.0f, 130.0f);
 
-    // The player's arrow. Drawn into the scene so it can point anywhere, on a view bit the player's
-    // own camera does not have.
     SharedPtr<Image> arrow = BuildArrowImage(context_);
     SharedPtr<Texture2D> arrowTexture = MakeShared<Texture2D>(context_);
     if (arrow && arrowTexture->SetData(arrow))
@@ -166,8 +160,6 @@ void Minimap::Start(Scene* scene, const Vector3& centre)
         SharedPtr<Material> material = MaterialLibrary::CreateSolid(context_, Color::WHITE, 1.0f);
         if (material)
         {
-            // The library's materials are PBR; the define has to go or it overrides the unlit
-            // technique and the arrow samples the missing-albedo checker instead.
             material->SetVertexShaderDefines("");
             material->SetPixelShaderDefines("");
             material->SetTechnique(0, cache->GetResource<Technique>("Techniques/DiffUnlitAlpha.xml"));
@@ -176,7 +168,7 @@ void Minimap::Start(Scene* scene, const Vector3& centre)
 
             markerNode_ = scene->CreateChild("MinimapMarker");
             markerNode_->SetPosition(Vector3(centre.x_, MarkerHeight, centre.z_));
-            markerNode_->SetScale(Vector3(MarkerSize, 1.0f, MarkerSize));
+            markerNode_->SetScale(Vector3(markerSize, 1.0f, markerSize));
 
             auto* model = markerNode_->CreateComponent<StaticModel>();
             model->SetModel(cache->GetResource<Model>("Models/Plane.mdl"));
@@ -187,11 +179,12 @@ void Minimap::Start(Scene* scene, const Vector3& centre)
         }
     }
 
-    // The compass. Without it "a wave from the east" is a direction the player has to work out from
-    // the terrain, which is exactly the complaint this answers.
+    // Compass labels along the 220x440 portrait edges.
     auto* font = cache->GetResource<Font>("Fonts/Anonymous Pro.ttf");
     const auto addLabel = [this, font](const ea::string& text, float x, float y, const Color& color)
     {
+        if (!font)
+            return;
         auto* label = frame_->CreateChild<Text>();
         label->SetFont(font, 14);
         label->SetText(text);
@@ -200,13 +193,88 @@ void Minimap::Start(Scene* scene, const Vector3& centre)
         label->SetTextEffect(TE_SHADOW);
         label->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
     };
-    const Color edge(1.0f, 1.0f, 1.0f, 0.75f);
-    addLabel("N", MapWidth * 0.5f - 5.0f, 2.0f, edge);
-    addLabel("S", MapWidth * 0.5f - 5.0f, MapHeight - 18.0f, edge);
-    addLabel("E", MapWidth - 18.0f, MapHeight * 0.5f - 8.0f, edge);
-    addLabel("W", 6.0f, MapHeight * 0.5f - 8.0f, edge);
+    const Color edge(1.0f, 1.0f, 1.0f, 0.78f);
+    addLabel("N", MapWidth * 0.5f - 5.0f, 3.0f, edge);
+    addLabel("S", MapWidth * 0.5f - 5.0f, MapHeight - 19.0f, edge);
+    addLabel("E", MapWidth - 16.0f, MapHeight * 0.5f - 8.0f, edge);
+    addLabel("W", 5.0f, MapHeight * 0.5f - 8.0f, edge);
 
-    URHO3D_LOGINFO("Minimap ready at ({:.0f},{:.0f}) over {:.0f} m", centre.x_, centre.z_, ViewSize);
+    RebuildMarkerWidgets();
+
+    URHO3D_LOGINFO("Minimap ready ({}x{}) at ({:.0f},{:.0f}) over {:.0f} m",
+        MapWidth, MapHeight, centre.x_, centre.z_, viewSize_);
+}
+
+void Minimap::SetMarkers(const ea::vector<MinimapMarker>& markers)
+{
+    markers_ = markers;
+    RebuildMarkerWidgets();
+}
+
+void Minimap::RebuildMarkerWidgets()
+{
+    for (UIElement* widget : markerWidgets_)
+    {
+        if (widget)
+            widget->Remove();
+    }
+    markerWidgets_.clear();
+
+    if (!frame_)
+        return;
+
+    auto* cache = GetSubsystem<ResourceCache>();
+    Font* font = cache ? cache->GetResource<Font>("Fonts/Anonymous Pro.ttf") : nullptr;
+
+    const float orthoHeight = viewSize_;
+    const float orthoWidth = viewSize_ * (static_cast<float>(MapWidth) / static_cast<float>(MapHeight));
+
+    for (const MinimapMarker& marker : markers_)
+    {
+        const float u = Clamp(0.5f + (marker.pos_.x_ - centre_.x_) / orthoWidth, 0.04f, 0.96f);
+        const float v = Clamp(0.5f - (marker.pos_.z_ - centre_.z_) / orthoHeight, 0.04f, 0.96f);
+        const int px = RoundToInt(u * static_cast<float>(MapWidth));
+        const int py = RoundToInt(v * static_cast<float>(MapHeight));
+
+        const int dotSize = marker.cleared_ ? 8 : (8 + Clamp(marker.tier_, 1, 3) * 2);
+        const int borderSize = dotSize + 2;
+
+        BorderImage* outer = frame_->CreateChild<BorderImage>();
+        outer->SetSize(borderSize, borderSize);
+        outer->SetPosition(px - borderSize / 2, py - borderSize / 2);
+        outer->SetColor(Color(0.04f, 0.05f, 0.08f, marker.cleared_ ? 0.50f : 0.92f));
+        markerWidgets_.push_back(SharedPtr<UIElement>(outer));
+
+        BorderImage* inner = outer->CreateChild<BorderImage>();
+        inner->SetSize(dotSize, dotSize);
+        inner->SetPosition(1, 1);
+        const Color fillColor = marker.cleared_
+            ? Color(marker.color_.r_ * 0.45f, marker.color_.g_ * 0.45f, marker.color_.b_ * 0.45f, 0.45f)
+            : Color(marker.color_.r_, marker.color_.g_, marker.color_.b_, 0.96f);
+        inner->SetColor(fillColor);
+
+        if (font && !marker.label_.empty())
+        {
+            Text* label = frame_->CreateChild<Text>();
+            label->SetFont(font, 9);
+            label->SetTextAlignment(HA_CENTER);
+            label->SetText(marker.label_);
+            label->SetColor(marker.cleared_
+                ? Color(0.65f, 0.70f, 0.76f, 0.55f)
+                : Color(0.95f, 0.97f, 1.0f, 0.92f));
+            label->SetTextEffect(TE_SHADOW);
+            label->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
+
+            const int textW = label->GetWidth();
+            const int textH = label->GetHeight();
+            const int labelX = Clamp(px - textW / 2, 4, Max(4, MapWidth - textW - 4));
+            const int belowY = py + borderSize / 2 + 2;
+            const int aboveY = py - borderSize / 2 - 2 - textH;
+            const int labelY = (belowY + textH <= MapHeight - 4) ? belowY : Max(4, aboveY);
+            label->SetPosition(labelX, labelY);
+            markerWidgets_.push_back(SharedPtr<UIElement>(label));
+        }
+    }
 }
 
 void Minimap::UpdateMarker(const Vector3& worldPosition, float yaw)
@@ -214,10 +282,7 @@ void Minimap::UpdateMarker(const Vector3& worldPosition, float yaw)
     if (!markerNode_)
         return;
 
-    // An orthographic camera straight down puts x and z exactly where they are, so the arrow only has
-    // to be taken there and turned. The height is out of everyone's way.
     markerNode_->SetPosition(Vector3(worldPosition.x_, MarkerHeight, worldPosition.z_));
-    // The texture points up the image; the offset turns that into the map's north.
     markerNode_->SetRotation(Quaternion(yaw + ArrowYawOffset, Vector3::UP));
 }
 
@@ -239,4 +304,3 @@ void Minimap::SetVisible(bool visible)
 }
 
 }
-

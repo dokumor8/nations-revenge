@@ -24,6 +24,8 @@
 #include <Urho3D/Resource/Image.h>
 #include <Urho3D/Scene/LogicComponent.h>
 
+#include "Audio/SoundManager.h"
+#include "Combat/BeamEffect.h"
 #include "Combat/CombatTuning.h"
 #include "Combat/Health.h"
 #include "Combat/Knockback.h"
@@ -44,8 +46,13 @@
 #include "Ui/Minimap.h"
 #include "Ui/PlayerHud.h"
 #include "Ui/StationMenu.h"
+#include "Ui/WeaponViewModel.h"
+#include "World/AutoTurret.h"
 #include "World/Enemy.h"
 #include "World/HealPack.h"
+#include "World/HealingBeacon.h"
+#include "World/Outpost.h"
+#include "World/Progression.h"
 #include "World/WeaponDrop.h"
 #include "World/Structure.h"
 #include "World/WaveDirector.h"
@@ -105,12 +112,21 @@ void Game::Start()
     EnsureRegistered<WeaponDrop>(context_);
     EnsureRegistered<WeaponHolder>(context_);
     EnsureRegistered<Turret>(context_);
+    EnsureRegistered<BeamEffect>(context_);
+    EnsureRegistered<WeaponViewModel>(context_);
+    EnsureRegistered<AutoTurret>(context_);
+    EnsureRegistered<HealingBeacon>(context_);
+    EnsureRegistered<Outpost>(context_);
 
-    // Registered as a subsystem as well as being owned here, because a projectile has to resolve its
-    // material by name and the weapon interfaces have nowhere to pass a library through. It belongs
-    // to the game rather than to a level, so it survives switching levels.
+    // Registered as subsystems so scene components (weapons, explosions, beacons, outposts, waves)
+    // can resolve materials and audio effects without passing pointers down every factory.
     materials_ = MakeShared<MaterialLibrary>(context_);
     context_->RegisterSubsystem(materials_);
+
+    soundManager_ = MakeShared<SoundManager>(context_);
+    context_->RegisterSubsystem(soundManager_);
+
+    progression_ = MakeShared<Progression>(context_);
 
     // The input source decides how the player is driven: by the keyboard, by a script when the
     // metrics harness is running, or by the simple defender bot (--bot). It outlives a level as well.
@@ -132,16 +148,21 @@ void Game::Start()
     // The menus are one object in every mode, headless included: they are state machines first and
     // screens second, and the screens are built with the rest of the HUD once there is a viewport.
     menu_ = MakeShared<StationMenu>(context_);
-    // Built here rather than only alongside the HUD: UpdateStationMenu runs before CreateOverlay in
-    // the frame, so without this the very first frame could open a menu that had no panel to show.
     if (menu_)
+    {
+        menu_->SetWeaponUnlockChecker([this](const ea::string& name)
+        {
+            return progression_ ? progression_->IsWeaponUnlocked(name) : true;
+        });
         menu_->Start();
+    }
     menuScreen_ = MakeShared<Menu>(context_);
     menuScreen_->Start();
 
     SubscribeToEvent(E_UPDATE, URHO3D_HANDLER(Game, HandleUpdate));
     SubscribeToEvent(E_KEYDOWN, URHO3D_HANDLER(Game, HandleKeyDown));
     SubscribeToEvent(E_HEALTH_DESTROYED, URHO3D_HANDLER(Game, HandleHealthDestroyed));
+    SubscribeToEvent(E_TARGET_HIT, URHO3D_HANDLER(Game, HandleTargetHit));
 
     if (!options_.screenshotPath_.empty())
         SubscribeToEvent(E_ENDFRAME, URHO3D_HANDLER(Game, HandleEndFrame));
@@ -171,6 +192,9 @@ void Game::StartLevel(const ea::string& levelPath)
     // between physics steps, which makes measuring the player's velocity from it impossible.
     physics->SetInterpolation(false);
 
+    if (progression_)
+        progression_->Reset();
+
     LoadLevel();
     if (!scene_ || title_.empty())
         return;
@@ -180,6 +204,9 @@ void Game::StartLevel(const ea::string& levelPath)
         player_->SetInputSource(input_);
 
     CreateTurrets();
+    CreateAutoTurretSockets();
+    CreateOutposts();
+    CreateStronghold();
 
     // The generator is the mission's critical structure. Looked up once, by the flag that marks it,
     // rather than by a name in the level file that could be edited out from under this.
@@ -195,19 +222,25 @@ void Game::StartLevel(const ea::string& levelPath)
         URHO3D_LOGWARNING("Level has no critical structure: there is nothing to lose");
 
     // Waves. The routes come from the level's roads, so an enemy walks the same valleys the player
-    // can see, and each route ends inside the hall by the generator. The schedule is the level
-    // file's list of waves (see WaveSchedule); a level with no schedule has nothing to win.
+    // can see, and each route ends inside the hall by the generator.
     if (generator_ && !level_.waves_.waves_.empty())
     {
         const WaveSchedule& waveSchedule = level_.waves_;
         waves_ = MakeShared<WaveDirector>(context_);
         waves_->Setup(scene_, generator_->GetNode(),
             BuildEnemyPaths(level_, waveSchedule.spawnDistance_), waveSchedule);
+        waves_->SetDoomWaveEnabled(level_.hasStronghold_, level_.doomWaveDelay_);
         waves_->onWaveStarted = [this](const ea::string& directions, int wave, int total)
         {
             Alert(Format("Enemy wave %d of %d — %s", wave, total, directions.c_str()));
         };
-        waves_->onCompleted = [this]() { WinMission(); };
+        waves_->onDoomWave = [this]()
+        {
+            Alert("DOOM WAVE — THE BOSS MARCHES ON YOUR BASE!");
+        };
+        // Legacy levels win on wave clear; Stronghold levels win when StrongholdCore + Boss fall.
+        if (!level_.hasStronghold_)
+            waves_->onCompleted = [this]() { WinMission(); };
     }
 
     // A level-inspection camera, when one was asked for. Built before the viewport first exists, so
@@ -236,22 +269,36 @@ void Game::StartLevel(const ea::string& levelPath)
     viewportCreated_ = false;
     overlayCreated_ = false;
     debugMenuOpened_ = false;
+    debugLaserFired_ = false;
+    qaTeleportIndex_ = 0;
     mission_ = MissionState::Playing;
     courtyardAlertTimer_ = 0.0f;
     baseAlertTimer_ = 0.0f;
     lastGeneratorThreshold_ = 100;
     mountedTurret_ = nullptr;
-    previousTurretUse_ = false;
     turretZoomed_ = false;
     zoomHold_ = 0.0f;
     runTime_ = 0.0f;
     playerDown_ = false;
     respawnTimer_ = 0.0f;
+    recallActive_ = false;
+    recallTimer_ = 0.0f;
+    recallCooldown_ = 0.0f;
+    healBeaconCooldown_ = 0.0f;
+    previousCycleTurret_ = false;
+    previousHealBeacon_ = false;
+    previousRecall_ = false;
     botPlayerDeaths_ = 0;
     botEnemyKills_ = 0;
 
     if (botInput_)
-        botInput_->Bind(scene_, player_, holder_, health_, repair_, generator_);
+    {
+        const Vector3 baseCenter = level_.hasBaseZone_
+            ? level_.baseZone_.centre_
+            : (generator_ ? generator_->GetNode()->GetWorldPosition() : Vector3::ZERO);
+        botInput_->Bind(scene_, player_, holder_, health_, repair_, generator_, baseCenter,
+            progression_.Get());
+    }
 
     SetMouseCaptured(true);
 
@@ -280,6 +327,9 @@ void Game::ReleaseLevel()
     if (telemetryActive_)
         StopTelemetry();
 
+    if (soundManager_)
+        soundManager_->StopLoops();
+
     metrics_.Reset();
     waves_.Reset();
     messages_.Reset();
@@ -293,17 +343,32 @@ void Game::ReleaseLevel()
     player_ = nullptr;
     health_ = nullptr;
     holder_ = nullptr;
+    viewModel_.Reset();
     repair_ = nullptr;
     generator_ = nullptr;
+    strongholdCore_.Reset();
+    strongholdBeaconNode_.Reset();
+    boss_.Reset();
+    strongholdCoreDead_ = false;
+    bossDead_ = false;
     turrets_.clear();
+    autoTurrets_.clear();
     mountedTurret_ = nullptr;
     playerDown_ = false;
     respawnTimer_ = 0.0f;
+    recallActive_ = false;
+    recallTimer_ = 0.0f;
+    recallCooldown_ = 0.0f;
+    healBeaconCooldown_ = 0.0f;
     lastHealthSeen_ = -1.0f;
 
     menuOwnsInput_ = false;
+    previousWeaponSwitch_ = false;
     previousUse_ = false;
-    usePressed_ = false;
+    previousCycleTurret_ = false;
+    previousHealBeacon_ = false;
+    previousRecall_ = false;
+    debugLaserFired_ = false;
 
     floatingCameraNode_.Reset();
     bodyNode_.Reset();
@@ -379,6 +444,8 @@ void Game::SetPaused(bool paused)
     paused_ = paused;
     if (scene_)
         scene_->SetUpdateEnabled(!paused);
+    if (soundManager_)
+        soundManager_->SetPaused(paused);
 }
 
 void Game::CreateMenuViewport()
@@ -470,6 +537,8 @@ void Game::CreatePlayer()
     repair_ = node->CreateComponent<RepairPack>();
 
     InstallStartingLoadout();
+    if (health_)
+        health_->SetMax(health_->GetMax(), true);
 }
 
 void Game::InstallStartingLoadout()
@@ -501,9 +570,7 @@ void Game::UpdateCombat()
     {
         holder_->SetTriggerHeld(false);
         const InputState& state = input_->GetLastState();
-        previousUse_ = state.use_;
         previousWeaponSwitch_ = state.weaponSwitch_;
-        usePressed_ = false;
         return;
     }
 
@@ -522,15 +589,10 @@ void Game::UpdateCombat()
     if (repair_)
         repair_->SetRequested(input.repair_);
 
-    // Edge-triggered: swap and use are actions, so a held key is one action rather than 60 a second.
+    // Edge-triggered: swap is an action, so a held key is one action rather than 60 a second.
     if (input.weaponSwitch_ && !previousWeaponSwitch_)
         holder_->SelectSlot(1u - holder_->GetActiveSlot());
     previousWeaponSwitch_ = input.weaponSwitch_;
-
-    // Recorded rather than acted on: which station the use key applies to is the menu's question, and
-    // it is asked a few lines further down the same frame, with this frame's eye position.
-    usePressed_ = input.use_ && !previousUse_;
-    previousUse_ = input.use_;
 
     // A metrics combat maneuver's scripted shot. Fired here, on the update path, for the same reason
     // the real trigger is: creating a projectile belongs in the frame, not in Bullet's own tick.
@@ -562,99 +624,173 @@ void Game::FireTestShot(const Vector3& direction)
     weapon->TryFire(context);
 }
 
-void Game::UpdateStationMenu()
+void Game::UpdateInteractions(float timeStep)
 {
-    if (!menu_ || !player_ || mountedTurret_ || playerDown_)
+    if (!input_ || !player_)
         return;
 
-    // Bot mode resupplies directly when standing in an unlocked station instead of opening the UI.
-    if (options_.bot_)
+    const InputState& state = input_->GetLastState();
+    const bool usePressed = state.use_ && !previousUse_;
+    previousUse_ = state.use_;
+
+    // 1. Mounted in a manned turret: E dismounts, look & zoom drive the turret.
+    if (mountedTurret_)
     {
-        if (usePressed_)
+        if (messages_)
+            messages_->SetPrompt("");
+
+        mountedTurret_->SetLook(player_->GetYaw(), player_->GetPitch());
+        mountedTurret_->SetTrigger(state.fire_ || options_.debugTurret_);
+
+        if (state.jetpack_ != turretZoomed_)
         {
-            ea::vector<StationCandidate> candidates;
-            CollectStationCandidates(candidates);
-            for (const StationCandidate& station : candidates)
+            zoomHold_ += timeStep;
+            if (zoomHold_ >= Tuning::TurretZoomDebounce)
             {
-                if (!station.locked_)
-                {
-                    StationResupply();
-                    break;
-                }
+                turretZoomed_ = state.jetpack_;
+                mountedTurret_->SetZoom(turretZoomed_);
+                zoomHold_ = 0.0f;
             }
         }
-        usePressed_ = false;
+        else
+        {
+            zoomHold_ = 0.0f;
+        }
+
+        if (usePressed)
+            DismountTurret();
         return;
     }
 
-    if (menu_->IsOpen())
+    // 2. Player down: no interactions allowed.
+    if (playerDown_)
     {
-        // Health is live, so the readout is refreshed every frame rather than stamped at the opening.
+        if (messages_)
+            messages_->SetPrompt("");
+        return;
+    }
+
+    // 3. Station menu open (human mode): refresh live health/weapons and handle close/apply.
+    if (menu_ && !options_.bot_ && menu_->IsOpen())
+    {
+        if (messages_)
+            messages_->SetPrompt("");
         menu_->Refresh(holder_, health_, armor_);
     }
     else
     {
-        // Recomputed every frame rather than cached on the key press: the prompt is what tells the
-        // player a station is there, and it has to go the moment they walk away or look elsewhere.
-        ea::vector<StationCandidate> candidates;
-        CollectStationCandidates(candidates);
-
         Vector3 eyePosition;
         Vector3 eyeDirection;
         GetEye(eyePosition, eyeDirection);
-        menu_->RefreshPrompt(candidates, eyePosition, eyeDirection);
 
-        // Debug: open as soon as a station is in view. A headless run cannot inject a key press, so
-        // without this the menu can only be looked at by a human with a mouse - which is how its
-        // layout came to ship with overlapping text.
-        if (options_.debugMenu_ && !debugMenuOpened_)
+        // Priority A: LoadoutStation
+        bool handledStation = false;
+        if (menu_)
         {
-            if (const StationCandidate* prompted = menu_->GetPromptedStation())
+            ea::vector<StationCandidate> candidates;
+            CollectStationCandidates(candidates);
+
+            if (options_.bot_)
             {
-                if (menu_->Open(*prompted, holder_, armor_))
+                for (const StationCandidate& station : candidates)
                 {
-                    // A station is a resupply as well as a choice: using one refills every weapon.
-                    // There is no reload, so this is the only way back to a full pool.
-                    StationResupply();
+                    if (!station.locked_)
+                    {
+                        if (usePressed)
+                            StationResupply();
+                        handledStation = true;
+                        break;
+                    }
                 }
-                debugMenuOpened_ = true;
+            }
+            else
+            {
+                const StationCandidate* prompted = menu_->RefreshPrompt(candidates, eyePosition, eyeDirection);
+                if (options_.debugMenu_ && !debugMenuOpened_ && prompted)
+                {
+                    if (menu_->Open(*prompted, holder_, armor_))
+                        StationResupply();
+                    debugMenuOpened_ = true;
+                }
+                if (prompted)
+                {
+                    handledStation = true;
+                    if (messages_)
+                        messages_->SetPrompt("");
+                    if (usePressed)
+                    {
+                        if (menu_->Open(*prompted, holder_, armor_))
+                            StationResupply();
+                        else
+                            URHO3D_LOGINFO("Station '{}' is offline", prompted->name_.c_str());
+                    }
+                }
             }
         }
 
-        if (usePressed_)
+        // Priority B: Manned Turret
+        if (!handledStation)
         {
-            const StationCandidate* station = menu_->GetPromptedStation();
-            // Opening is the whole of Game's part in the menu: everything from the list of weapons to
-            // the two-weapon rule is behind this call. The readout is filled in immediately rather
-            // than on the next frame, so the screen never opens on a blank health line.
-            if (station && menu_->Open(*station, holder_, armor_))
+            Turret* lookedTurret = nullptr;
+            for (Turret* turret : turrets_)
             {
-                StationResupply();
+                if (turret && turret->InReach(eyePosition) && turret->IsLookedAt(eyePosition, eyeDirection))
+                {
+                    lookedTurret = turret;
+                    break;
+                }
             }
-            else if (station)
-                URHO3D_LOGINFO("Station '{}' is offline", station->name_.c_str());
+
+            if (lookedTurret)
+            {
+                if (messages_)
+                    messages_->SetPrompt("[E] Climb into the turret");
+                if ((usePressed || options_.debugTurret_) && player_->IsOnGround())
+                    MountTurret(lookedTurret);
+            }
+            else
+            {
+                // Priority C: Physical AutoTurretSocket
+                AutoTurret* lookedSocket = nullptr;
+                for (AutoTurret* socket : autoTurrets_)
+                {
+                    if (socket && socket->InReach(eyePosition) && socket->IsLookedAt(eyePosition, eyeDirection))
+                    {
+                        lookedSocket = socket;
+                        break;
+                    }
+                }
+
+                if (lookedSocket)
+                {
+                    if (messages_ && progression_)
+                        messages_->SetPrompt(lookedSocket->GetPromptText(*progression_));
+                    if (usePressed && progression_)
+                    {
+                        ea::string msg;
+                        lookedSocket->TryInteract(*progression_, msg);
+                        if (!msg.empty())
+                            Alert(msg);
+                    }
+                }
+                else if (messages_)
+                {
+                    messages_->SetPrompt("");
+                }
+            }
         }
     }
 
-    usePressed_ = false;
+    if (!menu_ || options_.bot_)
+        return;
 
-    // One switch, wherever the change came from: the use key opening the menu, a row button
-    // confirming it, or ESC. Both directions are handled in one place so that the player's controls
-    // can never be left behind on the way out of a screen.
     const bool menuOwnsInput = menu_->IsOpen();
     if (menuOwnsInput == menuOwnsInput_)
         return;
 
     menuOwnsInput_ = menuOwnsInput;
-
-    // Movement, the trigger, the jetpack and ski all come from the input source, so switching it off
-    // is what makes the player stand still behind the menu. It goes back on unchanged.
     if (input_)
         input_->SetEnabled(!menuOwnsInput);
-
-    // The station menu's rows are clicked, so it needs the cursor back; closing it puts the mouse
-    // back in the game's hands. Both directions go through the same helper as the main and pause
-    // screens, because getting this half-right is what leaves a menu with no cursor.
     SetMouseCaptured(!menuOwnsInput);
 
     if (menuOwnsInput)
@@ -663,8 +799,6 @@ void Game::UpdateStationMenu()
         return;
     }
 
-    // The key that confirmed is still being held and the input source is about to start reading it
-    // again. Treat it as used, or the same press would walk straight back into the menu it just left.
     previousUse_ = true;
 
     Loadout chosen;
@@ -672,6 +806,113 @@ void Game::UpdateStationMenu()
         ApplyLoadout(chosen);
     else
         URHO3D_LOGINFO("Station menu closed without a change");
+}
+
+void Game::UpdateAbilities(float timeStep, bool tookDamage)
+{
+    recallCooldown_ = Max(0.0f, recallCooldown_ - timeStep);
+    healBeaconCooldown_ = Max(0.0f, healBeaconCooldown_ - timeStep);
+
+    if (!input_ || !player_)
+        return;
+
+    const InputState& state = input_->GetLastState();
+    const bool cyclePressed = state.cycleTurret_ && !previousCycleTurret_;
+    const bool beaconPressed = state.healBeacon_ && !previousHealBeacon_;
+    const bool recallPressed = state.recall_ && !previousRecall_;
+    previousCycleTurret_ = state.cycleTurret_;
+    previousHealBeacon_ = state.healBeacon_;
+    previousRecall_ = state.recall_;
+
+    const bool blocked = playerDown_ || mountedTurret_ != nullptr || (menu_ && menu_->IsOpen());
+
+    if (recallActive_)
+    {
+        if (blocked)
+        {
+            CancelRecall(false);
+        }
+        else if (tookDamage)
+        {
+            CancelRecall(true);
+        }
+        else if (recallPressed)
+        {
+            CancelRecall(false);
+            Alert("Recall cancelled");
+        }
+        else
+        {
+            recallTimer_ -= timeStep;
+            const float progress = Tuning::RecallChannelSeconds > 0.0f
+                ? Clamp(1.0f - recallTimer_ / Tuning::RecallChannelSeconds, 0.0f, 1.0f)
+                : 1.0f;
+            if (soundManager_)
+                soundManager_->SetRecallLoop(true, progress);
+
+            if (recallTimer_ <= 0.0f)
+            {
+                recallActive_ = false;
+                recallTimer_ = 0.0f;
+                recallCooldown_ = Tuning::RecallCooldownSeconds;
+                if (soundManager_)
+                {
+                    soundManager_->SetRecallLoop(false);
+                    soundManager_->Play2D("recall_complete", 0.85f);
+                }
+                player_->WarpTo(level_.spawnPosition_, level_.spawnYaw_);
+                if (health_)
+                    health_->SetSpawnProtection(Tuning::SpawnProtectionSeconds);
+                Alert("Recalled to Home Base!");
+            }
+        }
+    }
+    else if (recallPressed && !blocked)
+    {
+        if (recallCooldown_ > 0.0f)
+        {
+            Alert(Format("Recall cooling down (%.1fs)", recallCooldown_));
+        }
+        else
+        {
+            recallActive_ = true;
+            recallTimer_ = Tuning::RecallChannelSeconds;
+            if (soundManager_)
+                soundManager_->SetRecallLoop(true, 0.0f);
+        }
+    }
+
+    if (blocked)
+        return;
+
+    if (cyclePressed && progression_)
+    {
+        const TurretKind kind = progression_->CycleSelectedTurret();
+        Alert(Format("Turret kit: %s (%d Cr)", Progression::GetTurretName(kind),
+            Progression::GetTurretBuildCost(kind)));
+    }
+
+    if (beaconPressed && progression_ && scene_)
+    {
+        const Vector3 forward = Quaternion(player_->GetYaw(), Vector3::UP) * Vector3::FORWARD;
+        const Vector3 placePos = player_->GetPosition() + forward * 2.5f;
+        ea::string msg;
+        HealingBeacon::Deploy(scene_, placePos, *progression_, msg, &healBeaconCooldown_);
+        if (!msg.empty())
+            Alert(msg);
+    }
+}
+
+void Game::CancelRecall(bool interruptedByDamage)
+{
+    if (!recallActive_)
+        return;
+    recallActive_ = false;
+    recallTimer_ = 0.0f;
+    if (soundManager_)
+        soundManager_->SetRecallLoop(false);
+    if (interruptedByDamage)
+        Alert("Recall interrupted by damage!");
 }
 
 void Game::CreateTurrets()
@@ -693,79 +934,125 @@ void Game::CreateTurrets()
         URHO3D_LOGINFO("{} gun emplacements ready (E to climb in)", turrets_.size());
 }
 
-void Game::UpdateTurret(float timeStep)
+void Game::CreateAutoTurretSockets()
 {
-    if (!input_ || !player_)
+    if (!scene_)
         return;
 
-    const InputState& state = input_->GetLastState();
-    const bool usePressed = state.use_ && !previousTurretUse_;
-    previousTurretUse_ = state.use_;
-
-    if (mountedTurret_)
+    for (const TurretSocketDesc& desc : level_.turretSockets_)
     {
-        // The player's own view drives the turret: the movement controller is frozen while mounted,
-        // so the look is all it applies, and the turret reads it back from there.
-        mountedTurret_->SetLook(player_->GetYaw(), player_->GetPitch());
-        // --debug-turret also holds the trigger, so a screenshot run exercises the gun as well as
-        // the mount.
-        mountedTurret_->SetTrigger(state.fire_ || options_.debugTurret_);
+        Node* node = CreateAutoTurretSocket(scene_, desc, materials_.Get());
+        if (auto* turret = node ? node->GetComponent<AutoTurret>() : nullptr)
+            autoTurrets_.push_back(turret);
+    }
 
-        // Zoom is held, but a mouse button read under relative capture can drop for a frame; the
-        // change only lands once the button has been steady for a moment.
-        if (state.jetpack_ != turretZoomed_)
+    if (!autoTurrets_.empty())
+        URHO3D_LOGINFO("{} auto-turret sockets ready (E to build/upgrade, T to cycle kit)",
+            autoTurrets_.size());
+}
+
+void Game::CreateOutposts()
+{
+    if (!scene_)
+        return;
+
+    for (const OutpostDesc& desc : level_.outposts_)
+    {
+        Node* node = CreateOutpost(scene_, desc, progression_.Get(), materials_.Get());
+        if (auto* outpost = node ? node->GetComponent<Outpost>() : nullptr)
         {
-            zoomHold_ += timeStep;
-            if (zoomHold_ >= Tuning::TurretZoomDebounce)
+            outpost->onCleared = [this](const ea::string& message, bool blueprintUnlocked)
             {
-                turretZoomed_ = state.jetpack_;
-                mountedTurret_->SetZoom(turretZoomed_);
-                zoomHold_ = 0.0f;
-            }
+                if (!message.empty())
+                    Alert(message);
+                RefreshMinimapMarkers();
+                if (blueprintUnlocked)
+                    ReapplySuitBonuses();
+            };
+        }
+    }
+
+    if (!level_.outposts_.empty())
+        URHO3D_LOGINFO("{} two-layer enemy outposts spawned", level_.outposts_.size());
+}
+
+void Game::CreateStronghold()
+{
+    if (!scene_ || !level_.hasStronghold_)
+        return;
+
+    const StrongholdDesc& sh = level_.stronghold_;
+    Node* coreNode = CreateStrongholdCore(scene_, sh.name_, sh.corePosition_, sh.coreHealth_,
+        materials_.Get());
+    strongholdCore_ = coreNode ? coreNode->GetComponent<Structure>() : nullptr;
+    strongholdBeaconNode_ = CreateStrongholdBeacon(scene_, sh.corePosition_, materials_.Get());
+    strongholdCoreDead_ = false;
+    bossDead_ = false;
+
+    // Spawn Dreadnought Boss guarding Stronghold B.
+    EnemyDesc bossDesc;
+    bossDesc.kind_ = EnemyKind::Boss;
+    bossDesc.weapon_ = EnemyWeapon::BossCannon;
+    bossDesc.health_ = sh.bossHealth_;
+    bossDesc.speed_ = 4.2f;
+    bossDesc.sightRange_ = 130.0f;
+    bossDesc.guardRange_ = 45.0f;
+    bossDesc.heavyPatience_ = 0.5f;
+    bossDesc.guardOnly_ = true;
+
+    Node* genNode = generator_ ? generator_->GetNode() : nullptr;
+    Node* bossNode = CreateEnemy(scene_, bossDesc, { sh.bossPosition_ }, genNode,
+        materials_ ? materials_->Get("boss") : nullptr);
+    boss_ = bossNode ? bossNode->GetComponent<Enemy>() : nullptr;
+
+    // Spawn Stronghold garrison defenders around the courtyard.
+    auto* physics = scene_->GetComponent<PhysicsWorld>();
+    const int count = Max(0, sh.garrisonCount_);
+    for (int i = 0; i < count; ++i)
+    {
+        EnemyDesc ed;
+        ed.guardOnly_ = true;
+        if (i == count - 1 && count >= 3)
+        {
+            ed.kind_ = EnemyKind::Heavy;
+            ed.weapon_ = EnemyWeapon::HeavyCannon;
+            ed.health_ = 320.0f;
+            ed.speed_ = 2.6f;
+            ed.sightRange_ = 90.0f;
+        }
+        else if (i % 2 == 1)
+        {
+            ed.kind_ = EnemyKind::Elite;
+            ed.weapon_ = EnemyWeapon::Spinfusor;
+            ed.health_ = 95.0f;
+            ed.sightRange_ = 140.0f;
         }
         else
-            zoomHold_ = 0.0f;
-
-        if (usePressed)
-            DismountTurret();
-        return;
-    }
-
-    if (playerDown_ || (menu_ && menu_->IsOpen()))
-    {
-        if (messages_)
-            messages_->SetPrompt("");
-        return;
-    }
-
-    Vector3 eyePosition;
-    Vector3 eyeDirection;
-    GetEye(eyePosition, eyeDirection);
-
-    // The prompt is the answer to "is there a turret here that I can climb into": only a turret the
-    // player is both standing beside and looking at is offered, and it stops being offered the
-    // moment either is untrue.
-    Turret* looked = nullptr;
-    for (Turret* turret : turrets_)
-    {
-        if (turret && turret->InReach(eyePosition) && turret->IsLookedAt(eyePosition, eyeDirection))
         {
-            looked = turret;
-            break;
+            ed.kind_ = EnemyKind::Rookie;
+            ed.weapon_ = EnemyWeapon::Chaingun;
+            ed.health_ = 65.0f;
+            ed.sightRange_ = 95.0f;
         }
+
+        const float angle = (float)i * (2.0f * M_PI / (float)Max(count, 1));
+        const float radius = 16.0f + (float)(i % 2) * 10.0f;
+        Vector3 pos = sh.bossPosition_ + Vector3(cosf(angle) * radius, 0.0f, sinf(angle) * radius * 0.7f);
+        if (physics)
+        {
+            PhysicsRaycastResult res;
+            physics->RaycastSingle(res, Ray(Vector3(pos.x_, 300.0f, pos.z_), Vector3::DOWN), 600.0f, Layer::World);
+            if (res.body_)
+                pos.y_ = res.position_.y_;
+        }
+        Material* bodyMat = materials_
+            ? materials_->Get(ed.kind_ == EnemyKind::Rookie ? "enemyRookie" : "enemyElite")
+            : nullptr;
+        CreateEnemy(scene_, ed, { pos }, genNode, bodyMat);
     }
 
-    if (messages_)
-        messages_->SetPrompt(looked ? "E — climb into the turret" : "");
-
-    if (!looked || (!usePressed && !options_.debugTurret_))
-        return;
-
-    // From your feet only: a turret is a place you stand, not one you fly past.
-    if (!player_->IsOnGround())
-        return;
-
-    MountTurret(looked);
+    URHO3D_LOGINFO("Stronghold '{}' ready (Core {:.0f} HP, Boss {:.0f} HP, {} garrison)",
+        sh.name_.c_str(), sh.coreHealth_, sh.bossHealth_, count);
 }
 
 void Game::MountTurret(Turret* turret)
@@ -773,6 +1060,7 @@ void Game::MountTurret(Turret* turret)
     if (!turret || mountedTurret_ || !player_)
         return;
 
+    CancelRecall(false);
     mountedTurret_ = turret;
     if (messages_)
         messages_->SetPrompt("");
@@ -930,19 +1218,142 @@ void Game::ApplyLoadout(const Loadout& loadout)
     holder_->SelectSlot(0);
 
     armor_ = loadout.armor_;
+    const ArmorStats& armorStats = Loadout::GetArmorStats(loadout.armor_);
 
-    // The ceiling follows the armour at once; the health itself comes from the healing cap, so a
-    // station visit fills the bar over a few seconds rather than in one frame. At a fresh spawn the
-    // bar is already full and nothing is queued.
+    if (player_)
+    {
+        player_->SetArmorStats(armorStats);
+        if (progression_)
+            player_->SetSuitBonuses(progression_->GetEnergyMultiplier(), progression_->GetRegenMultiplier());
+    }
+
+    if (viewModel_)
+        viewModel_->SetActiveWeapon(loadout.primary_.name_);
+
+    // The ceiling follows the armour + suit module bonus at once; the health itself comes from the
+    // healing cap, so a station visit fills the bar over a few seconds rather than in one frame.
     if (health_)
     {
-        health_->SetMax(Loadout::GetArmorStats(loadout.armor_).maxHealth_, false);
+        const float bonusHp = progression_ ? progression_->GetBonusMaxHealth() : 0.0f;
+        health_->SetMaxHealth(armorStats.maxHealth_ + bonusHp, false);
         health_->AddHealing(health_->GetMax());
     }
 
     URHO3D_LOGINFO("Loadout applied: {} primary, {} secondary, {} armour",
         loadout.primary_.name_.c_str(), loadout.secondary_.name_.c_str(),
-        Loadout::GetArmorStats(loadout.armor_).name_.c_str());
+        armorStats.name_.c_str());
+}
+
+void Game::ReapplySuitBonuses()
+{
+    if (!progression_)
+        return;
+
+    const ArmorStats& armorStats = Loadout::GetArmorStats(armor_);
+    if (player_)
+    {
+        player_->SetArmorStats(armorStats);
+        player_->SetSuitBonuses(progression_->GetEnergyMultiplier(), progression_->GetRegenMultiplier());
+    }
+    if (health_)
+    {
+        const float newMax = armorStats.maxHealth_ + progression_->GetBonusMaxHealth();
+        const float gained = Max(0.0f, newMax - health_->GetMax());
+        health_->SetMaxHealth(newMax, false);
+        if (gained > 0.0f)
+            health_->Heal(gained);
+    }
+}
+
+void Game::UpdateFovKick(float timeStep)
+{
+    if (options_.headless_ || mountedTurret_ || floatingCameraNode_ || !player_)
+        return;
+
+    Node* camNode = player_->GetNode()->GetChild("Camera", false);
+    Camera* cam = camNode ? camNode->GetComponent<Camera>() : nullptr;
+    if (!cam)
+        return;
+
+    const float speed = player_->GetMeasuredHorizontalSpeed();
+    const float targetFov = 78.0f + 14.0f * Clamp((speed - 14.0f) / 42.0f, 0.0f, 1.0f);
+    cam->SetFov(Lerp(cam->GetFov(), targetFov, Clamp(8.0f * timeStep, 0.0f, 1.0f)));
+}
+
+bool Game::IsStrongholdCleared() const
+{
+    if (!level_.hasStronghold_)
+        return false;
+    const bool coreDead = strongholdCoreDead_ || !strongholdCore_ || strongholdCore_->IsDestroyed()
+        || (strongholdCore_->GetHealth() && !strongholdCore_->GetHealth()->IsAlive());
+    const bool bossDead = bossDead_ || !boss_ || !boss_->IsAlive();
+    return coreDead && bossDead;
+}
+
+void Game::RefreshMinimapMarkers()
+{
+    if (minimap_ && level_.hasStronghold_ && scene_)
+        minimap_->SetMarkers(CollectOutpostMinimapMarkers(scene_, level_, IsStrongholdCleared()));
+}
+
+void Game::CheckStrongholdVictory()
+{
+    if (!level_.hasStronghold_ || mission_ != MissionState::Playing)
+        return;
+
+    if (IsStrongholdCleared())
+        WinMission();
+}
+
+void Game::TeleportQA()
+{
+    if (!player_ || !scene_)
+        return;
+
+    struct TeleportDest
+    {
+        ea::string label_;
+        Vector3 pos_;
+        float yaw_{0.0f};
+    };
+
+    ea::vector<TeleportDest> dests;
+    for (const OutpostDesc& op : level_.outposts_)
+    {
+        const Vector3 approach = op.outerPos_ + Vector3(0.0f, 2.0f, -18.0f);
+        dests.push_back(TeleportDest{ op.name_ + " (Outer Approach)", approach, 0.0f });
+    }
+    if (level_.hasStronghold_)
+    {
+        dests.push_back(TeleportDest{
+            level_.stronghold_.name_ + " (South Breach)",
+            level_.stronghold_.bossPosition_ + Vector3(0.0f, 2.0f, -65.0f),
+            0.0f });
+    }
+    dests.push_back(TeleportDest{ "Home Base A", level_.spawnPosition_, level_.spawnYaw_ });
+
+    if (dests.empty())
+        return;
+
+    const TeleportDest& dest = dests[qaTeleportIndex_ % dests.size()];
+    ++qaTeleportIndex_;
+
+    Vector3 snapped = dest.pos_;
+    if (auto* physics = scene_->GetComponent<PhysicsWorld>())
+    {
+        PhysicsRaycastResult res;
+        physics->RaycastSingle(res, Ray(Vector3(snapped.x_, 400.0f, snapped.z_), Vector3::DOWN),
+            800.0f, Layer::World);
+        if (res.body_)
+            snapped.y_ = res.position_.y_ + 0.5f;
+    }
+
+    DismountTurret();
+    CancelRecall(false);
+    player_->WarpTo(snapped, dest.yaw_);
+    if (health_)
+        health_->SetSpawnProtection(Tuning::SpawnProtectionSeconds);
+    Alert(Format("QA [F6]: Teleported to %s", dest.label_.c_str()));
 }
 
 void Game::StationResupply()
@@ -1008,6 +1419,21 @@ void Game::CreateViewport()
     {
         camera->SetFarClip(2500.0f);
         camera->SetFov(78.0f);
+
+        if (!options_.headless_ && player_ && !viewModel_)
+        {
+            viewModel_ = cameraNode->CreateComponent<WeaponViewModel>();
+            if (viewModel_)
+            {
+                viewModel_->SetPlayerNode(player_->GetNode());
+                if (holder_)
+                {
+                    if (Weapon* active = holder_->GetWeapon(holder_->GetActiveSlot()))
+                        viewModel_->SetActiveWeapon(active->GetName());
+                }
+                viewModel_->SetVisible(!thirdPerson_ && !mountedTurret_ && !playerDown_);
+            }
+        }
     }
 
     SharedPtr<Viewport> viewport = MakeShared<Viewport>(context_, scene_, camera);
@@ -1043,9 +1469,15 @@ void Game::CreateOverlay()
     messages_ = MakeShared<HudMessages>(context_);
     messages_->Start();
 
-    // The minimap needs somewhere to be looking. A level that built a base tells us where; a level
-    // without one gets no minimap rather than one pointing at nothing.
-    if (level_.hasBaseZone_)
+    // The minimap needs somewhere to be looking. Stronghold 1x2 maps span 2600 m centred at origin
+    // with Base A, Stronghold B, and all Outpost markers; legacy levels centre on baseZone_.
+    if (level_.hasStronghold_)
+    {
+        minimap_ = MakeShared<Minimap>(context_);
+        minimap_->Start(scene_, Vector3(0.0f, 0.0f, 0.0f), 2600.0f);
+        RefreshMinimapMarkers();
+    }
+    else if (level_.hasBaseZone_)
     {
         minimap_ = MakeShared<Minimap>(context_);
         minimap_->Start(scene_, level_.baseZone_.centre_);
@@ -1078,6 +1510,9 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     if (menuScreen_)
         menuScreen_->Update();
 
+    if (soundManager_)
+        soundManager_->Update(timeStep);
+
     if (paused_)
         return;
 
@@ -1097,12 +1532,16 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     }
 
     // One log line per hit: the only evidence a headless run has that enemy fire lands at all.
+    bool tookDamageThisFrame = false;
     if (health_)
     {
         const float current = health_->GetCurrent();
         if (lastHealthSeen_ >= 0.0f && current < lastHealthSeen_)
+        {
+            tookDamageThisFrame = true;
             URHO3D_LOGINFO("Player took {:.0f} damage: {:.0f} / {:.0f} hp", lastHealthSeen_ - current,
                 current, health_->GetMax());
+        }
         lastHealthSeen_ = current;
     }
 
@@ -1118,14 +1557,9 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     // Combat runs in every mode, including headless: it is scene state, not presentation, and a
     // headless run that quietly did not fire would be a different game from the one being played.
     UpdateCombat();
-
-    // The turret and the respawn clock read the same frame of intent that combat just did.
-    UpdateTurret(timeStep);
+    UpdateAbilities(timeStep, tookDamageThisFrame);
+    UpdateInteractions(timeStep);
     UpdateRespawn(timeStep);
-
-    // After combat, because combat is what reads the use key: the menu and its prompt are then
-    // working from this frame's intent rather than the last one's.
-    UpdateStationMenu();
 
     // The wave schedule. Runs on the frame, like combat: it spawns things and starts alerts, and
     // neither is physics. The enemies themselves think on the fixed step.
@@ -1136,6 +1570,31 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     UpdateAlerts(timeStep);
     if (messages_)
         messages_->Update(timeStep);
+
+    // --debug-laser: equip Laser Rifle and fire shortly before screenshot capture so the 0.14 s
+    // beam tracer and muzzle flash are captured cleanly.
+    if (options_.debugLaser_ && !debugLaserFired_ && holder_ && player_ && player_->IsInitialized())
+    {
+        const unsigned targetFrame = options_.screenshotPath_.empty()
+            ? 2u
+            : static_cast<unsigned>(Max(1, options_.screenshotFrames_ - 3));
+        if (frameCount_ >= targetFrame)
+        {
+            const unsigned slot = holder_->GetActiveSlot();
+            holder_->SetWeapon(slot, CombatTuning::LaserRifle());
+            if (viewModel_)
+                viewModel_->SetActiveWeapon("Laser Rifle");
+            if (Weapon* laser = holder_->GetWeapon(slot))
+            {
+                WeaponContext ctx;
+                GetEye(ctx.origin_, ctx.direction_);
+                ctx.hitMask_ = Layer::World | Layer::Enemy;
+                ctx.owner_ = player_->GetNode();
+                laser->TryFire(ctx);
+            }
+            debugLaserFired_ = true;
+        }
+    }
 
     // Replay the metrics maneuvers as fast as the machine allows. The engine's own physics update
     // still runs each frame with the real timestep, so this only adds steps; every fixed step is
@@ -1168,9 +1627,17 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
                     return;
                 }
             }
+            bool ffDamage = false;
+            if (health_)
+            {
+                const float cur = health_->GetCurrent();
+                ffDamage = lastHealthSeen_ >= 0.0f && cur < lastHealthSeen_;
+                lastHealthSeen_ = cur;
+            }
             UpdateCombat();
+            UpdateAbilities(step, ffDamage);
+            UpdateInteractions(step);
             UpdateRespawn(step);
-            UpdateStationMenu();
             if (waves_ && mission_ == MissionState::Playing)
                 waves_->Update(step);
             UpdateAlerts(step);
@@ -1189,13 +1656,60 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
     if (!overlayCreated_ && viewportCreated_)
         CreateOverlay();
 
+    UpdateFovKick(timeStep);
+
+    if (soundManager_ && player_)
+    {
+        const bool activePlayer = !playerDown_ && !mountedTurret_;
+        soundManager_->UpdateMovementLoops(timeStep,
+            activePlayer && player_->IsThrusting(),
+            activePlayer && player_->IsSkiing() && player_->IsOnGround(),
+            player_->GetMeasuredHorizontalSpeed());
+    }
+
+    if (viewModel_)
+        viewModel_->SetVisible(!thirdPerson_ && !mountedTurret_ && !playerDown_ && !(menu_ && menu_->IsOpen()));
+
+    if (overlay_)
+        overlay_->Update(timeStep);
+
     if (overlay_ && player_ && hudDebug_)
     {
         overlay_->Refresh(*player_, title_, timeStep, holder_, health_, generator_, repair_);
     }
     if (playerHud_ && player_ && !hudDebug_)
     {
-        playerHud_->Refresh(health_, player_->GetEnergyFraction(), holder_);
+        HudProgressionState progState;
+        if (progression_)
+        {
+            progState.credits_ = progression_->GetCredits();
+            progState.turretKitName_ = Progression::GetTurretName(progression_->GetSelectedTurret());
+            progState.unlockedBlueprints_ = progression_->GetUnlockedCount();
+            progState.totalBlueprints_ = Progression::GetTotalCount();
+            progState.healingBeaconUnlocked_ = progression_->IsUnlocked(BlueprintId::HealingBeacon);
+        }
+        progState.healingBeaconCooldown_ = healBeaconCooldown_;
+        progState.recallActive_ = recallActive_;
+        progState.recallProgress_ = Tuning::RecallChannelSeconds > 0.0f
+            ? Clamp(1.0f - recallTimer_ / Tuning::RecallChannelSeconds, 0.0f, 1.0f)
+            : 0.0f;
+        progState.recallRemaining_ = recallTimer_;
+        progState.recallCooldown_ = recallCooldown_;
+        progState.playerDown_ = playerDown_;
+        progState.respawnRemaining_ = respawnTimer_;
+        progState.spawnProtectionRemaining_ = health_ ? health_->GetSpawnProtectionRemaining() : 0.0f;
+        if (waves_)
+        {
+            progState.currentWave_ = waves_->GetCurrentWaveNumber();
+            progState.totalWaves_ = waves_->GetTotalWaves();
+            progState.liveEnemies_ = waves_->GetLiveEnemyCount();
+            progState.nextWaveSeconds_ = waves_->GetNextWaveCountdown();
+            progState.waveInProgress_ = progState.currentWave_ > 0 && progState.liveEnemies_ > 0;
+            progState.doomWaveActive_ = waves_->IsDoomWaveActive();
+        }
+        progState.showProgression_ = level_.hasStronghold_ || !level_.turretSockets_.empty()
+            || !level_.outposts_.empty();
+        playerHud_->Refresh(health_, player_->GetEnergyFraction(), holder_, &progState);
     }
 
     UpdateEnemyBars();
@@ -1300,6 +1814,63 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
             URHO3D_LOGINFO("Generator damaged to {:.0f}%", health->GetFraction() * 100.0f);
         }
     }
+    else if (key == KEY_F5)
+    {
+        if (waves_ && mission_ == MissionState::Playing)
+        {
+            waves_->SkipToNextWave();
+            Alert("QA [F5]: Skipped to next wave");
+        }
+    }
+    else if (key == KEY_F6)
+    {
+        TeleportQA();
+    }
+    else if (key == KEY_F7)
+    {
+        if (progression_)
+        {
+            progression_->AddCredits(500);
+            ea::string unlocked;
+            if (progression_->UnlockNextLocked(nullptr, &unlocked))
+                Alert(Format("QA [F7]: +500 Cr | Unlocked %s", unlocked.c_str()));
+            else
+                Alert("QA [F7]: +500 Cr (all blueprints unlocked)");
+            ReapplySuitBonuses();
+        }
+    }
+    else if (key == KEY_F8)
+    {
+        if (mission_ == MissionState::Playing)
+        {
+            if (waves_ && !waves_->IsDoomWaveActive())
+            {
+                waves_->TriggerDoomWave();
+                Alert("QA [F8]: Boss Doom Wave triggered!");
+            }
+            else if (strongholdCore_ && strongholdCore_->GetHealth() && strongholdCore_->GetHealth()->IsAlive())
+            {
+                Health* hp = strongholdCore_->GetHealth();
+                hp->ApplyDamage(hp->GetMax() * 0.35f, player_ ? player_->GetNode() : nullptr);
+                Alert(Format("QA [F8]: Stronghold Core damaged to %.0f%%", hp->GetFraction() * 100.0f));
+            }
+        }
+    }
+}
+
+void Game::HandleTargetHit(StringHash eventType, VariantMap& eventData)
+{
+    using namespace TargetHit;
+
+    Node* attacker = static_cast<Node*>(eventData[P_ATTACKER].GetPtr());
+    if (!player_ || attacker != player_->GetNode())
+        return;
+
+    const bool killed = eventData[P_KILLED].GetBool();
+    if (overlay_)
+        overlay_->TriggerHitmarker(killed);
+    if (soundManager_)
+        soundManager_->Play2D("hitmarker", killed ? 0.85f : 0.65f, killed ? 1.15f : 1.0f);
 }
 
 void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
@@ -1310,9 +1881,34 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
     if (!node)
         return;
 
-    if (node->GetComponent<Enemy>())
+    if (Enemy* enemy = node->GetComponent<Enemy>())
     {
         ++botEnemyKills_;
+        if (progression_)
+            progression_->AddCredits(Enemy::GetKillCredits(enemy->GetKind()));
+        if (boss_ && enemy == boss_.Get())
+        {
+            bossDead_ = true;
+            Alert("Dreadnought Boss defeated!");
+            RefreshMinimapMarkers();
+            CheckStrongholdVictory();
+        }
+        return;
+    }
+
+    if (strongholdCore_ && node == strongholdCore_->GetNode())
+    {
+        strongholdCoreDead_ = true;
+        Alert("Enemy Stronghold Core destroyed!");
+        if (strongholdBeaconNode_)
+        {
+            Vector3 pos = strongholdBeaconNode_->GetWorldPosition();
+            pos.y_ = level_.stronghold_.corePosition_.y_ + 13.0f;
+            strongholdBeaconNode_->SetWorldPosition(pos);
+            strongholdBeaconNode_->SetScale(Vector3(1.2f, 34.0f, 1.2f));
+        }
+        RefreshMinimapMarkers();
+        CheckStrongholdVictory();
         return;
     }
 
@@ -1329,6 +1925,9 @@ void Game::HandleHealthDestroyed(StringHash eventType, VariantMap& eventData)
 
     // Hero-defense death: the player goes down for a few seconds and comes back at the spawn. The
     // mission carries on without them — that is the clock the waves run against.
+    CancelRecall(false);
+    if (soundManager_)
+        soundManager_->StopLoops();
     DismountTurret();
     if (menu_)
     {
@@ -1378,12 +1977,16 @@ void Game::RespawnPlayer()
             body->SetCollisionLayerAndMask(Layer::Player, Layer::World | Layer::Enemy | Layer::Projectile);
     }
     if (health_)
+    {
         health_->SetMax(health_->GetMax(), true);
+        health_->SetSpawnProtection(Tuning::SpawnProtectionSeconds);
+    }
     lastHealthSeen_ = health_ ? health_->GetCurrent() : -1.0f;
     if (input_)
         input_->SetEnabled(true);
 
-    URHO3D_LOGINFO("Respawned at the spawn");
+    URHO3D_LOGINFO("Respawned at Safe Respawn Room ({:.0f}s spawn protection)",
+        Tuning::SpawnProtectionSeconds);
 }
 
 void Game::WinMission()
@@ -1392,7 +1995,8 @@ void Game::WinMission()
         return;
 
     mission_ = MissionState::Won;
-    URHO3D_LOGINFO("Mission complete: every wave is cleared");
+    URHO3D_LOGINFO("Mission complete: {}",
+        level_.hasStronghold_ ? "Enemy Stronghold and Boss destroyed" : "every wave is cleared");
     Alert("MISSION COMPLETE");
     if (messages_)
         messages_->SetBanner("MISSION COMPLETE");
@@ -1541,6 +2145,7 @@ void Game::HandleEndFrame(StringHash eventType, VariantMap& eventData)
 
 void Game::ResetToSpawn()
 {
+    CancelRecall(false);
     DismountTurret();
     if (player_)
         player_->WarpTo(level_.spawnPosition_, level_.spawnYaw_);

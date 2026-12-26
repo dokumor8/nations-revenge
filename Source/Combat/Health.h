@@ -32,10 +32,17 @@ public:
     static void RegisterObject(Context* context);
 
     void SetMax(float maximum, bool refill = true);
+    void SetMaxHealth(float maximum, bool preserveFraction = false);
     float GetMax() const { return maximum_; }
     float GetCurrent() const { return current_; }
     float GetFraction() const { return maximum_ > 0.0f ? current_ / maximum_ : 0.0f; }
     bool IsAlive() const { return current_ > 0.0f; }
+
+    void SetInvulnerable(bool invulnerable) { invulnerable_ = invulnerable; }
+    bool IsInvulnerable() const { return invulnerable_; }
+    void SetSpawnProtection(float seconds);
+    float GetSpawnProtectionRemaining() const { return spawnProtectionRemaining_; }
+    bool IsProtected() const { return invulnerable_ || spawnProtectionRemaining_ > 0.0f; }
     /// Healing still owed to this unit. AddHealing hands out healing cap; Update converts it into
     /// real health at Tuning::HealingPerSecond.
     float GetHealingPool() const { return healingPool_; }
@@ -57,6 +64,8 @@ private:
     float maximum_{100.0f};
     float current_{100.0f};
     float healingPool_{};
+    bool invulnerable_{};
+    float spawnProtectionRemaining_{};
     ea::function<void(Node*, Node*)> onDeath_;
 };
 

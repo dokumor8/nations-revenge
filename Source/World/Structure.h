@@ -24,6 +24,7 @@ namespace Nr
 
 using namespace Urho3D;
 
+class MaterialLibrary;
 class Health;
 
 class Structure : public LogicComponent
@@ -44,6 +45,11 @@ public:
     void SetCritical(bool critical) { critical_ = critical; }
     bool IsCritical() const { return critical_; }
 
+    /// Friendly structures (Home Base generator) are healed by RepairPack and HealingBeacon;
+    /// hostile structures (Enemy Stronghold Core) are not.
+    void SetFriendly(bool friendly) { friendly_ = friendly; }
+    bool IsFriendly() const { return friendly_; }
+
     Health* GetHealth() const;
     bool IsDestroyed() const { return destroyed_; }
     /// 0..1 of maximum health, or 0 when there is no Health component.
@@ -59,12 +65,18 @@ private:
     float lastFraction_{1.0f};
     bool destroyed_{};
     bool critical_{};
+    bool friendly_{true};
 };
 
 /// Build a generator: a box with hit points and the critical flag. Position is the centre, as a
 /// level box's is.
 Node* CreateGenerator(Scene* scene, const ea::string& name, const Vector3& position,
     const Vector3& size, float health, Material* material);
+
+/// Build the Enemy Stronghold Core (North Stronghold B): uses Models/outpost_vault_core.mdl
+/// with multi-material slot 0 tinted, Layer::Enemy, and SetCritical(false) / SetFriendly(false).
+Node* CreateStrongholdCore(Scene* scene, const ea::string& name, const Vector3& position,
+    float health, MaterialLibrary* materials);
 
 }
 

@@ -69,6 +69,11 @@ struct Loadout
     /// iterates, so a weapon added to CombatTuning.h is a row on the screen by being added to that
     /// table and nowhere else: nothing that displays a weapon names one.
     static ea::vector<WeaponDesc> GetAllWeapons();
+    static ea::vector<WeaponDesc> GetWeaponRoster() { return GetAllWeapons(); }
+
+    /// Returns the blueprint key required to unlock an upgraded weapon, or empty string for
+    /// starting/base weapons.
+    static ea::string GetBlueprintForWeapon(const ea::string& name);
 };
 
 /// A place in the level where a loadout can be taken. Physical by design: the player stands in it

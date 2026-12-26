@@ -1,6 +1,7 @@
 #include "World/WeaponDrop.h"
 
 #include <Urho3D/Core/CoreEvents.h>
+#include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Model.h>
 #include <Urho3D/Graphics/StaticModel.h>
 #include <Urho3D/IO/Log.h>
@@ -180,12 +181,31 @@ Node* SpawnWeaponDrop(Scene* scene, const Vector3& position, const WeaponDesc& w
     node->SetWorldPosition(place);
 
     Node* visual = node->CreateChild("Visual");
-    visual->SetScale(Vector3::ONE * BoxSize);
     auto* model = visual->CreateComponent<StaticModel>();
     auto* cache = scene->GetContext()->GetSubsystem<ResourceCache>();
-    model->SetModel(cache->GetResource<Model>("Models/Box.mdl"));
-    if (auto* materials = scene->GetContext()->GetSubsystem<MaterialLibrary>())
-        model->SetMaterial(materials->Get(weapon.dropMaterial_.empty() ? "dropGray" : weapon.dropMaterial_));
+    auto* materials = scene->GetContext()->GetSubsystem<MaterialLibrary>();
+    Material* tint = materials ? materials->Get(weapon.dropMaterial_.empty() ? "dropGray" : weapon.dropMaterial_) : nullptr;
+
+    Model* crateMesh = cache ? cache->GetResource<Model>("Models/crate.mdl") : nullptr;
+    if (crateMesh)
+    {
+        visual->SetPosition(Vector3(0.0f, -0.34f, 0.0f));
+        visual->SetScale(Vector3::ONE * 0.72f);
+        model->SetModel(crateMesh);
+        if (tint)
+            model->SetMaterial(0, tint);
+        if (Material* m1 = cache->GetResource<Material>("Materials/crate_structure_Lit.xml"))
+            model->SetMaterial(1, m1);
+        if (Material* m2 = cache->GetResource<Material>("Materials/crate_accent_Lit.xml"))
+            model->SetMaterial(2, m2);
+    }
+    else
+    {
+        visual->SetScale(Vector3::ONE * BoxSize);
+        model->SetModel(cache ? cache->GetResource<Model>("Models/Box.mdl") : nullptr);
+        if (tint)
+            model->SetMaterial(tint);
+    }
 
     auto* drop = node->CreateComponent<WeaponDrop>();
     drop->SetDrop(weapon, ammo, requireArming);

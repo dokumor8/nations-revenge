@@ -56,6 +56,9 @@ WeaponDesc (*const weaponRoster[])() = {
     &CombatTuning::Chaingun,
     &CombatTuning::GrenadeLauncher,
     &CombatTuning::LaserRifle,
+    &CombatTuning::HeavySpinfusor,
+    &CombatTuning::StormChaingun,
+    &CombatTuning::RailLaser,
 };
 
 /// The player is the one node carrying a PlayerController: a station is level geometry and must not
@@ -118,6 +121,17 @@ ea::vector<WeaponDesc> Loadout::GetAllWeapons()
         weapons.push_back(factory());
 
     return weapons;
+}
+
+ea::string Loadout::GetBlueprintForWeapon(const ea::string& name)
+{
+    if (name == "Heavy Spinfusor")
+        return "WeaponHeavySpinfusor";
+    if (name == "Storm Chaingun")
+        return "WeaponStormChaingun";
+    if (name == "Rail Laser")
+        return "WeaponRailLaser";
+    return {};
 }
 
 LoadoutStation::LoadoutStation(Context* context)

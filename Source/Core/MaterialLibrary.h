@@ -37,6 +37,8 @@ public:
     /// Tinted clone of a stock material. The workhorse of the programmer-art look.
     static SharedPtr<Material> CreateSolid(Context* context, const Color& color, float roughness,
         float metallic = 0.0f, const Color& emissive = Color::BLACK);
+    /// Translucent unlit clone for sky beacons, energy shields, beams, and healing fields.
+    static SharedPtr<Material> CreateUnlitAlpha(Context* context, const Color& color);
 
     /// The world size one tile of the in-code ground pattern covers on a skiable surface. Every such
     /// surface tiles at this scale, so a metre of ground looks the same on a crate and on a hillside.

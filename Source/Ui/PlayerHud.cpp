@@ -1,6 +1,7 @@
 #include "Ui/PlayerHud.h"
 
-#include <EASTL/string.h>
+#include <cstdarg>
+#include <cstdio>
 
 #include <Urho3D/IO/Log.h>
 #include <Urho3D/Math/MathDefs.h>
@@ -19,6 +20,16 @@ namespace Nr
 
 namespace
 {
+
+ea::string FormatHudText(const char* format, ...)
+{
+    char buffer[256];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+    return ea::string(buffer);
+}
 
 /// Inset from the left and bottom edges. Matches the HUD's distance from the screen edge on the
 /// other panels, and stays clear of the weapon view at the centre.
@@ -52,28 +63,51 @@ const Color HealthTextColor(0.94f, 0.97f, 1.0f);
 const Color PendingHealthColor(0.28f, 0.60f, 0.32f, 0.60f);
 
 /// The weapon list, bottom right: one row per slot, the active row brighter and marked.
-constexpr int WeaponWidth = 300;
+constexpr int WeaponWidth = 350;
 constexpr int WeaponRowHeight = 22;
 constexpr int WeaponHeight = WeaponRowHeight * 2;
 constexpr int WeaponFontSize = 16;
 constexpr int WeaponMarkWidth = 4;
 constexpr int WeaponMarkHeight = 16;
+constexpr int WeaponMarkGap = 10;
 const Color WeaponActiveColor(1.0f, 1.0f, 1.0f, 0.96f);
 const Color WeaponIdleColor(0.70f, 0.76f, 0.84f, 0.55f);
 const Color WeaponEmptyColor(0.95f, 0.42f, 0.34f, 0.95f);
 const Color WeaponMarkColor(0.98f, 0.86f, 0.45f, 0.95f);
+
+/// Progression, wave, recall, and respawn colors.
+const Color CreditsColor(0.98f, 0.86f, 0.42f, 0.96f);
+const Color AbilitiesColor(0.82f, 0.90f, 0.98f, 0.92f);
+const Color ShieldColor(0.32f, 0.94f, 0.88f, 0.98f);
+const Color WaveCalmColor(0.92f, 0.96f, 1.0f, 0.95f);
+const Color WaveActiveColor(1.0f, 0.84f, 0.34f, 0.98f);
+const Color WaveDoomColor(1.0f, 0.32f, 0.24f, 0.98f);
+const Color RecallColor(0.30f, 0.90f, 1.0f, 0.96f);
+const Color RespawnColor(1.0f, 0.42f, 0.32f, 0.98f);
+
+constexpr int RecallBarWidth = 300;
+constexpr int RecallBarHeight = 10;
 
 }
 
 PlayerHud::PlayerHud(Context* context)
     : Object(context)
 {
+    progression_.showProgression_ = false;
 }
 
 PlayerHud::~PlayerHud()
 {
     if (root_)
         root_->Remove();
+    if (progRoot_)
+        progRoot_->Remove();
+    if (waveText_)
+        waveText_->Remove();
+    if (recallRoot_)
+        recallRoot_->Remove();
+    if (respawnText_)
+        respawnText_->Remove();
     if (weaponRoot_)
         weaponRoot_->Remove();
 }
@@ -149,8 +183,89 @@ void PlayerHud::Start()
     fuelFill_->SetSize(0, FuelHeight);
     fuelFill_->SetColor(FuelColor);
 
-    // Weapon list, bottom right, mirroring the bars' inset. Rows are right-aligned so the ammo
-    // numbers line up on the right edge; the active row gets a bright marker at its left end.
+    // Progression & ability status block stacked cleanly above the health bar.
+    progRoot_ = ui->GetRoot()->CreateChild<UIElement>();
+    progRoot_->SetAlignment(HA_LEFT, VA_BOTTOM);
+    progRoot_->SetPosition(Inset, -(Inset + HudHeight + 10));
+    progRoot_->SetSize(520, 64);
+
+    abilitiesText_ = progRoot_->CreateChild<Text>();
+    abilitiesText_->SetFont(font, 13);
+    abilitiesText_->SetAlignment(HA_LEFT, VA_BOTTOM);
+    abilitiesText_->SetPosition(0, 0);
+    abilitiesText_->SetColor(AbilitiesColor);
+    abilitiesText_->SetTextEffect(TE_SHADOW);
+    abilitiesText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.85f));
+
+    creditsText_ = progRoot_->CreateChild<Text>();
+    creditsText_->SetFont(font, 14);
+    creditsText_->SetAlignment(HA_LEFT, VA_BOTTOM);
+    creditsText_->SetPosition(0, -19);
+    creditsText_->SetColor(CreditsColor);
+    creditsText_->SetTextEffect(TE_SHADOW);
+    creditsText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.85f));
+
+    spawnShieldText_ = progRoot_->CreateChild<Text>();
+    spawnShieldText_->SetFont(font, 14);
+    spawnShieldText_->SetAlignment(HA_LEFT, VA_BOTTOM);
+    spawnShieldText_->SetPosition(0, -39);
+    spawnShieldText_->SetColor(ShieldColor);
+    spawnShieldText_->SetTextEffect(TE_SHADOW);
+    spawnShieldText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
+    spawnShieldText_->SetVisible(false);
+
+    // Top-centre wave countdown / status (sits cleanly above HudMessages alerts at y=48).
+    waveText_ = ui->GetRoot()->CreateChild<Text>();
+    waveText_->SetFont(font, 18);
+    waveText_->SetAlignment(HA_CENTER, VA_TOP);
+    waveText_->SetTextAlignment(HA_CENTER);
+    waveText_->SetPosition(0, 14);
+    waveText_->SetColor(WaveCalmColor);
+    waveText_->SetTextEffect(TE_SHADOW);
+    waveText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
+    waveText_->SetVisible(false);
+
+    // Recall progress bar below crosshair.
+    recallRoot_ = ui->GetRoot()->CreateChild<UIElement>();
+    recallRoot_->SetAlignment(HA_CENTER, VA_CENTER);
+    recallRoot_->SetPosition(0, 86);
+    recallRoot_->SetSize(RecallBarWidth, 36);
+    recallRoot_->SetVisible(false);
+
+    recallText_ = recallRoot_->CreateChild<Text>();
+    recallText_->SetFont(font, 15);
+    recallText_->SetAlignment(HA_CENTER, VA_TOP);
+    recallText_->SetTextAlignment(HA_CENTER);
+    recallText_->SetPosition(0, 0);
+    recallText_->SetColor(RecallColor);
+    recallText_->SetTextEffect(TE_SHADOW);
+    recallText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
+
+    recallTrack_ = recallRoot_->CreateChild<BorderImage>();
+    recallTrack_->SetAlignment(HA_LEFT, VA_BOTTOM);
+    recallTrack_->SetPosition(0, 0);
+    recallTrack_->SetSize(RecallBarWidth, RecallBarHeight);
+    recallTrack_->SetColor(TrackColor);
+
+    recallFill_ = recallTrack_->CreateChild<BorderImage>();
+    recallFill_->SetPosition(0, 0);
+    recallFill_->SetSize(0, RecallBarHeight);
+    recallFill_->SetColor(RecallColor);
+
+    // Respawn banner below crosshair (only shown while playerDown_).
+    respawnText_ = ui->GetRoot()->CreateChild<Text>();
+    respawnText_->SetFont(font, 22);
+    respawnText_->SetAlignment(HA_CENTER, VA_CENTER);
+    respawnText_->SetTextAlignment(HA_CENTER);
+    respawnText_->SetPosition(0, 72);
+    respawnText_->SetColor(RespawnColor);
+    respawnText_->SetTextEffect(TE_SHADOW);
+    respawnText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.95f));
+    respawnText_->SetVisible(false);
+
+    // Weapon list, bottom right, mirroring the bars' inset. Both the active marker and the label
+    // are right-aligned inside weaponRoot_, with the label shifted left by (WeaponMarkWidth + 10)
+    // so the bar never overlaps the weapon text.
     weaponRoot_ = ui->GetRoot()->CreateChild<UIElement>();
     weaponRoot_->SetAlignment(HA_RIGHT, VA_BOTTOM);
     weaponRoot_->SetPosition(-Inset, -Inset);
@@ -159,14 +274,16 @@ void PlayerHud::Start()
     for (int i = 0; i < 2; ++i)
     {
         weaponMark_[i] = weaponRoot_->CreateChild<BorderImage>();
+        weaponMark_[i]->SetAlignment(HA_RIGHT, VA_TOP);
         weaponMark_[i]->SetPosition(0, i * WeaponRowHeight + (WeaponRowHeight - WeaponMarkHeight) / 2);
         weaponMark_[i]->SetSize(WeaponMarkWidth, WeaponMarkHeight);
         weaponMark_[i]->SetColor(WeaponMarkColor);
 
         weaponText_[i] = weaponRoot_->CreateChild<Text>();
         weaponText_[i]->SetFont(font, WeaponFontSize);
-        weaponText_[i]->SetPosition(0, i * WeaponRowHeight);
-        weaponText_[i]->SetSize(WeaponWidth, WeaponRowHeight);
+        weaponText_[i]->SetAlignment(HA_RIGHT, VA_TOP);
+        weaponText_[i]->SetPosition(-(WeaponMarkWidth + WeaponMarkGap), i * WeaponRowHeight);
+        weaponText_[i]->SetSize(WeaponWidth - (WeaponMarkWidth + WeaponMarkGap), WeaponRowHeight);
         weaponText_[i]->SetTextAlignment(HA_RIGHT);
         weaponText_[i]->SetText("");
         weaponText_[i]->SetTextEffect(TE_SHADOW);
@@ -174,8 +291,8 @@ void PlayerHud::Start()
     }
 
     // A SetVisible(false) before Start must stick.
-    root_->SetVisible(visible_);
-    weaponRoot_->SetVisible(visible_);
+    SetVisible(visible_);
+    RefreshProgression();
 }
 
 void PlayerHud::SetVisible(bool visible)
@@ -185,10 +302,39 @@ void PlayerHud::SetVisible(bool visible)
         root_->SetVisible(visible);
     if (weaponRoot_)
         weaponRoot_->SetVisible(visible);
+    if (progRoot_)
+        progRoot_->SetVisible(visible && hasProgression_ && progression_.showProgression_);
+    if (!visible)
+    {
+        if (waveText_)
+            waveText_->SetVisible(false);
+        if (recallRoot_)
+            recallRoot_->SetVisible(false);
+        if (respawnText_)
+            respawnText_->SetVisible(false);
+    }
+    else
+    {
+        RefreshProgression();
+    }
 }
 
-void PlayerHud::Refresh(const Health* health, float fuelFraction, const WeaponHolder* holder)
+void PlayerHud::SetProgressionState(const HudProgressionState& state)
 {
+    progression_ = state;
+    hasProgression_ = true;
+    RefreshProgression();
+}
+
+void PlayerHud::Refresh(const Health* health, float fuelFraction, const WeaponHolder* holder,
+    const HudProgressionState* progression)
+{
+    if (progression)
+    {
+        progression_ = *progression;
+        hasProgression_ = true;
+    }
+
     if (!healthFill_ || !fuelFill_ || !healthText_)
         return;
 
@@ -232,6 +378,130 @@ void PlayerHud::Refresh(const Health* health, float fuelFraction, const WeaponHo
         text->SetColor(weapon && weapon->IsEmpty() ? WeaponEmptyColor
                                                   : (active ? WeaponActiveColor : WeaponIdleColor));
         mark->SetVisible(active);
+    }
+
+    RefreshProgression();
+}
+
+void PlayerHud::RefreshProgression()
+{
+    if (!root_)
+        return;
+
+    const bool showProg = visible_ && hasProgression_ && progression_.showProgression_;
+    if (progRoot_)
+        progRoot_->SetVisible(showProg);
+
+    if (showProg)
+    {
+        if (creditsText_)
+        {
+            if (progression_.totalBlueprints_ > 0)
+            {
+                creditsText_->SetText(FormatHudText("Credits: %d   |   Blueprints: %d/%d",
+                    progression_.credits_, progression_.unlockedBlueprints_, progression_.totalBlueprints_));
+            }
+            else
+            {
+                creditsText_->SetText(FormatHudText("Credits: %d", progression_.credits_));
+            }
+        }
+
+        if (abilitiesText_)
+        {
+            const ea::string beaconStr = !progression_.healingBeaconUnlocked_
+                ? ea::string("Beacon [G]: LOCKED")
+                : (progression_.healingBeaconCooldown_ > 0.05f
+                    ? FormatHudText("Beacon [G]: %.1fs", progression_.healingBeaconCooldown_)
+                    : ea::string("Beacon [G]: READY"));
+
+            const ea::string recallStr = progression_.recallCooldown_ > 0.05f
+                ? FormatHudText("Recall [B]: %.1fs", progression_.recallCooldown_)
+                : ea::string("Recall [B]: READY");
+
+            const ea::string kitStr = progression_.turretKitName_.empty()
+                ? ea::string("Kit [T]: --")
+                : FormatHudText("Kit [T]: %s", progression_.turretKitName_.c_str());
+
+            abilitiesText_->SetText(FormatHudText("%s   |   %s   |   %s",
+                kitStr.c_str(), beaconStr.c_str(), recallStr.c_str()));
+        }
+
+        if (spawnShieldText_)
+        {
+            const bool shielded = progression_.spawnProtectionRemaining_ > 0.01f;
+            spawnShieldText_->SetVisible(shielded);
+            if (shielded)
+            {
+                spawnShieldText_->SetText(FormatHudText("SPAWN PROTECTION %.1fs",
+                    progression_.spawnProtectionRemaining_));
+            }
+        }
+    }
+
+    if (waveText_)
+    {
+        bool showWave = visible_ && hasProgression_;
+        if (showWave)
+        {
+            if (progression_.doomWaveActive_)
+            {
+                waveText_->SetColor(WaveDoomColor);
+                waveText_->SetText(progression_.liveEnemies_ > 0
+                    ? FormatHudText("DOOM WAVE ACTIVE (%d left)", progression_.liveEnemies_)
+                    : ea::string("DOOM WAVE ACTIVE"));
+            }
+            else if (progression_.waveInProgress_ && progression_.currentWave_ > 0)
+            {
+                waveText_->SetColor(WaveActiveColor);
+                waveText_->SetText(FormatHudText("WAVE %d IN PROGRESS (%d left)",
+                    progression_.currentWave_, progression_.liveEnemies_));
+            }
+            else if (progression_.nextWaveSeconds_ > 0.0f)
+            {
+                const int secs = Max(0, CeilToInt(progression_.nextWaveSeconds_));
+                waveText_->SetColor(WaveCalmColor);
+                waveText_->SetText(FormatHudText("NEXT WAVE %02d:%02d", secs / 60, secs % 60));
+            }
+            else if (progression_.totalWaves_ > 0 && progression_.currentWave_ >= progression_.totalWaves_)
+            {
+                waveText_->SetColor(WaveCalmColor);
+                waveText_->SetText("ALL WAVES CLEARED");
+            }
+            else
+            {
+                showWave = false;
+            }
+        }
+        waveText_->SetVisible(showWave);
+    }
+
+    if (recallRoot_)
+    {
+        const bool showRecall = visible_ && hasProgression_ && progression_.recallActive_;
+        recallRoot_->SetVisible(showRecall);
+        if (showRecall)
+        {
+            const float progress = Clamp(progression_.recallProgress_, 0.0f, 1.0f);
+            if (recallFill_)
+                recallFill_->SetSize(static_cast<int>(progress * RecallBarWidth + 0.5f), RecallBarHeight);
+            if (recallText_)
+            {
+                recallText_->SetText(FormatHudText("RECALLING TO BASE... %.1fs",
+                    Max(0.0f, progression_.recallRemaining_)));
+            }
+        }
+    }
+
+    if (respawnText_)
+    {
+        const bool showRespawn = visible_ && hasProgression_ && progression_.playerDown_;
+        respawnText_->SetVisible(showRespawn);
+        if (showRespawn)
+        {
+            respawnText_->SetText(FormatHudText("RESPAWNING IN %.1fs",
+                Max(0.0f, progression_.respawnRemaining_)));
+        }
     }
 }
 

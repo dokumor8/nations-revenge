@@ -5,6 +5,7 @@
 #include <Urho3D/Math/Ray.h>
 #include <Urho3D/Physics/PhysicsWorld.h>
 #include <Urho3D/Resource/ResourceCache.h>
+#include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Model.h>
 #include <Urho3D/Graphics/StaticModel.h>
 #include <Urho3D/Scene/Node.h>
@@ -119,12 +120,29 @@ Node* SpawnHealPack(Scene* scene, const Vector3& position)
     node->SetWorldPosition(place);
 
     Node* visual = node->CreateChild("Visual");
-    visual->SetScale(Vector3(PackSize, PackSize, PackSize));
     auto* model = visual->CreateComponent<StaticModel>();
     auto* cache = scene->GetContext()->GetSubsystem<ResourceCache>();
-    model->SetModel(cache->GetResource<Model>("Models/Sphere.mdl"));
-    if (auto* materials = scene->GetContext()->GetSubsystem<MaterialLibrary>())
-        model->SetMaterial(materials->Get("heal"));
+    auto* materials = scene->GetContext()->GetSubsystem<MaterialLibrary>();
+    Model* crateMesh = cache ? cache->GetResource<Model>("Models/crate.mdl") : nullptr;
+    if (crateMesh)
+    {
+        visual->SetPosition(Vector3(0.0f, -0.35f, 0.0f));
+        visual->SetScale(Vector3::ONE * 0.62f);
+        model->SetModel(crateMesh);
+        if (materials)
+            model->SetMaterial(0, materials->Get("heal"));
+        if (Material* m1 = cache->GetResource<Material>("Materials/crate_structure_Lit.xml"))
+            model->SetMaterial(1, m1);
+        if (Material* m2 = cache->GetResource<Material>("Materials/crate_accent_Lit.xml"))
+            model->SetMaterial(2, m2);
+    }
+    else
+    {
+        visual->SetScale(Vector3(PackSize, PackSize, PackSize));
+        model->SetModel(cache ? cache->GetResource<Model>("Models/Sphere.mdl") : nullptr);
+        if (materials)
+            model->SetMaterial(materials->Get("heal"));
+    }
 
     node->CreateComponent<HealPack>();
     return node;

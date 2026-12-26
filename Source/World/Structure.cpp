@@ -11,6 +11,7 @@
 
 #include "Combat/Health.h"
 #include "Core/CollisionLayers.h"
+#include "Core/MaterialLibrary.h"
 
 namespace Nr
 {
@@ -74,13 +75,18 @@ void Structure::SetBaseMaterial(Material* material)
 
 void Structure::Paint(Material* material)
 {
-    if (!node_)
+    if (!node_ || !material)
         return;
 
     for (Node* piece : node_->GetChildren())
     {
         if (auto* model = piece->GetComponent<StaticModel>())
-            model->SetMaterial(material);
+        {
+            if (model->GetNumGeometries() > 1)
+                model->SetMaterial(0, material);
+            else
+                model->SetMaterial(material);
+        }
     }
 }
 
@@ -149,6 +155,67 @@ Node* CreateGenerator(Scene* scene, const ea::string& name, const Vector3& posit
     {
         structure->SetBaseMaterial(material);
         structure->SetCritical(true);
+        structure->SetFriendly(true);
+    }
+
+    return node;
+}
+
+Node* CreateStrongholdCore(Scene* scene, const ea::string& name, const Vector3& position,
+    float health, MaterialLibrary* materials)
+{
+    if (!scene)
+        return nullptr;
+
+    auto* cache = scene->GetContext()->GetSubsystem<ResourceCache>();
+    Material* coreMat = materials ? materials->Get("outpostCore") : nullptr;
+
+    Node* node = scene->CreateChild(name.empty() ? "StrongholdCore" : name);
+    // StrongholdDesc::corePosition_ is placed at plinth top/center (e.g. [0, 16, 905], plinth top is 13.5).
+    // outpost_vault_core.mdl has pivot at Y = 0 and height 4.0 m. Scaling 1.75x makes it 5.6 x 7.0 x 5.6 m.
+    constexpr float CoreScale = 1.75f;
+    node->SetPosition(position - Vector3(0.0f, 2.5f, 0.0f));
+
+    Node* visual = node->CreateChild("Visual");
+    auto* model = visual->CreateComponent<StaticModel>();
+    Model* coreMesh = cache ? cache->GetResource<Model>("Models/outpost_vault_core.mdl") : nullptr;
+    if (coreMesh)
+    {
+        visual->SetScale(Vector3::ONE * CoreScale);
+        model->SetModel(coreMesh);
+        if (coreMat)
+            model->SetMaterial(0, coreMat);
+        if (Material* structMat = cache->GetResource<Material>("Materials/outpost_vault_core_structure_Lit.xml"))
+            model->SetMaterial(1, structMat);
+        if (Material* accentMat = cache->GetResource<Material>("Materials/outpost_vault_core_accent_Lit.xml"))
+            model->SetMaterial(2, accentMat);
+    }
+    else
+    {
+        visual->SetPosition(Vector3(0.0f, 3.0f, 0.0f));
+        visual->SetScale(Vector3(5.5f, 6.0f, 5.5f));
+        model->SetModel(cache ? cache->GetResource<Model>("Models/Box.mdl") : nullptr);
+        if (coreMat)
+            model->SetMaterial(coreMat);
+    }
+
+    auto* hitPoints = node->CreateComponent<Health>();
+    hitPoints->SetMax(health > 0.0f ? health : 1.0f, true);
+
+    auto* body = node->CreateComponent<RigidBody>();
+    body->SetMass(0.0f);
+    body->SetCollisionLayerAndMask(Layer::Enemy,
+        Layer::World | Layer::Player | Layer::Enemy | Layer::Projectile);
+
+    auto* shape = node->CreateComponent<CollisionShape>();
+    shape->SetBox(Vector3(5.4f, 7.0f, 5.4f), Vector3(0.0f, 3.5f, 0.0f));
+
+    auto* structure = node->CreateComponent<Structure>();
+    if (structure)
+    {
+        structure->SetBaseMaterial(coreMat);
+        structure->SetCritical(false);
+        structure->SetFriendly(false);
     }
 
     return node;

@@ -38,6 +38,7 @@ enum class EnemyWeapon
     GrenadeLauncher,
     Spinfusor,
     HeavyCannon,
+    BossCannon,
 };
 
 /// Which body and behaviour an enemy uses. Chosen by data per group.
@@ -51,6 +52,8 @@ enum class EnemyKind
     Elite,
     /// Slow walking tank: never stops, ignores the player until teased or hurt, then fires on the move.
     Heavy,
+    /// Dreadnought Boss: towering 4.5 m mech with BossCannon, guards Stronghold B or marches on Doom Wave.
+    Boss,
 };
 
 /// Everything that distinguishes one enemy from another.
@@ -81,6 +84,8 @@ struct EnemyDesc
     float heavyPatience_{6.0f};
     /// Heavy only: seconds without line of sight before it drops aggro and re-arms patience.
     float heavyCalm_{5.0f};
+    /// Garrison defender: holds its post/patrol instead of marching to the Home Base generator.
+    bool guardOnly_{false};
 };
 
 class Enemy : public LogicComponent
@@ -97,6 +102,12 @@ public:
     /// The route is world points: start at the front, walk to the last point, then work on the
     /// generator.
     void Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node* generator);
+
+    /// Switch a garrison Boss (or enemy) onto a Doom Wave march route toward Home Base A.
+    void SwitchToDoomMarch(const ea::vector<Vector3>& path, Node* generator = nullptr);
+
+    EnemyKind GetKind() const { return desc_.kind_; }
+    static int GetKillCredits(EnemyKind kind);
 
     Health* GetHealth() const;
     /// True once the enemy has walked its whole route and is shooting the generator.
@@ -137,17 +148,19 @@ private:
         Cooling,
     };
 
-    void FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible);
+    void FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible, Node* target,
+        const Vector3& targetAimPoint, bool targetIsPlayer);
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
     void Walk(float timeStep);
     /// Trooper: a sideways shuffle around its firing spot, so a duel is not a standing target.
     void Strafe(float timeStep);
     /// Point the weapon at a world point and decide whether to fire. Returns the direction used.
     Vector3 AimAt(const Vector3& target);
-    /// At the player, or at the generator.
-    void ShootAt(Node* target);
+    /// At a friendly target (player, turret, healing beacon) or at the generator.
+    void ShootAt(Node* target, const Vector3& aimPoint, bool friendlyTarget, bool isPlayer);
     void HoldFire();
-    bool CanSee(const Vector3& target) const;
+    bool CanSee(const Vector3& target, float targetMargin = 0.6f) const;
+    Node* FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const;
     Vector3 OnGround(const Vector3& position) const;
     Vector3 Eye() const;
     Vector3 PlayerAimPoint() const;

@@ -6,6 +6,8 @@
 #include <Urho3D/Scene/Scene.h>
 
 #include "Combat/Health.h"
+#include "World/AutoTurret.h"
+#include "World/HealingBeacon.h"
 #include "World/Structure.h"
 
 namespace Nr
@@ -62,14 +64,57 @@ void RepairPack::HealNearby(float timeStep)
         if ((candidate->GetWorldPosition() - origin).Length() > Radius)
             continue;
 
+        auto* structure = candidate->GetComponent<Structure>();
+        if (!structure || !structure->IsFriendly())
+            continue;
+
         ++structuresInRange_;
 
-        auto* structure = candidate->GetComponent<Structure>();
-        Health* health = structure ? structure->GetHealth() : nullptr;
+        Health* health = structure->GetHealth();
         if (health && health->IsAlive())
         {
             // Full health across the full duration, so a pack started at any level ends at 100%.
             health->Heal(health->GetMax() * timeStep / Duration);
+        }
+    }
+
+    ea::vector<Node*> turretNodes;
+    scene->GetChildrenWithComponent(turretNodes, AutoTurret::GetTypeStatic(), true);
+    for (Node* candidate : turretNodes)
+    {
+        if (!candidate || (candidate->GetWorldPosition() - origin).Length() > Radius)
+            continue;
+
+        auto* turret = candidate->GetComponent<AutoTurret>();
+        if (!turret || !turret->IsBuilt())
+            continue;
+
+        ++structuresInRange_;
+
+        if (Health* health = turret->GetHealth())
+        {
+            if (health->IsAlive())
+                health->Heal(health->GetMax() * timeStep / Duration);
+        }
+    }
+
+    ea::vector<Node*> beaconNodes;
+    scene->GetChildrenWithComponent(beaconNodes, HealingBeacon::GetTypeStatic(), true);
+    for (Node* candidate : beaconNodes)
+    {
+        if (!candidate || (candidate->GetWorldPosition() - origin).Length() > Radius)
+            continue;
+
+        auto* beacon = candidate->GetComponent<HealingBeacon>();
+        if (!beacon || !beacon->IsAlive())
+            continue;
+
+        ++structuresInRange_;
+
+        if (Health* health = beacon->GetHealth())
+        {
+            if (health->IsAlive())
+                health->Heal(health->GetMax() * timeStep / Duration);
         }
     }
 }

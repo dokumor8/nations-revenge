@@ -232,6 +232,159 @@ inline WeaponDesc TurretGun()
     return desc;
 }
 
+/// -----------------------------------------------------------------------------------------------
+/// Milestone 1 & 3 Additions: Blueprint Weapon Upgrades, Automated Base Turrets, and Boss Weapon.
+/// Added to support outpost weapon vault drops (HeavySpinfusor, StormChaingun, RailLaser),
+/// physical perimeter auto-turret sockets (AutoTurretPulse, AutoTurretFlak, AutoTurretRail), and
+/// the North Stronghold Dreadnought Boss (BossCannon).
+/// -----------------------------------------------------------------------------------------------
+
+/// Upgraded Spinfusor unlocked from Weapons Vault outposts: slower cadence and smaller pool in
+/// exchange for a heavier, faster disc and wider blast.
+inline WeaponDesc HeavySpinfusor()
+{
+    WeaponDesc desc;
+    desc.name_ = "Heavy Spinfusor";
+    desc.fireInterval_ = 1.00f;
+    desc.maxAmmo_ = 18;
+    desc.damage_ = 135.0f;
+    desc.projectileSpeed_ = 88.0f;
+    desc.splashRadius_ = 6.2f;
+    desc.knockback_ = 26.0f;
+    desc.selfDamageScale_ = 0.30f;
+    desc.range_ = 450.0f;
+    desc.spreadDegrees_ = 0.0f;
+    desc.gravityScale_ = 0.0f;
+    desc.lifetime_ = 10.0f;
+    desc.projectileMaterial_ = "accent";
+    desc.projectileRadius_ = 0.30f;
+    desc.dropMaterial_ = "dropBlue";
+    return desc;
+}
+
+/// Upgraded Chaingun unlocked from Weapons Vault outposts: higher fire rate, tighter spread, and
+/// heavier rounds.
+inline WeaponDesc StormChaingun()
+{
+    WeaponDesc desc;
+    desc.name_ = "Storm Chaingun";
+    desc.fireInterval_ = 0.065f;
+    desc.maxAmmo_ = 400;
+    desc.damage_ = 12.0f;
+    desc.projectileSpeed_ = 280.0f;
+    desc.splashRadius_ = 0.0f;
+    desc.range_ = 340.0f;
+    desc.spreadDegrees_ = 0.9f;
+    desc.gravityScale_ = 0.0f;
+    desc.lifetime_ = 1.5f;
+    desc.projectileMaterial_ = "bullet";
+    desc.projectileRadius_ = 0.11f;
+    desc.dropMaterial_ = "dropGray";
+    return desc;
+}
+
+/// Upgraded Laser Rifle unlocked from Weapons Vault outposts: devastating hitscan rail shot with
+/// visible beam tracer and long range, gated by a deliberate recharge cadence.
+inline WeaponDesc RailLaser()
+{
+    WeaponDesc desc;
+    desc.name_ = "Rail Laser";
+    desc.fireInterval_ = 1.25f;
+    desc.maxAmmo_ = 10;
+    desc.damage_ = 130.0f;
+    desc.projectileSpeed_ = 0.0f;
+    desc.splashRadius_ = 0.0f;
+    desc.range_ = 750.0f;
+    desc.spreadDegrees_ = 0.0f;
+    desc.gravityScale_ = 0.0f;
+    desc.lifetime_ = 0.0f;
+    desc.projectileMaterial_ = "accent";
+    desc.dropMaterial_ = "dropGray";
+    return desc;
+}
+
+/// Base perimeter Pulse Auto-Turret (unlocked from start): rapid projectile stream effective
+/// against Rookies and skirmishers without soloing late waves.
+inline WeaponDesc AutoTurretPulse()
+{
+    WeaponDesc desc;
+    desc.name_ = "Auto-Turret Pulse";
+    desc.fireInterval_ = 0.22f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 16.0f;
+    desc.projectileSpeed_ = 220.0f;
+    desc.splashRadius_ = 0.0f;
+    desc.range_ = 140.0f;
+    desc.spreadDegrees_ = 1.2f;
+    desc.gravityScale_ = 0.0f;
+    desc.lifetime_ = 1.2f;
+    desc.projectileMaterial_ = "accent";
+    desc.projectileRadius_ = 0.14f;
+    return desc;
+}
+
+/// Base perimeter Flak Auto-Turret (blueprint unlock): lobbed splash shells that punish clustered
+/// waves at medium range.
+inline WeaponDesc AutoTurretFlak()
+{
+    WeaponDesc desc;
+    desc.name_ = "Auto-Turret Flak";
+    desc.fireInterval_ = 1.35f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 55.0f;
+    desc.projectileSpeed_ = 55.0f;
+    desc.splashRadius_ = 6.5f;
+    desc.knockback_ = 8.0f;
+    desc.selfDamageScale_ = 0.0f;
+    desc.range_ = 150.0f;
+    desc.spreadDegrees_ = 0.8f;
+    desc.gravityScale_ = 0.6f;
+    desc.lifetime_ = 4.0f;
+    desc.projectileMaterial_ = "ramp";
+    desc.projectileRadius_ = 0.26f;
+    return desc;
+}
+
+/// Base perimeter Rail Auto-Turret (Tier 2/3 blueprint unlock): long-range hitscan beam sniper for
+/// punishing Elites and Heavies on approach.
+inline WeaponDesc AutoTurretRail()
+{
+    WeaponDesc desc;
+    desc.name_ = "Auto-Turret Rail";
+    desc.fireInterval_ = 1.65f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 95.0f;
+    desc.projectileSpeed_ = 0.0f;
+    desc.splashRadius_ = 0.0f;
+    desc.range_ = 220.0f;
+    desc.spreadDegrees_ = 0.0f;
+    desc.gravityScale_ = 0.0f;
+    desc.lifetime_ = 0.0f;
+    desc.projectileMaterial_ = "accent";
+    return desc;
+}
+
+/// Dreadnought Boss main gun: heavy lobbed explosive cannon with wide blast radius and knockback.
+inline WeaponDesc BossCannon()
+{
+    WeaponDesc desc;
+    desc.name_ = "Boss Cannon";
+    desc.fireInterval_ = 1.45f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 60.0f;
+    desc.projectileSpeed_ = 62.0f;
+    desc.splashRadius_ = 7.0f;
+    desc.knockback_ = 22.0f;
+    desc.selfDamageScale_ = 0.0f;
+    desc.range_ = 360.0f;
+    desc.spreadDegrees_ = 0.5f;
+    desc.gravityScale_ = 0.5f;
+    desc.lifetime_ = 7.0f;
+    desc.projectileMaterial_ = "shell";
+    desc.projectileRadius_ = 0.36f;
+    return desc;
+}
+
 /// The loadout the player spawns with, before visiting a station. Medium because it is the one that
 /// does not commit the player to a style they have not chosen yet.
 inline const char* DefaultLoadoutPreset = "medium-trooper";

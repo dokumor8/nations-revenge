@@ -18,12 +18,20 @@ Health::Health(Context* context)
 
 void Health::Update(float timeStep)
 {
+    if (timeStep > 0.0f && spawnProtectionRemaining_ > 0.0f)
+        spawnProtectionRemaining_ = Max(0.0f, spawnProtectionRemaining_ - timeStep);
+
     if (!IsAlive() || healingPool_ <= 0.0f || current_ >= maximum_ || timeStep <= 0.0f)
         return;
 
     const float amount = Min(Min(healingPool_, maximum_ - current_), Tuning::HealingPerSecond * timeStep);
     current_ += amount;
     healingPool_ = Max(0.0f, healingPool_ - amount);
+}
+
+void Health::SetSpawnProtection(float seconds)
+{
+    spawnProtectionRemaining_ = Max(0.0f, seconds);
 }
 
 void Health::AddHealing(float amount)
@@ -56,12 +64,23 @@ void Health::SetMax(float maximum, bool refill)
     healingPool_ = refill ? 0.0f : Clamp(healingPool_, 0.0f, Max(0.0f, maximum_ - current_));
 }
 
+void Health::SetMaxHealth(float maximum, bool preserveFraction)
+{
+    const float prevMax = maximum_;
+    maximum_ = Max(maximum, 0.0f);
+    if (preserveFraction && prevMax > 0.0f)
+        current_ = Clamp(current_ * (maximum_ / prevMax), 0.0f, maximum_);
+    else
+        current_ = Min(current_, maximum_);
+    healingPool_ = Clamp(healingPool_, 0.0f, Max(0.0f, maximum_ - current_));
+}
+
 bool Health::ApplyDamage(float amount, Node* source)
 {
     // Two things are deliberate here. Damage that is already dead does nothing at all, so a corpse
     // cannot be killed twice and a splash that catches it is a no-op. And the killing blow is the
     // only path to current_ == 0, so the event and the callback below can only ever run once.
-    if (!IsAlive() || amount <= 0.0f)
+    if (!IsAlive() || amount <= 0.0f || IsProtected())
         return false;
 
     current_ = Max(0.0f, current_ - amount);

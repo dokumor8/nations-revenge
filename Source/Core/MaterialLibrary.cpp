@@ -1,6 +1,7 @@
 #include "Core/MaterialLibrary.h"
 
 #include <Urho3D/Graphics/Graphics.h>
+#include <Urho3D/Graphics/Technique.h>
 #include <Urho3D/Graphics/Texture2D.h>
 #include <Urho3D/IO/Log.h>
 #include <Urho3D/Math/MathDefs.h>
@@ -123,6 +124,23 @@ SharedPtr<Material> MaterialLibrary::CreateSolid(Context* context, const Color& 
     return material;
 }
 
+SharedPtr<Material> MaterialLibrary::CreateUnlitAlpha(Context* context, const Color& color)
+{
+    auto* cache = context->GetSubsystem<ResourceCache>();
+    SharedPtr<Material> material = CreateSolid(context, color, 0.6f);
+    if (!material || !cache)
+        return material;
+
+    // Clear PBR shader defines inherited from DefaultGrey.xml so Unlit does not sample a missing
+    // albedo texture.
+    material->SetVertexShaderDefines("");
+    material->SetPixelShaderDefines("");
+    if (Technique* technique = cache->GetResource<Technique>("Techniques/NoTextureUnlitAlpha.xml"))
+        material->SetTechnique(0, technique);
+    material->SetShaderParameter("MatDiffColor", color);
+    return material;
+}
+
 MaterialLibrary::MaterialLibrary(Context* context)
     : Object(context)
 {
@@ -193,6 +211,33 @@ MaterialLibrary::MaterialLibrary(Context* context)
     materials_["accent"] = accent_;
     materials_["goal"] = goal_;
     materials_["heal"] = heal_;
+
+    // M3 structures, Dreadnought Boss, turrets, viewmodel, and sky beacons.
+    materials_["boss"] = CreateSolid(context, Color(0.55f, 0.12f, 0.10f), 0.40f, 0.35f,
+        Color(0.35f, 0.04f, 0.03f));
+    materials_["turretSocket"] = CreateSolid(context, Color(0.28f, 0.32f, 0.38f), 0.55f, 0.45f,
+        Color(0.04f, 0.10f, 0.18f));
+    materials_["turretPulse"] = CreateSolid(context, Color(0.24f, 0.52f, 0.92f), 0.42f, 0.35f,
+        Color(0.08f, 0.22f, 0.50f));
+    materials_["turretFlak"] = CreateSolid(context, Color(0.85f, 0.58f, 0.18f), 0.45f, 0.35f,
+        Color(0.28f, 0.16f, 0.02f));
+    materials_["turretRail"] = CreateSolid(context, Color(0.18f, 0.80f, 0.88f), 0.35f, 0.45f,
+        Color(0.06f, 0.35f, 0.45f));
+    materials_["outpostWall"] = CreateSolid(context, Color(0.34f, 0.30f, 0.32f), 0.72f, 0.20f,
+        Color(0.05f, 0.02f, 0.02f));
+    materials_["outpostCore"] = CreateSolid(context, Color(0.92f, 0.30f, 0.18f), 0.38f, 0.25f,
+        Color(0.50f, 0.12f, 0.05f));
+    materials_["weaponBody"] = CreateSolid(context, Color(0.26f, 0.30f, 0.36f), 0.42f, 0.60f,
+        Color(0.03f, 0.04f, 0.06f));
+
+    materials_["beaconTurret"] = CreateUnlitAlpha(context, Color(0.20f, 0.72f, 1.00f, 0.32f));
+    materials_["beaconSupport"] = CreateUnlitAlpha(context, Color(0.20f, 0.92f, 0.48f, 0.32f));
+    materials_["beaconWeapons"] = CreateUnlitAlpha(context, Color(1.00f, 0.76f, 0.18f, 0.32f));
+    materials_["beaconSuit"] = CreateUnlitAlpha(context, Color(0.85f, 0.28f, 0.96f, 0.32f));
+    materials_["beaconStronghold"] = CreateUnlitAlpha(context, Color(1.00f, 0.18f, 0.16f, 0.38f));
+    materials_["healingField"] = CreateUnlitAlpha(context, Color(0.22f, 0.95f, 0.50f, 0.22f));
+    materials_["spawnShield"] = CreateUnlitAlpha(context, Color(0.30f, 0.78f, 1.00f, 0.24f));
+    materials_["muzzleFlash"] = CreateUnlitAlpha(context, Color(1.00f, 0.88f, 0.45f, 0.92f));
 }
 
 SharedPtr<Material> MaterialLibrary::CreateTiled(Material* base, const Vector2& surfaceSize) const

@@ -20,6 +20,22 @@ namespace Nr
 
 using namespace Urho3D;
 
+/// Raised whenever a weapon fires a shot.
+URHO3D_EVENT(E_WEAPON_FIRED, WeaponFired)
+{
+    URHO3D_PARAM(P_NODE, Node);         // Node* (shooter/owner node, may be null)
+    URHO3D_PARAM(P_WEAPON, Weapon);     // String (weapon name)
+    URHO3D_PARAM(P_POSITION, Position); // Vector3 (muzzle world position)
+}
+
+/// Raised when a weapon hit reduces a target's Health.
+URHO3D_EVENT(E_TARGET_HIT, TargetHit)
+{
+    URHO3D_PARAM(P_ATTACKER, Attacker); // Node*
+    URHO3D_PARAM(P_TARGET, Target);     // Node*
+    URHO3D_PARAM(P_KILLED, Killed);     // bool
+}
+
 /// What a weapon needs to know about the world to fire.
 struct WeaponContext
 {

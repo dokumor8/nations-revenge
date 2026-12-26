@@ -1,5 +1,6 @@
 //
-// On-screen readout of exactly the numbers the movement model is tuned against.
+// On-screen readout of exactly the numbers the movement model is tuned against, plus the
+// pixel-exact aiming crosshair and hitmarker.
 //
 #pragma once
 
@@ -8,7 +9,9 @@
 
 namespace Urho3D
 {
+class BorderImage;
 class Text;
+class Texture2D;
 class UIElement;
 }
 
@@ -43,6 +46,11 @@ public:
     void SetCrosshairVisible(bool visible);
     bool IsCrosshairVisible() const { return crosshairVisible_; }
 
+    /// Flash the diagonal X hitmarker (white on hit, bright red on kill) for 0.18 s.
+    void TriggerHitmarker(bool killed);
+    /// Advance transient overlay animations (hitmarker fade).
+    void Update(float timeStep);
+
     /// Refresh the readout. Called once per frame. The combat half is optional so that a movement-only
     /// run (the metrics harness) can ask for the same overlay without inventing a holder.
     void Refresh(const PlayerController& player, const ea::string& title, float timeStep,
@@ -52,7 +60,12 @@ public:
 private:
     SharedPtr<UIElement> panel_;
     SharedPtr<Text> text_;
-    SharedPtr<Text> crosshair_;
+    SharedPtr<BorderImage> crosshair_;
+    SharedPtr<Texture2D> crosshairTexture_;
+    SharedPtr<BorderImage> hitmarker_;
+    SharedPtr<Texture2D> hitmarkerTexture_;
+    float hitmarkerTimer_{0.0f};
+    bool hitmarkerKill_{false};
     bool visible_{true};
     bool crosshairVisible_{true};
 };

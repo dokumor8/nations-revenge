@@ -73,6 +73,7 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
     terrain.name_ = ReadString(entry.Get("name"), "Terrain");
     terrain.position_ = ReadVector3(entry.Get("position"), Vector3::ZERO);
     terrain.size_ = entry.Get("size").GetInt(terrain.size_);
+    terrain.sizeZ_ = entry.Get("sizeZ").GetInt(0);
     terrain.spacing_ = entry.Get("spacing").GetFloat(terrain.spacing_);
     terrain.amplitude_ = entry.Get("amplitude").GetFloat(terrain.amplitude_);
     if (!entry.Get("hillFloor").IsNull())
@@ -84,6 +85,12 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
     terrain.seed_ = entry.Get("seed").GetUInt(terrain.seed_);
     terrain.frequency_ = entry.Get("frequency").GetFloat(terrain.frequency_);
     terrain.material_ = ReadString(entry.Get("material"), terrain.material_);
+    terrain.heightmap_ = ReadString(entry.Get("heightmap"), "");
+    terrain.exportHeightmap_ = ReadString(entry.Get("exportHeightmap"), "");
+    terrain.applyModifiersToHeightmap_ = entry.Get("applyModifiersToHeightmap").GetBool(terrain.applyModifiersToHeightmap_);
+    terrain.detailAmplitude_ = entry.Get("detailAmplitude").GetFloat(terrain.detailAmplitude_);
+    terrain.detailOctaves_ = entry.Get("detailOctaves").GetInt(terrain.detailOctaves_);
+    terrain.detailFrequency_ = entry.Get("detailFrequency").GetFloat(terrain.detailFrequency_);
 
     const JSONValue& carve = entry.Get("carve");
     if (carve.IsObject())
@@ -97,6 +104,24 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
             && (terrain.carveTo_ - terrain.carveFrom_).LengthSquared() > M_EPSILON;
     }
 
+    const JSONValue& pads = entry.Get("pads");
+    if (pads.IsArray())
+    {
+        for (unsigned i = 0; i < pads.Size(); ++i)
+        {
+            const JSONValue& padEntry = pads[i];
+            if (!padEntry.IsObject())
+                continue;
+            TerrainPadDesc padDesc;
+            padDesc.centre_ = ReadVector2(padEntry.Get("position"), Vector2::ZERO);
+            padDesc.size_ = ReadVector2(padEntry.Get("size"), Vector2::ZERO);
+            padDesc.height_ = padEntry.Get("height").GetFloat(0.0f);
+            padDesc.blend_ = padEntry.Get("blend").GetFloat(24.0f);
+            if (padDesc.size_.x_ > 0.0f && padDesc.size_.y_ > 0.0f)
+                terrain.pads_.push_back(padDesc);
+        }
+    }
+
     const JSONValue& pad = entry.Get("pad");
     if (pad.IsObject())
     {
@@ -106,6 +131,15 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
         terrain.padBlend_ = pad.Get("blend").GetFloat(terrain.padBlend_);
         // A pad needs a footprint; without one the height is meaningless.
         terrain.pad_ = terrain.padSize_.x_ > 0.0f && terrain.padSize_.y_ > 0.0f;
+        if (terrain.pad_)
+        {
+            TerrainPadDesc padDesc;
+            padDesc.centre_ = terrain.padCentre_;
+            padDesc.size_ = terrain.padSize_;
+            padDesc.height_ = terrain.padHeight_;
+            padDesc.blend_ = terrain.padBlend_;
+            terrain.pads_.push_back(padDesc);
+        }
     }
 
     const JSONValue& site = entry.Get("site");
@@ -134,6 +168,7 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
             road.width_ = roadEntry.Get("width").GetFloat(road.width_);
             road.depth_ = roadEntry.Get("depth").GetFloat(road.depth_);
             road.flatWidth_ = Max(0.0f, roadEntry.Get("flatWidth").GetFloat(0.0f));
+            road.direction_ = LowerAscii(ReadString(roadEntry.Get("direction"), ""));
             const JSONValue& floorStart = roadEntry.Get("floorStart");
             const JSONValue& floorEnd = roadEntry.Get("floorEnd");
             const JSONValue& floorVal = roadEntry.Get("floor");
@@ -227,6 +262,7 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
     const float wallHeight = courtyard.Get("wallHeight").GetFloat(10.0f);
     const float wallThickness = courtyard.Get("wallThickness").GetFloat(3.0f);
     const float gateWidth = courtyard.Get("gateWidth").GetFloat(16.0f);
+    const bool southGate = courtyard.Get("southGate").GetBool(true);
     const ea::string wallMaterial = ReadString(courtyard.Get("material"), "tower");
 
     const float halfX = courtyardSize.x_ * 0.5f;
@@ -248,8 +284,17 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
         courtyardSize.y_, gateWidth, wallThickness, wallTotal);
     AddGatedWall(boxes, wallMaterial, Vector3(origin.x_, wallY, origin.z_ + wallOffsetZ), false,
         courtyardSize.x_, gateWidth, wallThickness, wallTotal);
-    AddGatedWall(boxes, wallMaterial, Vector3(origin.x_, wallY, origin.z_ - wallOffsetZ), false,
-        courtyardSize.x_, gateWidth, wallThickness, wallTotal);
+    if (southGate)
+    {
+        AddGatedWall(boxes, wallMaterial, Vector3(origin.x_, wallY, origin.z_ - wallOffsetZ), false,
+            courtyardSize.x_, gateWidth, wallThickness, wallTotal);
+    }
+    else
+    {
+        AddSolidBox(boxes, "BaseWall", wallMaterial,
+            Vector3(origin.x_, wallY, origin.z_ - wallOffsetZ),
+            Vector3(courtyardSize.x_, wallTotal, wallThickness));
+    }
 
     // Corner towers, as in the reference: they read the compound from a distance and give the walls
     // something to run into. Decoration, but cheap and structural to the silhouette.
@@ -312,6 +357,8 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
     const float hallHeight = building.Get("wallHeight").GetFloat(9.0f);
     const float hallThickness = building.Get("wallThickness").GetFloat(2.0f);
     const float doorWidth = building.Get("doorWidth").GetFloat(14.0f);
+    const float northDoorWidth = building.Get("northDoorWidth").GetFloat(0.0f);
+    const float southDoorWidth = building.Get("southDoorWidth").GetFloat(0.0f);
     const float doorHeight = building.Get("doorHeight").GetFloat(7.0f);
     const float roofThickness = building.Get("roofThickness").GetFloat(1.5f);
     const float roofHole = building.Get("roofHole").GetFloat(12.0f);
@@ -348,13 +395,36 @@ void ExpandDefenseBase(const JSONValue& entry, ea::vector<BoxDesc>& boxes,
         }
     }
 
-    // North and south walls: solid, so the only ways in are the two doors and the hole in the roof.
-    for (int sign = -1; sign <= 1; sign += 2)
+    // North and south walls: optionally gated (northDoorWidth / southDoorWidth) so the front
+    // gate opens North toward the battlefield and the South Respawn Room connects straight into
+    // the generator hall, or solid when omitted.
+    const auto addEndWall = [&](int sign, float endDoorWidth)
     {
-        AddSolidBox(boxes, "BaseHallWall", hallMaterial,
-            Vector3(origin.x_, hallY, origin.z_ + (float)sign * hallOffsetZ),
-            Vector3(buildingSize.x_, hallTotal, hallThickness));
-    }
+        const float z = origin.z_ + (float)sign * hallOffsetZ;
+        if (endDoorWidth > 0.0f && endDoorWidth < buildingSize.x_)
+        {
+            const float seg = (buildingSize.x_ - endDoorWidth) * 0.5f;
+            const float flank = endDoorWidth * 0.5f + seg * 0.5f;
+            AddSolidBox(boxes, "BaseHallWall", hallMaterial,
+                Vector3(origin.x_ + flank, hallY, z), Vector3(seg, hallTotal, hallThickness));
+            AddSolidBox(boxes, "BaseHallWall", hallMaterial,
+                Vector3(origin.x_ - flank, hallY, z), Vector3(seg, hallTotal, hallThickness));
+            if (lintelHeight > 0.0f)
+            {
+                AddSolidBox(boxes, "BaseHallLintel", hallMaterial,
+                    Vector3(origin.x_, ground + doorHeight + lintelHeight * 0.5f, z),
+                    Vector3(endDoorWidth, lintelHeight, hallThickness));
+            }
+        }
+        else
+        {
+            AddSolidBox(boxes, "BaseHallWall", hallMaterial,
+                Vector3(origin.x_, hallY, z),
+                Vector3(buildingSize.x_, hallTotal, hallThickness));
+        }
+    };
+    addEndWall(1, northDoorWidth);
+    addEndWall(-1, southDoorWidth);
 
     // The roof: a solid lid on the walls with one square opening in the middle, over the equipment.
     // The reference level is roofed like this, and it makes the room a dark defensible box whose only
@@ -838,6 +908,83 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
                           "('waves': [ { at, smallWaves: [ { from, count, ... } ] } ]) and nothing was read from it",
             name_);
 
+    doomWaveDelay_ = root.Get("doomWaveDelay").GetFloat(doomWaveDelay_);
+
+    const auto parseCategory = [](const ea::string& raw) -> RewardCategory
+    {
+        const ea::string key = LowerAscii(raw);
+        if (key == "supportmodule" || key == "support_module" || key == "support")
+            return RewardCategory::SupportModule;
+        if (key == "weaponsvault" || key == "weapons_vault" || key == "weapons")
+            return RewardCategory::WeaponsVault;
+        if (key == "suitlab" || key == "suit_lab" || key == "suit")
+            return RewardCategory::SuitLab;
+        return RewardCategory::TurretBlueprint;
+    };
+
+    const JSONValue& outposts = root.Get("outposts");
+    if (outposts.IsArray())
+    {
+        for (unsigned i = 0; i < outposts.Size(); ++i)
+        {
+            const JSONValue& entry = outposts[i];
+            if (!entry.IsObject())
+                continue;
+            OutpostDesc outpost;
+            outpost.name_ = ReadString(entry.Get("name"), Format("Outpost{}", i + 1));
+            outpost.tier_ = Clamp(entry.Get("tier").GetInt(1), 1, 3);
+            outpost.category_ = parseCategory(ReadString(entry.Get("category"), "TurretBlueprint"));
+            outpost.center_ = ReadVector3(entry.Get("center"), Vector3::ZERO);
+            outpost.yaw_ = entry.Get("yaw").GetFloat(0.0f);
+            outpost.outerPos_ = ReadVector3(entry.Get("outerPos"), outpost.center_);
+            outpost.outerHealth_ = entry.Get("outerHealth").GetFloat(outpost.outerHealth_);
+            outpost.outerCredits_ = entry.Get("outerCredits").GetInt(outpost.outerCredits_);
+            outpost.innerPos_ = ReadVector3(entry.Get("innerPos"), outpost.center_);
+            outpost.innerHealth_ = entry.Get("innerHealth").GetFloat(outpost.innerHealth_);
+            outpost.innerCredits_ = entry.Get("innerCredits").GetInt(outpost.innerCredits_);
+            outpost.defenderCount_ = entry.Get("defenderCount").GetInt(outpost.defenderCount_);
+            outpost.hasOuter_ = entry.Get("hasOuter").GetBool(outpost.hasOuter_);
+            outposts_.push_back(outpost);
+        }
+    }
+
+    const JSONValue& turretSockets = root.Get("turretSockets");
+    if (turretSockets.IsArray())
+    {
+        for (unsigned i = 0; i < turretSockets.Size(); ++i)
+        {
+            const JSONValue& entry = turretSockets[i];
+            if (!entry.IsObject())
+                continue;
+            TurretSocketDesc socket;
+            socket.name_ = ReadString(entry.Get("name"), Format("TurretSocket{}", i + 1));
+            socket.position_ = ReadVector3(entry.Get("position"), Vector3::ZERO);
+            socket.yaw_ = entry.Get("yaw").GetFloat(0.0f);
+            turretSockets_.push_back(socket);
+        }
+    }
+
+    const JSONValue& stronghold = root.Get("stronghold");
+    if (stronghold.IsObject())
+    {
+        stronghold_.name_ = ReadString(stronghold.Get("name"), stronghold_.name_);
+        stronghold_.corePosition_ = ReadVector3(stronghold.Get("corePosition"), Vector3::ZERO);
+        stronghold_.coreHealth_ = stronghold.Get("coreHealth").GetFloat(stronghold_.coreHealth_);
+        stronghold_.bossPosition_ = ReadVector3(stronghold.Get("bossPosition"), stronghold_.corePosition_);
+        stronghold_.bossHealth_ = stronghold.Get("bossHealth").GetFloat(stronghold_.bossHealth_);
+        stronghold_.garrisonCount_ = stronghold.Get("garrisonCount").GetInt(stronghold_.garrisonCount_);
+        hasStronghold_ = true;
+    }
+
+    const JSONValue& respawnRoom = root.Get("respawnRoom");
+    if (respawnRoom.IsObject())
+    {
+        respawnRoom_.center_ = ReadVector3(respawnRoom.Get("center"), Vector3::ZERO);
+        respawnRoom_.size_ = ReadVector3(respawnRoom.Get("size"), respawnRoom_.size_);
+        respawnRoom_.doorWidth_ = respawnRoom.Get("doorWidth").GetFloat(respawnRoom_.doorWidth_);
+        hasRespawnRoom_ = true;
+    }
+
     // A level with no ground at all is almost always a format mistake rather than an intention,
     // and the symptom (everything falls forever) is far from the cause. Say so loudly. A heightmap
     // is ground just as much as a profile is, so either one satisfies this.
@@ -1025,7 +1172,10 @@ float LevelDesc::GetMaxZ() const
     for (const TargetDesc& target : targets_)
         value = Max(value, target.position_.z_ + target.size_.z_ * 0.5f);
     for (const TerrainDesc& terrain : terrains_)
-        value = Max(value, terrain.position_.z_ + (float)terrain.size_ * terrain.spacing_);
+    {
+        const int sizeZ = terrain.sizeZ_ > 0 ? terrain.sizeZ_ : terrain.size_;
+        value = Max(value, terrain.position_.z_ + (float)sizeZ * terrain.spacing_);
+    }
     return value;
 }
 
@@ -1058,10 +1208,54 @@ void BuildLevel(Context* context, Scene* scene, const LevelDesc& desc, MaterialL
     // material is cloned and tiled to the terrain's size so the ground pattern keeps its world scale.
     for (const TerrainDesc& terrain : desc.terrains_)
     {
-        const float span = (float)terrain.size_ * terrain.spacing_;
+        const float spanX = (float)terrain.size_ * terrain.spacing_;
+        const float spanZ = (float)(terrain.sizeZ_ > 0 ? terrain.sizeZ_ : terrain.size_) * terrain.spacing_;
         SharedPtr<Material> material =
-            materials.CreateTiled(materials.Get(terrain.material_), Vector2(span, span));
+            materials.CreateTiled(materials.Get(terrain.material_), Vector2(spanX, spanZ));
         BuildTerrain(context, scene, terrain, material);
+    }
+
+    if (desc.hasRespawnRoom_)
+    {
+        const RespawnRoomDesc& room = desc.respawnRoom_;
+        const float halfX = room.size_.x_ * 0.5f;
+        const float halfZ = room.size_.z_ * 0.5f;
+        const float height = Max(room.size_.y_, 4.0f);
+        const float thick = 1.5f;
+        const float floorY = room.center_.y_;
+        const float wallY = floorY + height * 0.5f;
+        const float roofThick = 1.2f;
+        Material* wallMat = materials.Get("structure");
+        Material* roofMat = materials.Get("tower");
+
+        CreateStaticBox(scene, "RespawnWallWest",
+            Vector3(room.center_.x_ - halfX - thick * 0.5f, wallY, room.center_.z_),
+            Vector3(thick, height, room.size_.z_ + thick * 2.0f), Vector3::ZERO, wallMat);
+        CreateStaticBox(scene, "RespawnWallEast",
+            Vector3(room.center_.x_ + halfX + thick * 0.5f, wallY, room.center_.z_),
+            Vector3(thick, height, room.size_.z_ + thick * 2.0f), Vector3::ZERO, wallMat);
+        CreateStaticBox(scene, "RespawnWallSouth",
+            Vector3(room.center_.x_, wallY, room.center_.z_ - halfZ - thick * 0.5f),
+            Vector3(room.size_.x_ + thick * 2.0f, height, thick), Vector3::ZERO, wallMat);
+
+        const float doorW = Clamp(room.doorWidth_, 2.0f, room.size_.x_ - 1.0f);
+        const float flankW = (room.size_.x_ - doorW) * 0.5f;
+        if (flankW > 0.1f)
+        {
+            const float flankX = doorW * 0.5f + flankW * 0.5f;
+            const float northZ = room.center_.z_ + halfZ - thick * 0.5f;
+            CreateStaticBox(scene, "RespawnWallNorthWest",
+                Vector3(room.center_.x_ - flankX, wallY, northZ),
+                Vector3(flankW, height, thick), Vector3::ZERO, wallMat);
+            CreateStaticBox(scene, "RespawnWallNorthEast",
+                Vector3(room.center_.x_ + flankX, wallY, northZ),
+                Vector3(flankW, height, thick), Vector3::ZERO, wallMat);
+        }
+
+        CreateStaticBox(scene, "RespawnRoof",
+            Vector3(room.center_.x_, floorY + height + roofThick * 0.5f, room.center_.z_),
+            Vector3(room.size_.x_ + thick * 2.0f, roofThick, room.size_.z_ + thick * 2.0f),
+            Vector3::ZERO, roofMat);
     }
 
     for (const BoxDesc& box : desc.boxes_)

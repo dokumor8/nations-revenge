@@ -11,6 +11,7 @@
 #include <Urho3D/Scene/Node.h>
 #include <Urho3D/Scene/Scene.h>
 
+#include "Audio/SoundManager.h"
 #include "Core/MaterialLibrary.h"
 
 namespace Nr
@@ -121,7 +122,7 @@ void ExplosionEffect::Update(float timeStep)
     {
         dead_ = true;
         // Hidden this frame; deleted at the end of it, where removing a node is safe.
-        node_->SetEnabled(false);
+        node_->SetEnabledRecursive(false);
         return;
     }
 
@@ -174,6 +175,18 @@ Node* SpawnExplosionEffect(Scene* scene, const Vector3& position, float radius)
     }
 
     effect->Setup(radius);
+
+    {
+        using namespace Explosion;
+        VariantMap& eventData = node->GetEventDataMap();
+        eventData[P_POSITION] = position;
+        eventData[P_RADIUS] = radius;
+        node->SendEvent(E_EXPLOSION, eventData);
+    }
+
+    if (auto* sounds = scene->GetContext()->GetSubsystem<SoundManager>())
+        sounds->Play3D("explosion", position, 0.90f, 1.0f, 12.0f, 220.0f);
+
     return node;
 }
 

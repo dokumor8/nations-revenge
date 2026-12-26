@@ -4,14 +4,20 @@
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Terrain.h>
 #include <Urho3D/Graphics/Texture2D.h>
+#include <Urho3D/IO/File.h>
+#include <Urho3D/IO/FileSystem.h>
 #include <Urho3D/IO/Log.h>
 #include <Urho3D/Math/Color.h>
 #include <Urho3D/Math/MathDefs.h>
 #include <Urho3D/Physics/CollisionShape.h>
 #include <Urho3D/Physics/RigidBody.h>
 #include <Urho3D/Resource/Image.h>
+#include <Urho3D/Resource/ResourceCache.h>
 #include <Urho3D/Scene/Node.h>
 #include <Urho3D/Scene/Scene.h>
+
+#include <STB/stb_image.h>
+#include <STB/stb_image_write.h>
 
 #include <cmath>
 
@@ -59,18 +65,18 @@ float ValueNoise(float x, float z, unsigned seed)
     return Lerp(Lerp(v00, v10, fx), Lerp(v01, v11, fx), fz);
 }
 
-float SampleGridBilinear(const ea::vector<float>& grid, int verts, float gx, float gz)
+float SampleGridBilinear(const ea::vector<float>& grid, int vertsX, int vertsZ, float gx, float gz)
 {
-    const float cx = Clamp(gx, 0.0f, (float)(verts - 1));
-    const float cz = Clamp(gz, 0.0f, (float)(verts - 1));
-    const int x0 = Min((int)floorf(cx), verts - 2);
-    const int z0 = Min((int)floorf(cz), verts - 2);
+    const float cx = Clamp(gx, 0.0f, (float)(vertsX - 1));
+    const float cz = Clamp(gz, 0.0f, (float)(vertsZ - 1));
+    const int x0 = Min((int)floorf(cx), vertsX - 2);
+    const int z0 = Min((int)floorf(cz), vertsZ - 2);
     const float fx = cx - (float)x0;
     const float fz = cz - (float)z0;
-    const float v00 = grid[(unsigned)(z0 * verts + x0)];
-    const float v10 = grid[(unsigned)(z0 * verts + x0 + 1)];
-    const float v01 = grid[(unsigned)((z0 + 1) * verts + x0)];
-    const float v11 = grid[(unsigned)((z0 + 1) * verts + x0 + 1)];
+    const float v00 = grid[(unsigned)(z0 * vertsX + x0)];
+    const float v10 = grid[(unsigned)(z0 * vertsX + x0 + 1)];
+    const float v01 = grid[(unsigned)((z0 + 1) * vertsX + x0)];
+    const float v11 = grid[(unsigned)((z0 + 1) * vertsX + x0 + 1)];
     return Lerp(Lerp(v00, v10, fx), Lerp(v01, v11, fx), fz);
 }
 
@@ -80,22 +86,177 @@ float Smoothstep(float edge0, float edge1, float x)
     return t * t * (3.0f - 2.0f * t);
 }
 
+/// Load a PNG heightmap (8-bit grayscale/RGB/RGBA, 16-bit grayscale, or Urho3D R+G 16-bit) and
+/// bilinearly resample it to (vertsX, vertsZ) normalized [0, 1] units.
+bool LoadHeightmapUnits(Context* context, const ea::string& resourcePath, int vertsX, int vertsZ,
+    ea::vector<float>& outUnits)
+{
+    auto* cache = context->GetSubsystem<ResourceCache>();
+    AbstractFilePtr file = cache ? cache->GetFile(resourcePath, false) : AbstractFilePtr();
+    if (!file || file->GetSize() == 0)
+    {
+        URHO3D_LOGERROR("Terrain heightmap '{}' could not be opened", resourcePath.c_str());
+        return false;
+    }
+
+    ea::vector<unsigned char> encoded(file->GetSize());
+    if (file->Read(encoded.data(), encoded.size()) != encoded.size())
+    {
+        URHO3D_LOGERROR("Terrain heightmap '{}' read failed", resourcePath.c_str());
+        return false;
+    }
+
+    int imgW = 0;
+    int imgH = 0;
+    int comp = 0;
+    ea::vector<float> src;
+
+    if (stbi_is_16_bit_from_memory(encoded.data(), (int)encoded.size()))
+    {
+        stbi_us* raw16 = stbi_load_16_from_memory(encoded.data(), (int)encoded.size(), &imgW, &imgH, &comp, 0);
+        if (!raw16 || imgW < 2 || imgH < 2 || comp < 1)
+        {
+            if (raw16)
+                stbi_image_free(raw16);
+            URHO3D_LOGERROR("Terrain 16-bit heightmap '{}' decode failed", resourcePath.c_str());
+            return false;
+        }
+        src.resize((unsigned)(imgW * imgH));
+        for (int i = 0; i < imgW * imgH; ++i)
+        {
+            const stbi_us* px = raw16 + i * comp;
+            if (comp >= 3)
+                src[(unsigned)i] = (0.299f * (float)px[0] + 0.587f * (float)px[1] + 0.114f * (float)px[2]) / 65535.0f;
+            else
+                src[(unsigned)i] = (float)px[0] / 65535.0f;
+        }
+        stbi_image_free(raw16);
+    }
+    else
+    {
+        stbi_uc* raw8 = stbi_load_from_memory(encoded.data(), (int)encoded.size(), &imgW, &imgH, &comp, 0);
+        if (!raw8 || imgW < 2 || imgH < 2 || comp < 1)
+        {
+            if (raw8)
+                stbi_image_free(raw8);
+            URHO3D_LOGERROR("Terrain 8-bit heightmap '{}' decode failed", resourcePath.c_str());
+            return false;
+        }
+
+        bool isRG16 = (comp == 2);
+        if (!isRG16 && comp >= 3)
+        {
+            bool allBlueZero = true;
+            bool anyRNeqG = false;
+            for (int i = 0; i < imgW * imgH; ++i)
+            {
+                const stbi_uc* px = raw8 + i * comp;
+                if (px[2] != 0)
+                {
+                    allBlueZero = false;
+                    break;
+                }
+                if (px[0] != px[1])
+                    anyRNeqG = true;
+            }
+            isRG16 = allBlueZero && anyRNeqG;
+        }
+
+        src.resize((unsigned)(imgW * imgH));
+        for (int i = 0; i < imgW * imgH; ++i)
+        {
+            const stbi_uc* px = raw8 + i * comp;
+            if (isRG16)
+                src[(unsigned)i] = (float)((unsigned)px[0] * 256u + (unsigned)px[1]) / 65535.0f;
+            else if (comp >= 3)
+                src[(unsigned)i] = (0.299f * (float)px[0] + 0.587f * (float)px[1] + 0.114f * (float)px[2]) / 255.0f;
+            else
+                src[(unsigned)i] = (float)px[0] / 255.0f;
+        }
+        stbi_image_free(raw8);
+    }
+
+    outUnits.resize((unsigned)(vertsX * vertsZ));
+    for (int z = 0; z < vertsZ; ++z)
+    {
+        // Image row 0 is North (z = vertsZ - 1), matching Terrain's vertical convention.
+        const float py = ((float)(vertsZ - 1 - z) / (float)Max(vertsZ - 1, 1)) * (float)(imgH - 1);
+        const int y0 = Min((int)floorf(py), imgH - 2);
+        const float fy = py - (float)y0;
+        for (int x = 0; x < vertsX; ++x)
+        {
+            const float px = ((float)x / (float)Max(vertsX - 1, 1)) * (float)(imgW - 1);
+            const int x0 = Min((int)floorf(px), imgW - 2);
+            const float fx = px - (float)x0;
+            const float v00 = src[(unsigned)(y0 * imgW + x0)];
+            const float v10 = src[(unsigned)(y0 * imgW + x0 + 1)];
+            const float v01 = src[(unsigned)((y0 + 1) * imgW + x0)];
+            const float v11 = src[(unsigned)((y0 + 1) * imgW + x0 + 1)];
+            outUnits[(unsigned)(z * vertsX + x)] = Lerp(Lerp(v00, v10, fx), Lerp(v01, v11, fx), fy);
+        }
+    }
+
+    URHO3D_LOGINFO("Terrain heightmap '{}' loaded ({}x{}, {} ch) -> {}x{}",
+        resourcePath.c_str(), imgW, imgH, comp, vertsX, vertsZ);
+    return true;
+}
+
+void ExportHeightmapPng(Context* context, const ea::string& path, int vertsX, int vertsZ,
+    const ea::vector<float>& finalUnits)
+{
+    ea::string outPath = path;
+    if (!outPath.empty() && outPath[0] != '/')
+        outPath = ea::string(NR_PROJECT_ROOT) + "/" + outPath;
+
+    if (auto* fs = context->GetSubsystem<FileSystem>())
+        fs->CreateDir(GetPath(outPath));
+
+    ea::vector<unsigned char> rgba((unsigned)(vertsX * vertsZ * 4));
+    for (int z = 0; z < vertsZ; ++z)
+    {
+        const int row = vertsZ - 1 - z;
+        for (int x = 0; x < vertsX; ++x)
+        {
+            const float unit = finalUnits[(unsigned)(z * vertsX + x)];
+            const unsigned sample = (unsigned)Clamp(unit * 65535.0f + 0.5f, 0.0f, 65535.0f);
+            unsigned char* dst = rgba.data() + (row * vertsX + x) * 4;
+            dst[0] = (unsigned char)(sample >> 8);
+            dst[1] = (unsigned char)(sample & 0xffu);
+            dst[2] = 0;
+            dst[3] = 255;
+        }
+    }
+
+    if (stbi_write_png(outPath.c_str(), vertsX, vertsZ, 4, rgba.data(), vertsX * 4))
+        URHO3D_LOGINFO("Terrain exported 16-bit R+G heightmap to '{}'", outPath.c_str());
+    else
+        URHO3D_LOGWARNING("Terrain failed to export heightmap to '{}'", outPath.c_str());
+}
+
 /// Build a terrain-spanning albedo texture tinted by elevation, slope, curved roadbeds, and the
-/// base pad so hills, ridges, ski ramps, and roads read clearly both from the air and at 40 m/s.
-SharedPtr<Texture2D> BuildTerrainAlbedo(Context* context, const TerrainDesc& desc, int verts,
+/// base pads so hills, ridges, ski ramps, and roads read clearly both from the air and at 40 m/s.
+SharedPtr<Texture2D> BuildTerrainAlbedo(Context* context, const TerrainDesc& desc, int vertsX, int vertsZ,
     const ea::vector<float>& finalUnits, const ea::vector<float>& padWeights,
     const ea::vector<float>& roadWeights)
 {
-    constexpr int texSize = 512;
+    const int quadsX = vertsX - 1;
+    const int quadsZ = vertsZ - 1;
+    const int texSizeX = 512;
+    const int texSizeZ = (vertsZ == vertsX)
+        ? 512
+        : Clamp((int)floorf(512.0f * (float)quadsZ / (float)quadsX + 0.5f), 256, 1024);
+
     SharedPtr<Image> albedo = MakeShared<Image>(context);
-    albedo->SetSize(texSize, texSize, 4);
+    albedo->SetSize(texSizeX, texSizeZ, 4);
     unsigned char* out = albedo->GetData();
 
-    const float quads = (float)(verts - 1);
-    const float cellMetres = (quads * desc.spacing_) / (float)(texSize - 1);
+    const float cellMetresX = ((float)quadsX * desc.spacing_) / (float)(texSizeX - 1);
+    const float cellMetresZ = ((float)quadsZ * desc.spacing_) / (float)(texSizeZ - 1);
+    const float stepX = (float)quadsX / (float)(texSizeX - 1);
+    const float stepZ = (float)quadsZ / (float)(texSizeZ - 1);
 
     // Readable Tribes-inspired outdoor palette: sage valley grass, sunlit highland grass, exposed
-    // warm rock on ski slopes, dusty ochre road valleys, and cool gravel inside the base pad.
+    // warm rock on ski slopes, dusty ochre road valleys, and cool gravel inside the base pads.
     const Color valleyGrass(0.28f, 0.40f, 0.20f);
     const Color highlandGrass(0.46f, 0.54f, 0.30f);
     const Color peakRock(0.56f, 0.54f, 0.49f);
@@ -103,26 +264,25 @@ SharedPtr<Texture2D> BuildTerrainAlbedo(Context* context, const TerrainDesc& des
     const Color roadDirt(0.56f, 0.49f, 0.36f);
     const Color padConcrete(0.43f, 0.45f, 0.48f);
 
-    for (int tz = 0; tz < texSize; ++tz)
+    for (int tz = 0; tz < texSizeZ; ++tz)
     {
-        const float gz = ((float)tz / (float)(texSize - 1)) * quads;
-        const int row = texSize - 1 - tz;
-        for (int tx = 0; tx < texSize; ++tx)
+        const float gz = ((float)tz / (float)(texSizeZ - 1)) * (float)quadsZ;
+        const int row = texSizeZ - 1 - tz;
+        for (int tx = 0; tx < texSizeX; ++tx)
         {
-            const float gx = ((float)tx / (float)(texSize - 1)) * quads;
+            const float gx = ((float)tx / (float)(texSizeX - 1)) * (float)quadsX;
 
-            const float u = SampleGridBilinear(finalUnits, verts, gx, gz);
-            const float padW = SampleGridBilinear(padWeights, verts, gx, gz);
-            const float roadW = SampleGridBilinear(roadWeights, verts, gx, gz);
+            const float u = SampleGridBilinear(finalUnits, vertsX, vertsZ, gx, gz);
+            const float padW = SampleGridBilinear(padWeights, vertsX, vertsZ, gx, gz);
+            const float roadW = SampleGridBilinear(roadWeights, vertsX, vertsZ, gx, gz);
 
             // Surface slope via central difference over neighbouring texels.
-            const float step = quads / (float)(texSize - 1);
-            const float hL = SampleGridBilinear(finalUnits, verts, gx - step, gz) * desc.amplitude_;
-            const float hR = SampleGridBilinear(finalUnits, verts, gx + step, gz) * desc.amplitude_;
-            const float hD = SampleGridBilinear(finalUnits, verts, gx, gz - step) * desc.amplitude_;
-            const float hU = SampleGridBilinear(finalUnits, verts, gx, gz + step) * desc.amplitude_;
-            const float dhdx = (hR - hL) / (2.0f * cellMetres);
-            const float dhdz = (hU - hD) / (2.0f * cellMetres);
+            const float hL = SampleGridBilinear(finalUnits, vertsX, vertsZ, gx - stepX, gz) * desc.amplitude_;
+            const float hR = SampleGridBilinear(finalUnits, vertsX, vertsZ, gx + stepX, gz) * desc.amplitude_;
+            const float hD = SampleGridBilinear(finalUnits, vertsX, vertsZ, gx, gz - stepZ) * desc.amplitude_;
+            const float hU = SampleGridBilinear(finalUnits, vertsX, vertsZ, gx, gz + stepZ) * desc.amplitude_;
+            const float dhdx = (hR - hL) / (2.0f * cellMetresX);
+            const float dhdz = (hU - hD) / (2.0f * cellMetresZ);
             const float slopeDeg = atanf(sqrtf(dhdx * dhdx + dhdz * dhdz)) / M_DEGTORAD;
 
             // Elevation gradient across the hills.
@@ -137,7 +297,7 @@ SharedPtr<Texture2D> BuildTerrainAlbedo(Context* context, const TerrainDesc& des
             const float roadBlend = Smoothstep(0.68f, 0.94f, roadW);
             color = color.Lerp(roadDirt, roadBlend * 0.88f);
 
-            // Central base courtyard pad.
+            // Base courtyard pads.
             const float padBlend = Smoothstep(0.86f, 0.98f, padW);
             color = color.Lerp(padConcrete, padBlend * 0.90f);
 
@@ -149,7 +309,7 @@ SharedPtr<Texture2D> BuildTerrainAlbedo(Context* context, const TerrainDesc& des
                 + (LatticeValue(tx, tz, desc.seed_ + 991u) - 0.5f) * 0.03f;
             const float delta = contour + grain;
 
-            unsigned char* px = out + (row * texSize + tx) * 4;
+            unsigned char* px = out + (row * texSizeX + tx) * 4;
             px[0] = (unsigned char)Clamp((color.r_ + delta) * 255.0f, 0.0f, 255.0f);
             px[1] = (unsigned char)Clamp((color.g_ + delta) * 255.0f, 0.0f, 255.0f);
             px[2] = (unsigned char)Clamp((color.b_ + delta) * 255.0f, 0.0f, 255.0f);
@@ -214,26 +374,74 @@ float CarveAt(const TerrainDesc& desc, float worldX, float worldZ)
     return desc.carveDepth_ * 0.5f * (1.0f + cosf(t * M_PI));
 }
 
-/// How strongly the flat pad applies at a world position: 1 inside it, falling to 0 across the blend.
-///
-/// A cosine skirt has zero slope at both ends, so the central base basin meets both the flat
-/// courtyard and the surrounding quadrant hills smoothly with no crease to catch a skier.
-float PadWeightAt(const TerrainDesc& desc, float worldX, float worldZ)
+float PadRectWeight(const TerrainPadDesc& pad, float worldX, float worldZ)
 {
-    if (!desc.pad_)
+    if (pad.size_.x_ <= 0.0f || pad.size_.y_ <= 0.0f || pad.blend_ <= 0.0f)
         return 0.0f;
 
-    const float halfX = desc.padSize_.x_ * 0.5f;
-    const float halfZ = desc.padSize_.y_ * 0.5f;
-    // How far outside the rectangle the sample is; zero anywhere inside it.
-    const float outsideX = Max(0.0f, Abs(worldX - desc.padCentre_.x_) - halfX);
-    const float outsideZ = Max(0.0f, Abs(worldZ - desc.padCentre_.y_) - halfZ);
+    const float halfX = pad.size_.x_ * 0.5f;
+    const float halfZ = pad.size_.y_ * 0.5f;
+    const float outsideX = Max(0.0f, Abs(worldX - pad.centre_.x_) - halfX);
+    const float outsideZ = Max(0.0f, Abs(worldZ - pad.centre_.y_) - halfZ);
     const float outside = sqrtf(outsideX * outsideX + outsideZ * outsideZ);
-    if (outside >= desc.padBlend_)
+    if (outside >= pad.blend_)
         return 0.0f;
 
-    const float t = outside / desc.padBlend_;
+    const float t = outside / pad.blend_;
     return 0.5f * (1.0f + cosf(t * M_PI));
+}
+
+/// Smooth union of all configured pads (multi-pad array or singular fallback pad).
+void EvaluatePadsAt(const TerrainDesc& desc, float worldX, float worldZ, float& outWeight, float& outHeight)
+{
+    outWeight = 0.0f;
+    outHeight = desc.position_.y_;
+
+    if (!desc.pads_.empty())
+    {
+        float oneMinusProd = 1.0f;
+        float weightSum = 0.0f;
+        float heightSum = 0.0f;
+        for (const TerrainPadDesc& pad : desc.pads_)
+        {
+            const float w = PadRectWeight(pad, worldX, worldZ);
+            if (w <= 0.0f)
+                continue;
+            oneMinusProd *= (1.0f - w);
+            weightSum += w;
+            heightSum += w * pad.height_;
+        }
+        outWeight = 1.0f - oneMinusProd;
+        if (weightSum > M_EPSILON)
+            outHeight = heightSum / weightSum;
+        return;
+    }
+
+    if (desc.pad_)
+    {
+        TerrainPadDesc singular;
+        singular.centre_ = desc.padCentre_;
+        singular.size_ = desc.padSize_;
+        singular.height_ = desc.padHeight_;
+        singular.blend_ = desc.padBlend_;
+        outWeight = PadRectWeight(singular, worldX, worldZ);
+        outHeight = desc.padHeight_;
+    }
+}
+
+float DetailUnitAt(const TerrainDesc& desc, int x, int z, int quadsX, int quadsZ)
+{
+    const float spanX = (float)quadsX * desc.spacing_;
+    const float spanZ = (float)quadsZ * desc.spacing_;
+    const float refSpan = Min(spanX, spanZ);
+    const float u = ((float)x / (float)quadsX) * (spanX / refSpan);
+    const float v = ((float)z / (float)quadsZ) * (spanZ / refSpan);
+    const float val = TerrainNoise(u, v, desc.seed_ + 1013u, desc.detailOctaves_, desc.detailFrequency_);
+    const float ridgeRaw = TerrainNoise(u, v, desc.seed_ + 2027u, Max(1, desc.detailOctaves_ - 1),
+        desc.detailFrequency_ * 0.7f);
+    const float ridge = 1.0f - fabsf(2.0f * ridgeRaw - 1.0f);
+    const float combined = 0.7f * val + 0.3f * ridge;
+    return (combined - 0.5f) * (desc.detailAmplitude_ / desc.amplitude_);
 }
 
 /// The fraction of the terrain's full relief kept at a world position. 1 means untouched, siteScale_
@@ -293,7 +501,7 @@ float RoadCarveAt(const TerrainDesc& desc, float worldX, float worldZ)
 void RoadValleyAt(const TerrainDesc& desc, float worldX, float worldZ, float& outWeight, float& outFloor)
 {
     outWeight = 0.0f;
-    outFloor = desc.pad_ ? desc.padHeight_ : desc.position_.y_;
+    outFloor = !desc.pads_.empty() ? desc.pads_[0].height_ : (desc.pad_ ? desc.padHeight_ : desc.position_.y_);
     if (desc.roads_.empty())
         return;
 
@@ -350,17 +558,31 @@ void RoadValleyAt(const TerrainDesc& desc, float worldX, float worldZ, float& ou
 
 float TerrainHeightAt(const TerrainDesc& desc, int x, int z)
 {
-    const int quads = desc.size_ > 1 ? desc.size_ : 1;
-    const float u = (float)x / (float)quads;
-    const float v = (float)z / (float)quads;
+    const int quadsX = desc.size_ > 1 ? desc.size_ : 1;
+    if (desc.sizeZ_ <= 0)
+    {
+        const float u = (float)x / (float)quadsX;
+        const float v = (float)z / (float)quadsX;
+        const float noise = TerrainNoise(u, v, desc.seed_, desc.octaves_, desc.frequency_);
+        // Centre the range on the description's own y datum, so amplitude really is peak to trough.
+        return (noise - 0.5f) * desc.amplitude_;
+    }
+
+    const int quadsZ = desc.sizeZ_ > 1 ? desc.sizeZ_ : quadsX;
+    const float spanX = (float)quadsX * desc.spacing_;
+    const float spanZ = (float)quadsZ * desc.spacing_;
+    const float refSpan = spanX;
+    const float u = ((float)x / (float)quadsX) * (spanX / refSpan);
+    const float v = ((float)z / (float)quadsZ) * (spanZ / refSpan);
     const float noise = TerrainNoise(u, v, desc.seed_, desc.octaves_, desc.frequency_);
-    // Centre the range on the description's own y datum, so amplitude really is peak to trough.
     return (noise - 0.5f) * desc.amplitude_;
 }
 
 Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Material* material)
 {
-    if (desc.size_ < 2)
+    const int quadsX = desc.size_;
+    const int quadsZ = desc.sizeZ_ > 0 ? desc.sizeZ_ : desc.size_;
+    if (quadsX < 2 || quadsZ < 2)
     {
         URHO3D_LOGERROR("Terrain '{}' needs a size of at least 2 quads", desc.name_.c_str());
         return nullptr;
@@ -370,84 +592,68 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
         URHO3D_LOGERROR("Terrain '{}' needs a positive amplitude", desc.name_.c_str());
         return nullptr;
     }
+    if ((quadsX % 32) != 0 || (quadsZ % 32) != 0)
+    {
+        URHO3D_LOGWARNING("Terrain '{}' size {}x{} is not a multiple of 32 (Terrain patchSize)",
+            desc.name_.c_str(), quadsX, quadsZ);
+    }
 
-    // Terrain's heightmap dimensions must be a power of two plus one, so a level's "size" in quads
-    // becomes size+1 samples. The far edge then lands exactly size*spacing from the named corner.
-    const int vertices = desc.size_ + 1;
-    const float span = (float)desc.size_ * desc.spacing_;
+    // Terrain's heightmap dimensions must be a multiple of patchSize (32) plus one, so a level's
+    // "size" in quads becomes size+1 samples.
+    const int vertsX = quadsX + 1;
+    const int vertsZ = quadsZ + 1;
+    const float spanX = (float)quadsX * desc.spacing_;
+    const float spanZ = (float)quadsZ * desc.spacing_;
 
     // Terrain centres its patches on the node, while a level file names the corner. Offset the node by
     // half a span so the corner a designer wrote down is the corner on the ground.
     Node* node = scene->CreateChild(desc.name_.empty() ? "Terrain" : desc.name_);
     node->SetPosition(
-        Vector3(desc.position_.x_ + span * 0.5f, desc.position_.y_, desc.position_.z_ + span * 0.5f));
+        Vector3(desc.position_.x_ + spanX * 0.5f, desc.position_.y_, desc.position_.z_ + spanZ * 0.5f));
 
-    // Sample the fractal once. Raw value noise never quite reaches its extremes (the octaves average
-    // towards the middle), so the samples are rescaled to the full requested amplitude afterwards:
-    // "peak-to-trough" then means what a level author reads it as rather than a number the noise
-    // happens to land near. The rescale is a pure function of the samples, so it stays deterministic.
-    ea::vector<float> heights((unsigned)(vertices * vertices));
+    ea::vector<float> loadedUnits;
+    const bool hasLoadedHeightmap = !desc.heightmap_.empty()
+        && LoadHeightmapUnits(context, desc.heightmap_, vertsX, vertsZ, loadedUnits);
+
+    ea::vector<float> heights;
     float lowest = 0.0f;
     float highest = 0.0f;
-    for (int z = 0; z < vertices; ++z)
+    if (!hasLoadedHeightmap)
     {
-        for (int x = 0; x < vertices; ++x)
+        // Sample the fractal once. Raw value noise never quite reaches its extremes (the octaves average
+        // towards the middle), so the samples are rescaled to the full requested amplitude afterwards:
+        // "peak-to-trough" then means what a level author reads it as rather than a number the noise
+        // happens to land near. The rescale is a pure function of the samples, so it stays deterministic.
+        heights.resize((unsigned)(vertsX * vertsZ));
+        for (int z = 0; z < vertsZ; ++z)
         {
-            const float height = TerrainHeightAt(desc, x, z);
-            const unsigned index = (unsigned)(z * vertices + x);
-            heights[index] = height;
-            if (index == 0)
-                lowest = highest = height;
-            else
+            for (int x = 0; x < vertsX; ++x)
             {
-                lowest = Min(lowest, height);
-                highest = Max(highest, height);
+                const float height = TerrainHeightAt(desc, x, z);
+                const unsigned index = (unsigned)(z * vertsX + x);
+                heights[index] = height;
+                if (index == 0)
+                    lowest = highest = height;
+                else
+                {
+                    lowest = Min(lowest, height);
+                    highest = Max(highest, height);
+                }
             }
         }
     }
     const float spread = Max(highest - lowest, M_EPSILON);
 
-    // A pad's height is absolute, so a value that does not match the noise around its rim turns the
-    // skirt into a bowl or a plateau. Averaging the unpadded height of the blend ring gives the level
-    // author the number to write down instead of a guess and a screenshot.
-    if (desc.pad_)
-    {
-        float ringSum = 0.0f;
-        unsigned ringCount = 0;
-        for (int z = 0; z < vertices; ++z)
-        {
-            for (int x = 0; x < vertices; ++x)
-            {
-                const float worldX = desc.position_.x_ + (float)x * desc.spacing_;
-                const float worldZ = desc.position_.z_ + (float)z * desc.spacing_;
-                const float weight = PadWeightAt(desc, worldX, worldZ);
-                if (weight <= 0.05f || weight >= 0.95f)
-                    continue;
-
-                const float unit = (heights[(unsigned)(z * vertices + x)] - lowest) / spread;
-                ringSum += desc.position_.y_ + unit * desc.amplitude_;
-                ++ringCount;
-            }
-        }
-
-        if (ringCount > 0)
-        {
-            URHO3D_LOGINFO("Terrain '{}': pad skirt averages {:.1f} m; set the pad \"height\" near that "
-                "to sit the site in the ground rather than on a mound or in a bowl",
-                desc.name_.c_str(), ringSum / (float)ringCount);
-        }
-    }
-
     // 16-bit samples: one byte over a 70 m amplitude is 0.27 m per step, which shows up as terracing
     // on a shallow ski slope. Red carries the high byte and green the low, as Terrain expects.
     auto* image = new Image(context);
-    image->SetSize(vertices, vertices, 2);
+    image->SetSize(vertsX, vertsZ, 2);
     unsigned char* pixels = image->GetData();
 
     // Cached per-vertex fields used to paint the procedural slope/elevation/road albedo texture.
-    ea::vector<float> finalUnits((unsigned)(vertices * vertices), 0.0f);
-    ea::vector<float> padWeights((unsigned)(vertices * vertices), 0.0f);
-    ea::vector<float> roadWeights((unsigned)(vertices * vertices), 0.0f);
+    ea::vector<float> finalUnits((unsigned)(vertsX * vertsZ), 0.0f);
+    ea::vector<float> padWeights((unsigned)(vertsX * vertsZ), 0.0f);
+    ea::vector<float> roadWeights((unsigned)(vertsX * vertsZ), 0.0f);
 
     // A site is damped towards the middle height, but "the middle of the noise" is not a number a
     // level author can write down. These track what the site actually came out at so the base's
@@ -459,47 +665,70 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
     float centreHeight = 0.0f;
     float centreDistance = M_LARGE_VALUE;
 
-    for (int z = 0; z < vertices; ++z)
+    for (int z = 0; z < vertsZ; ++z)
     {
-        for (int x = 0; x < vertices; ++x)
+        for (int x = 0; x < vertsX; ++x)
         {
-            // 0 at the description's y datum, 1 at amplitude above it.
-            float unit = (heights[(unsigned)(z * vertices + x)] - lowest) / spread;
-            if (desc.hasHillFloor_)
+            const unsigned sampleIndex = (unsigned)(z * vertsX + x);
+            float unit = 0.0f;
+            float wPad = 0.0f;
+            float wRoad = 0.0f;
+
+            if (hasLoadedHeightmap)
             {
-                const float hillMinUnit = Clamp((desc.hillFloor_ - desc.position_.y_) / desc.amplitude_, 0.0f, 1.0f);
-                unit = hillMinUnit + unit * (1.0f - hillMinUnit);
+                unit = Clamp(loadedUnits[sampleIndex], 0.0f, 1.0f);
             }
+            else
+            {
+                // 0 at the description's y datum, 1 at amplitude above it.
+                unit = (heights[sampleIndex] - lowest) / spread;
+                if (desc.hasHillFloor_)
+                {
+                    const float hillMinUnit = Clamp((desc.hillFloor_ - desc.position_.y_) / desc.amplitude_, 0.0f, 1.0f);
+                    unit = hillMinUnit + unit * (1.0f - hillMinUnit);
+                }
+            }
+
             const float worldX = desc.position_.x_ + (float)x * desc.spacing_;
             const float worldZ = desc.position_.z_ + (float)z * desc.spacing_;
 
-            // Damp the relief around a built base. Scaling the deviation from the middle height keeps
-            // the courtyard uneven; flattening it would make the base sit on a table.
-            const float relief = SiteReliefScale(desc, worldX, worldZ);
-            unit = 0.5f + (unit - 0.5f) * relief;
-
-            // Additive carves (half-pipe and legacy additive roads).
-            const float roadWeight = desc.site_
-                ? Clamp((relief - desc.siteScale_) / Max(1.0f - desc.siteScale_, M_EPSILON), 0.0f, 1.0f)
-                : 1.0f;
-            const float carved = CarveAt(desc, worldX, worldZ) + RoadCarveAt(desc, worldX, worldZ) * roadWeight;
-            unit = Clamp(unit - carved / desc.amplitude_, 0.0f, 1.0f);
-
-            // Level the central pad and any floor-levelled road valleys together with a smooth union
-            // (1 - (1 - wPad)(1 - wRoad)) so roads open directly into the base basin with no ring or
-            // ridge between them, while surrounding quadrants keep their full hill height.
-            const float wPad = PadWeightAt(desc, worldX, worldZ);
-            float wRoad = 0.0f;
-            float roadFloor = desc.padHeight_;
-            RoadValleyAt(desc, worldX, worldZ, wRoad, roadFloor);
-            const float wLow = 1.0f - (1.0f - wPad) * (1.0f - wRoad);
-            if (wLow > 0.0f)
+            if (!hasLoadedHeightmap || desc.applyModifiersToHeightmap_)
             {
-                const float floorHeight = desc.pad_
-                    ? (desc.padHeight_ * wPad + roadFloor * (1.0f - wPad))
-                    : roadFloor;
-                const float floorUnit = Clamp((floorHeight - desc.position_.y_) / desc.amplitude_, 0.0f, 1.0f);
-                unit = Lerp(unit, floorUnit, wLow);
+                // Damp the relief around a built base. Scaling the deviation from the middle height keeps
+                // the courtyard uneven; flattening it would make the base sit on a table.
+                const float relief = SiteReliefScale(desc, worldX, worldZ);
+                unit = 0.5f + (unit - 0.5f) * relief;
+
+                // Additive carves (half-pipe and legacy additive roads).
+                const float roadWeight = desc.site_
+                    ? Clamp((relief - desc.siteScale_) / Max(1.0f - desc.siteScale_, M_EPSILON), 0.0f, 1.0f)
+                    : 1.0f;
+                const float carved = CarveAt(desc, worldX, worldZ) + RoadCarveAt(desc, worldX, worldZ) * roadWeight;
+                unit = Clamp(unit - carved / desc.amplitude_, 0.0f, 1.0f);
+
+                // Level pads and floor-levelled road valleys together with a smooth union
+                // (1 - (1 - wPad)(1 - wRoad)) so roads open directly into base basins with no ring or
+                // ridge between them, while surrounding hills keep their full height.
+                float padHeight = desc.position_.y_;
+                EvaluatePadsAt(desc, worldX, worldZ, wPad, padHeight);
+                float roadFloor = padHeight;
+                RoadValleyAt(desc, worldX, worldZ, wRoad, roadFloor);
+                const float wLow = 1.0f - (1.0f - wPad) * (1.0f - wRoad);
+
+                if (desc.detailAmplitude_ > 0.0f)
+                {
+                    const float detail = DetailUnitAt(desc, x, z, quadsX, quadsZ) * relief * (1.0f - wLow);
+                    unit = Clamp(unit + detail, 0.0f, 1.0f);
+                }
+
+                if (wLow > 0.0f)
+                {
+                    const float floorHeight = wPad > 0.0f
+                        ? (padHeight * wPad + roadFloor * (1.0f - wPad))
+                        : roadFloor;
+                    const float floorUnit = Clamp((floorHeight - desc.position_.y_) / desc.amplitude_, 0.0f, 1.0f);
+                    unit = Lerp(unit, floorUnit, wLow);
+                }
             }
 
             if (desc.site_)
@@ -525,20 +754,22 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
                 }
             }
 
-            const unsigned sampleIndex = (unsigned)(z * vertices + x);
             finalUnits[sampleIndex] = unit;
             padWeights[sampleIndex] = wPad;
             roadWeights[sampleIndex] = wRoad;
 
             // Image row 0 is the north edge and Terrain flips the rows on load; writing the grid
             // bottom-up here keeps vertex (x, 0) at the description's own corner.
-            const int row = vertices - 1 - z;
+            const int row = vertsZ - 1 - z;
             const unsigned sample = (unsigned)Clamp(unit * 65535.0f + 0.5f, 0.0f, 65535.0f);
-            unsigned char* pixel = pixels + (row * vertices + x) * 2;
+            unsigned char* pixel = pixels + (row * vertsX + x) * 2;
             pixel[0] = (unsigned char)(sample >> 8);
             pixel[1] = (unsigned char)(sample & 0xffu);
         }
     }
+
+    if (!desc.exportHeightmap_.empty())
+        ExportHeightmapPng(context, desc.exportHeightmap_, vertsX, vertsZ, finalUnits);
 
     if (desc.site_ && siteCount > 0)
     {
@@ -550,7 +781,7 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
     const bool hasGraphics = context->GetSubsystem<Graphics>() != nullptr;
     if (hasGraphics && material)
     {
-        if (SharedPtr<Texture2D> albedo = BuildTerrainAlbedo(context, desc, vertices, finalUnits,
+        if (SharedPtr<Texture2D> albedo = BuildTerrainAlbedo(context, desc, vertsX, vertsZ, finalUnits,
                 padWeights, roadWeights))
         {
             material->SetTexture("Albedo", albedo);
@@ -582,7 +813,7 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
     float maxHeight = 0.0f;
     if (const auto data = terrain->GetHeightData())
     {
-        const unsigned count = (unsigned)(vertices * vertices);
+        const unsigned count = (unsigned)(vertsX * vertsZ);
         minHeight = maxHeight = data[0];
         for (unsigned i = 1; i < count; ++i)
         {
@@ -591,11 +822,11 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
         }
     }
     URHO3D_LOGINFO(
-        "Terrain '{}': {}x{} samples, {:.0f} m across, height {:.1f}..{:.1f} m (amplitude {:.0f} m), "
-        "seed {}, {} octaves, collision {}, graphics {}",
-        node->GetName().c_str(), vertices, vertices, span, minHeight, maxHeight, desc.amplitude_,
-        desc.seed_, desc.octaves_, shape->GetCollisionShape() ? "active" : "MISSING",
-        hasGraphics ? "on" : "off");
+        "Terrain '{}': {}x{} samples, {:.0f}x{:.0f} m, height {:.1f}..{:.1f} m (amplitude {:.0f} m), "
+        "seed {}, {} octaves, detail {:.1f} m, collision {}, graphics {}",
+        node->GetName().c_str(), vertsX, vertsZ, spanX, spanZ, minHeight, maxHeight, desc.amplitude_,
+        desc.seed_, desc.octaves_, desc.detailAmplitude_,
+        shape->GetCollisionShape() ? "active" : "MISSING", hasGraphics ? "on" : "off");
     return node;
 }
 

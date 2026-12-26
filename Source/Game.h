@@ -25,8 +25,10 @@ namespace Nr
 
 using namespace Urho3D;
 
+class AutoTurret;
 class BotInputSource;
 class DebugOverlay;
+class Enemy;
 class Health;
 class HudMessages;
 class InputSource;
@@ -34,16 +36,20 @@ class MaterialLibrary;
 class Menu;
 class MetricsRunner;
 class Minimap;
+class Outpost;
 class PlayerController;
 class PlayerHud;
+class Progression;
 class EnemyHealthBars;
 class RepairPack;
 class ScriptedInputSource;
+class SoundManager;
 class StationMenu;
 class Structure;
 class Turret;
 class WaveDirector;
 class WeaponHolder;
+class WeaponViewModel;
 
 // Named but not included: Loadout.h needs LogicComponent in scope before it, and Game.h is included
 // before that (see the note on include order in Game.cpp), so the two types this header only passes
@@ -77,6 +83,8 @@ struct GameOptions
     /// Climb into a turret as soon as one is in reach, without needing a key press. The mirror of
     /// debugMenu_ for the emplacements.
     bool debugTurret_{};
+    /// Fire a Laser Rifle shot shortly after spawn (for beam tracer screenshots).
+    bool debugLaser_{};
     /// Record per-frame movement telemetry here. Empty means no recording.
     /// Start in the floating camera rather than at the character's eyes.
     bool thirdPerson_{};
@@ -150,8 +158,11 @@ private:
     void CreateFloatingCamera();
     void CreateViewport();
     void CreateOverlay();
-    /// Build the level's gun emplacements.
+    /// Build the level's gun emplacements, perimeter auto-turret sockets, outposts, and stronghold.
     void CreateTurrets();
+    void CreateAutoTurretSockets();
+    void CreateOutposts();
+    void CreateStronghold();
     /// Show exactly one of the two HUDs: the player's bars (release) or the tuning readout (debug).
     void ApplyHudMode();
 
@@ -161,12 +172,22 @@ private:
     void UpdateCombat();
     /// Fire one scripted shot, requested by a combat maneuver in the metrics harness.
     void FireTestShot(const Vector3& direction);
-    /// The station prompt, the loadout menu, and the handover of input between the two of them.
-    void UpdateStationMenu();
+    /// Unified E interaction and prompt arbitration across LoadoutStation, Turret, and AutoTurret.
+    void UpdateInteractions(float timeStep);
+    /// Field abilities: T (cycle turret kit), G (deploy Healing Beacon), B (Recall channel).
+    void UpdateAbilities(float timeStep, bool tookDamage);
+    void CancelRecall(bool interruptedByDamage);
+    /// Speed-based FOV kick (78 deg resting -> 92 deg at 56+ m/s).
+    void UpdateFovKick(float timeStep);
+    /// Reapply passive suit module bonuses (energy/regen/max HP) after loadout change or unlock.
+    void ReapplySuitBonuses();
+    /// Sync minimap waypoint markers from Outposts & Stronghold state.
+    void RefreshMinimapMarkers();
+    bool IsStrongholdCleared() const;
+    void CheckStrongholdVictory();
+    void TeleportQA();
     /// Health bars over enemies that were hit recently or are under the crosshair.
     void UpdateEnemyBars();
-    /// Turret mounts: the use key climbs into a turret within reach, and climbs out again.
-    void UpdateTurret(float timeStep);
     void MountTurret(Turret* turret);
     void DismountTurret();
     /// The countdown after a death. Runs the clock and puts the player back at the spawn.
@@ -192,6 +213,7 @@ private:
     void HandleKeyDown(StringHash eventType, VariantMap& eventData);
     /// Death: the player goes down, and the respawn countdown starts. See RespawnPlayer.
     void HandleHealthDestroyed(StringHash eventType, VariantMap& eventData);
+    void HandleTargetHit(StringHash eventType, VariantMap& eventData);
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
 
     void ResetToSpawn();
@@ -216,6 +238,8 @@ private:
 
     SharedPtr<Scene> scene_;
     SharedPtr<MaterialLibrary> materials_;
+    SharedPtr<SoundManager> soundManager_;
+    SharedPtr<Progression> progression_;
     /// The visible capsule shown in third person. Built on first use and hidden otherwise.
     SharedPtr<Node> bodyNode_;
     /// The level-inspection camera, when one was asked for. Null in a normal run.
@@ -247,14 +271,21 @@ private:
     PlayerController* player_{};
     Health* health_{};
     WeaponHolder* holder_{};
+    WeakPtr<WeaponViewModel> viewModel_;
     /// The player's support ability.
     RepairPack* repair_{};
     /// The critical structure the mission is about.
     Structure* generator_{};
+    /// Enemy Stronghold Core & Boss (when level_.hasStronghold_).
+    WeakPtr<Structure> strongholdCore_;
+    WeakPtr<Node> strongholdBeaconNode_;
+    WeakPtr<Enemy> boss_;
+    bool strongholdCoreDead_{};
+    bool bossDead_{};
     /// The level's gun emplacements, and the one the player is sitting in.
     ea::vector<Turret*> turrets_;
+    ea::vector<AutoTurret*> autoTurrets_;
     Turret* mountedTurret_{};
-    bool previousTurretUse_{};
     /// Zoom state while mounted, and how long the mouse button has disagreed with it.
     bool turretZoomed_{};
     float zoomHold_{};
@@ -263,6 +294,11 @@ private:
     /// True while the player is down and waiting out the respawn timer.
     bool playerDown_{};
     float respawnTimer_{};
+    /// Recall & deployable Healing Beacon state.
+    bool recallActive_{};
+    float recallTimer_{};
+    float recallCooldown_{};
+    float healBeaconCooldown_{};
     /// Bot run telemetry counters.
     int botPlayerDeaths_{};
     int botEnemyKills_{};
@@ -286,15 +322,15 @@ private:
     /// The lowest generator threshold announced so far, so each 20% is announced once, downward only.
     int lastGeneratorThreshold_{100};
 
-    /// The armour class the player is wearing. Armour is not switchable yet, so it only travels with
-    /// the loadout and is shown by the menu.
+    /// The armour class the player is wearing.
     ArmorClass armor_;
 
     /// Edge detection for the action keys: holding swap or use is one action, not one per frame.
     bool previousWeaponSwitch_{};
     bool previousUse_{};
-    /// Set by UpdateCombat on the frame the use key goes down, acted on by UpdateStationMenu.
-    bool usePressed_{};
+    bool previousCycleTurret_{};
+    bool previousHealBeacon_{};
+    bool previousRecall_{};
     /// True while the menu owns the mouse and the input source, so the switch happens exactly once.
     bool menuOwnsInput_{};
     /// True while the pause screen is up: the scene stops updating, so nothing in the world moves.
@@ -303,6 +339,8 @@ private:
     bool viewportCreated_{};
     bool overlayCreated_{};
     bool debugMenuOpened_{};
+    bool debugLaserFired_{};
+    int qaTeleportIndex_{};
     ea::vector<ea::string> telemetryRows_;
     ea::string telemetryPath_;
     float telemetryElapsed_{};

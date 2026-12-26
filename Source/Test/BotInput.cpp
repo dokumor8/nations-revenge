@@ -13,7 +13,9 @@
 #include "Core/Tuning.h"
 #include "Loadout/Loadout.h"
 #include "Movement/PlayerController.h"
+#include "World/AutoTurret.h"
 #include "World/Enemy.h"
+#include "World/Progression.h"
 #include "World/Structure.h"
 
 namespace Nr
@@ -54,7 +56,7 @@ BotInputSource::BotInputSource(Context* context)
 }
 
 void BotInputSource::Bind(Scene* scene, PlayerController* player, WeaponHolder* holder, Health* health,
-    RepairPack* repair, Structure* generator)
+    RepairPack* repair, Structure* generator, const Vector3& baseCenter, Progression* progression)
 {
     scene_ = scene;
     player_ = player;
@@ -62,6 +64,8 @@ void BotInputSource::Bind(Scene* scene, PlayerController* player, WeaponHolder* 
     health_ = health;
     repair_ = repair;
     generator_ = generator;
+    baseCenter_ = baseCenter;
+    progression_ = progression;
     Reset();
 }
 
@@ -72,6 +76,8 @@ void BotInputSource::Reset()
     jetCooldown_ = 0.0f;
     jetBurst_ = 0.0f;
     swapCooldown_ = 0.0f;
+    useCooldown_ = 0.0f;
+    stuckTimer_ = 0.0f;
     ClearLastState();
 }
 
@@ -90,10 +96,75 @@ InputState BotInputSource::SampleImpl(float timeStep)
     jetCooldown_ = Max(0.0f, jetCooldown_ - timeStep);
     jetBurst_ = Max(0.0f, jetBurst_ - timeStep);
     swapCooldown_ = Max(0.0f, swapCooldown_ - timeStep);
+    useCooldown_ = Max(0.0f, useCooldown_ - timeStep);
 
     const Vector3 pos = player_->GetPosition();
     const Vector3 eye = pos + Vector3(0.0f, Tuning::PlayerEyeHeight, 0.0f);
     auto* physics = scene_->GetComponent<PhysicsWorld>();
+    const Vector3 guardPoint = generator_ ? generator_->GetNode()->GetWorldPosition() : baseCenter_;
+
+    // Route around Home Base A walls/doorways when moving from respawn room or hall to exterior.
+    auto routeTarget = [&](const Vector3& target) -> Vector3
+    {
+        if (!generator_)
+            return target;
+
+        const Vector3 rel = pos - baseCenter_;
+        const Vector3 tgtRel = target - baseCenter_;
+
+        // Inside South Respawn Room -> always exit North through South hall doorway if target is outside.
+        if (Abs(rel.x_) < 9.5f && rel.z_ < -17.5f && rel.z_ > -34.0f
+            && (Abs(tgtRel.x_) > 8.5f || tgtRel.z_ > -17.5f))
+            return baseCenter_ + Vector3(0.0f, 0.0f, -12.0f);
+
+        // Inside Generator Hall -> exit via nearest hall doorway if target is outside the hall.
+        if (Abs(rel.x_) < 22.0f && Abs(rel.z_) < 18.0f
+            && (Abs(tgtRel.x_) > 23.0f || Abs(tgtRel.z_) > 19.0f))
+        {
+            const Vector3 doors[3] = {
+                baseCenter_ + Vector3(0.0f, 0.0f, 24.0f),
+                baseCenter_ + Vector3(28.0f, 0.0f, 0.0f),
+                baseCenter_ + Vector3(-28.0f, 0.0f, 0.0f),
+            };
+            Vector3 best = doors[0];
+            float bestD = (target - doors[0]).LengthSquared();
+            for (int i = 1; i < 3; ++i)
+            {
+                const float d = (target - doors[i]).LengthSquared();
+                if (d < bestD)
+                {
+                    bestD = d;
+                    best = doors[i];
+                }
+            }
+            return best;
+        }
+
+        // Inside Courtyard -> exit via nearest open gate if target is outside courtyard.
+        if (Abs(rel.x_) < 98.0f && Abs(rel.z_) < 88.0f
+            && (Abs(tgtRel.x_) > 102.0f || Abs(tgtRel.z_) > 92.0f))
+        {
+            const Vector3 gates[3] = {
+                baseCenter_ + Vector3(0.0f, 0.0f, 98.0f),
+                baseCenter_ + Vector3(108.0f, 0.0f, 0.0f),
+                baseCenter_ + Vector3(-108.0f, 0.0f, 0.0f),
+            };
+            Vector3 best = gates[0];
+            float bestD = (target - gates[0]).LengthSquared();
+            for (int i = 1; i < 3; ++i)
+            {
+                const float d = (target - gates[i]).LengthSquared();
+                if (d < bestD)
+                {
+                    bestD = d;
+                    best = gates[i];
+                }
+            }
+            return best;
+        }
+
+        return target;
+    };
 
     // Helper: steer camera smoothly toward a 3D world point; returns angular error in degrees.
     auto aimAt = [&](const Vector3& target) -> float
@@ -120,13 +191,17 @@ InputState BotInputSource::SampleImpl(float timeStep)
     };
 
     // Helper: move horizontally toward a target point using current facing.
-    auto moveToward = [&](const Vector3& target, float desiredStopDist) -> float
+    auto moveToward = [&](const Vector3& rawTarget, float desiredStopDist) -> float
     {
+        const Vector3 target = routeTarget(rawTarget);
         Vector3 to = target - pos;
         to.y_ = 0.0f;
         const float dist = to.Length();
         if (dist <= desiredStopDist)
+        {
+            stuckTimer_ = 0.0f;
             return dist;
+        }
 
         const Vector3 dir = to / dist;
         const Vector3 fwd = Quaternion(player_->GetYaw(), Vector3::UP) * Vector3::FORWARD;
@@ -138,6 +213,17 @@ InputState BotInputSource::SampleImpl(float timeStep)
         if (player_->IsOnGround() && player_->GetSlopeDegrees() > 12.0f && player_->GetMeasuredHorizontalSpeed() > 8.0f)
             state.ski_ = true;
 
+        if (player_->GetMeasuredHorizontalSpeed() < 1.2f)
+            stuckTimer_ += timeStep;
+        else
+            stuckTimer_ = 0.0f;
+
+        if (stuckTimer_ > 0.65f && player_->GetEnergyFraction() > 0.25f)
+        {
+            jetBurst_ = 0.70f;
+            stuckTimer_ = 0.0f;
+        }
+
         if (jetBurst_ > 0.0f && player_->GetEnergyFraction() > 0.25f)
             state.jetpack_ = true;
         else if (jetCooldown_ <= 0.0f && player_->GetEnergyFraction() > 0.65f && dist > 40.0f)
@@ -146,7 +232,7 @@ InputState BotInputSource::SampleImpl(float timeStep)
             jetCooldown_ = 3.5f;
             state.jetpack_ = true;
         }
-        return dist;
+        return (rawTarget - pos).Length();
     };
 
     // 1. Repair generator when hurt and repair pack is ready/active.
@@ -212,10 +298,10 @@ InputState BotInputSource::SampleImpl(float timeStep)
     // 4. Find the most dangerous alive enemy (closest to the generator, breaking ties by distance).
     ea::vector<Node*> enemyNodes;
     scene_->GetChildrenWithComponent(enemyNodes, Enemy::GetTypeStatic(), true);
-    const Vector3 guardPoint = generator_ ? generator_->GetNode()->GetWorldPosition() : Vector3::ZERO;
 
     Node* targetNode = nullptr;
     float bestScore = M_LARGE_VALUE;
+    float nearestEnemyToBase = M_LARGE_VALUE;
     for (Node* eNode : enemyNodes)
     {
         auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
@@ -223,6 +309,10 @@ InputState BotInputSource::SampleImpl(float timeStep)
             continue;
         const float toGen = (eNode->GetWorldPosition() - guardPoint).Length();
         const float toMe = (eNode->GetWorldPosition() - pos).Length();
+        nearestEnemyToBase = Min(nearestEnemyToBase, toGen);
+        // Prioritize wave attackers / threats near Home Base rather than distant Outpost garrisons.
+        if (toGen > 420.0f && toMe > 180.0f)
+            continue;
         const float score = toGen * 0.7f + toMe * 0.3f;
         if (score < bestScore)
         {
@@ -231,11 +321,52 @@ InputState BotInputSource::SampleImpl(float timeStep)
         }
     }
 
+    // 4b. When no enemy is close to the base and we have Credits, build/upgrade an AutoTurret socket.
+    if (progression_ && (!targetNode || nearestEnemyToBase > 140.0f))
+    {
+        ea::vector<Node*> socketNodes;
+        scene_->GetChildrenWithComponent(socketNodes, AutoTurret::GetTypeStatic(), true);
+        AutoTurret* bestSocket = nullptr;
+        float bestSocketDist = M_LARGE_VALUE;
+        for (Node* sNode : socketNodes)
+        {
+            auto* turret = sNode ? sNode->GetComponent<AutoTurret>() : nullptr;
+            if (!turret)
+                continue;
+            const bool canBuild = !turret->IsBuilt()
+                && progression_->IsUnlocked(Progression::BlueprintForTurret(progression_->GetSelectedTurret()))
+                && progression_->CanAfford(Progression::GetTurretBuildCost(progression_->GetSelectedTurret()));
+            const bool canUpgrade = turret->IsBuilt() && turret->GetTier() < 3
+                && progression_->CanAfford(Progression::GetTurretUpgradeCost(turret->GetTier()));
+            if (!canBuild && !canUpgrade)
+                continue;
+            const float d = (sNode->GetWorldPosition() - pos).Length();
+            if (d < bestSocketDist)
+            {
+                bestSocketDist = d;
+                bestSocket = turret;
+            }
+        }
+        if (bestSocket)
+        {
+            const Vector3 sPos = bestSocket->GetNode()->GetWorldPosition();
+            const float aimErr = aimAt(sPos + Vector3(0.0f, 0.9f, 0.0f));
+            moveToward(sPos, 2.8f);
+            if (bestSocketDist <= 4.0f && aimErr < 18.0f && useCooldown_ <= 0.0f)
+            {
+                state.use_ = true;
+                useCooldown_ = 0.45f;
+            }
+            return state;
+        }
+    }
+
     if (!targetNode)
     {
-        // Between waves: drift back toward the courtyard center so we are ready for any gate.
-        moveToward(guardPoint + Vector3(0.0f, 0.0f, -15.0f), 12.0f);
-        aimAt(guardPoint + Vector3(0.0f, 3.0f, 0.0f));
+        // Between waves: patrol the North courtyard in front of the hall so we are ready for any gate.
+        const Vector3 standby = baseCenter_ + Vector3(0.0f, 0.0f, 45.0f);
+        moveToward(standby, 10.0f);
+        aimAt(baseCenter_ + Vector3(0.0f, 6.0f, 120.0f));
         return state;
     }
 

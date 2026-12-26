@@ -1,6 +1,7 @@
 //
 // The player's own status, always on screen: hit points and jetpack fuel (bottom left), the two
-// carried weapons with their ammo (bottom right).
+// carried weapons with their ammo (bottom right), plus progression, wave countdown, recall, and
+// respawn indicators.
 //
 // The bars are read without looking away from the middle of the screen, so they are bars first and
 // numbers second: a bar is read in a glance while moving, the number is there when the exact value
@@ -10,6 +11,8 @@
 // has and the health the pending healing cap will restore, as a dimmer segment behind the fill.
 //
 #pragma once
+
+#include <EASTL/string.h>
 
 #include <Urho3D/Container/Ptr.h>
 #include <Urho3D/Core/Object.h>
@@ -29,6 +32,35 @@ using namespace Urho3D;
 class Health;
 class WeaponHolder;
 
+/// Snapshot of progression, wave, recall, and respawn state displayed on the HUD.
+struct HudProgressionState
+{
+    int credits_{0};
+    ea::string turretKitName_{"Pulse"};
+    int unlockedBlueprints_{1};
+    int totalBlueprints_{8};
+    bool healingBeaconUnlocked_{false};
+    float healingBeaconCooldown_{0.0f};
+
+    bool recallActive_{false};
+    float recallProgress_{0.0f};
+    float recallRemaining_{0.0f};
+    float recallCooldown_{0.0f};
+
+    bool playerDown_{false};
+    float respawnRemaining_{0.0f};
+    float spawnProtectionRemaining_{0.0f};
+
+    int currentWave_{0};
+    int totalWaves_{0};
+    int liveEnemies_{0};
+    float nextWaveSeconds_{0.0f};
+    bool waveInProgress_{false};
+    bool doomWaveActive_{false};
+
+    bool showProgression_{true};
+};
+
 class PlayerHud : public Object
 {
     URHO3D_OBJECT(PlayerHud, Object);
@@ -43,11 +75,17 @@ public:
     void SetVisible(bool visible);
     bool IsVisible() const { return visible_; }
 
+    /// Update the progression / wave / recall snapshot shown alongside the vitals.
+    void SetProgressionState(const HudProgressionState& state);
+
     /// Refresh the bars for this frame. Called every frame; a null health means zero, not "unknown",
     /// so a run without a player still has a well-defined HUD.
-    void Refresh(const Health* health, float fuelFraction, const WeaponHolder* holder);
+    void Refresh(const Health* health, float fuelFraction, const WeaponHolder* holder,
+        const HudProgressionState* progression = nullptr);
 
 private:
+    void RefreshProgression();
+
     SharedPtr<UIElement> root_;
     SharedPtr<BorderImage> healthTrack_;
     /// The part of the bar the pending healing cap will fill in, drawn behind the current health.
@@ -57,9 +95,26 @@ private:
     SharedPtr<BorderImage> fuelTrack_;
     SharedPtr<BorderImage> fuelFill_;
 
+    SharedPtr<UIElement> progRoot_;
+    SharedPtr<Text> creditsText_;
+    SharedPtr<Text> abilitiesText_;
+    SharedPtr<Text> spawnShieldText_;
+
+    SharedPtr<Text> waveText_;
+
+    SharedPtr<UIElement> recallRoot_;
+    SharedPtr<BorderImage> recallTrack_;
+    SharedPtr<BorderImage> recallFill_;
+    SharedPtr<Text> recallText_;
+
+    SharedPtr<Text> respawnText_;
+
     SharedPtr<UIElement> weaponRoot_;
     SharedPtr<Text> weaponText_[2];
     SharedPtr<BorderImage> weaponMark_[2];
+
+    HudProgressionState progression_;
+    bool hasProgression_{false};
     bool visible_{true};
 };
 

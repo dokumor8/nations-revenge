@@ -16,6 +16,7 @@ constexpr float GroundProbeOffset = 0.3f;
 #include "Combat/Health.h"
 #include "Combat/Knockback.h"
 #include "Core/CollisionLayers.h"
+#include "Loadout/Loadout.h"
 
 namespace Nr
 {
@@ -71,11 +72,12 @@ void PlayerController::EnsureInitialized()
     //
     // It is also what sets the rise clamp, because it assigns Bullet's m_jumpSpeed outright. Doing
     // it with SetJumpSpeed afterwards does NOT work: the rbfx wrapper caches the value and skips the
-    // call when it looks unchanged, so the clamp silently stays at whatever the jump set it to -
-    // which capped the jetpack and the jump at the same low speed.
+    // call when it looks unchanged, so the clamp silently stays at whatever the jump set it to.
+    // Using 1000.0f keeps Bullet's m_jumpSpeed ceiling uncapped for disc-jumps/knockback while
+    // ApplyJetpack() clamps jetpack ascent to Tuning::JetpackMaxAscentSpeed.
     //
     // The velocity the call also applies is cleared immediately, so nothing is launched.
-    controller_->Jump(Vector3(0.0f, Tuning::JetpackMaxAscentSpeed, 0.0f));
+    controller_->Jump(Vector3(0.0f, 1000.0f, 0.0f));
     controller_->SetLinearVelocity(Vector3::ZERO);
 
     // Subscribed after the character controller has subscribed to the same event, so this runs
@@ -114,6 +116,28 @@ void PlayerController::SetInputSource(InputSource* source)
     input_ = source;
 }
 
+void PlayerController::SetArmorStats(const ArmorStats& stats)
+{
+    walkSpeedScale_ = Max(0.1f, stats.walkSpeedScale_);
+    armorEnergyScale_ = Max(0.1f, stats.energyScale_);
+    armorRegenScale_ = Max(0.1f, stats.energyRegenScale_);
+    UpdateDerivedEnergyStats();
+}
+
+void PlayerController::SetSuitBonuses(float energyMult, float regenMult)
+{
+    suitEnergyMult_ = Max(0.1f, energyMult);
+    suitRegenMult_ = Max(0.1f, regenMult);
+    UpdateDerivedEnergyStats();
+}
+
+void PlayerController::UpdateDerivedEnergyStats()
+{
+    maxEnergy_ = Tuning::JetpackMaxEnergy * armorEnergyScale_ * suitEnergyMult_;
+    energyRegenPerSecond_ = Tuning::JetpackRegenPerSecond * armorRegenScale_ * suitRegenMult_;
+    energy_ = Clamp(energy_, 0.0f, maxEnergy_);
+}
+
 void PlayerController::WarpTo(const Vector3& position, float yaw)
 {
     node_->SetWorldPosition(position);
@@ -127,7 +151,7 @@ void PlayerController::WarpTo(const Vector3& position, float yaw)
     measuredVelocity_ = Vector3::ZERO;
     previousPosition_ = position;
     hasPreviousPosition_ = true;
-    energy_ = Tuning::JetpackMaxEnergy;
+    energy_ = maxEnergy_;
     regenDelay_ = 0.0f;
     jumpCooldown_ = 0.0f;
     peakHeight_ = 0.0f;
@@ -219,6 +243,7 @@ void PlayerController::FixedUpdate(float timeStep)
         hasPreviousPosition_ = true;
         fallSpeed_ = 0.0f;
         skiing_ = false;
+        airBraking_ = false;
         wasOnGround_ = onGround_;
 
         if (controller_)
@@ -237,6 +262,7 @@ void PlayerController::FixedUpdate(float timeStep)
     const Vector3 wishDirection = Quaternion(yaw_, Vector3::UP) * localDirection;
 
     skiHeld_ = input.ski_;
+    airBraking_ = false;
 
     if (onGround_)
     {
@@ -419,7 +445,8 @@ void PlayerController::ApplyWalking(float dt, const Vector3& wishDirection)
         return;
     }
 
-    const Vector3 target(wishDirection.x_ * Tuning::WalkSpeed, 0.0f, wishDirection.z_ * Tuning::WalkSpeed);
+    const float walkSpeed = Tuning::WalkSpeed * walkSpeedScale_;
+    const Vector3 target(wishDirection.x_ * walkSpeed, 0.0f, wishDirection.z_ * walkSpeed);
     const Vector3 delta = target - horizontalVelocity_;
     const float maxDelta = Tuning::WalkAccel * dt;
 
@@ -492,8 +519,28 @@ void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection)
     // Steering is deliberately NOT a speed source: it accelerates towards the wish direction only
     // up to SkiSteerMaxSpeed, and never decelerates. Without the cap, flat-ground skiing would
     // accelerate forever at SkiSteerAccel and slopes would stop mattering.
+    //
+    // Subtle ski carving: when moving faster than 2 m/s with lateral input, smoothly rotate the
+    // horizontal velocity around UP toward wishDirection without changing its magnitude.
     if (wishDirection.LengthSquared() > 1e-6f)
     {
+        const float speed = Vector3(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_).Length();
+        if (speed > 2.0f)
+        {
+            const Vector3 velDir(horizontalVelocity_.x_ / speed, 0.0f, horizontalVelocity_.z_ / speed);
+            const float dot = Clamp(velDir.DotProduct(wishDirection), -1.0f, 1.0f);
+            const float crossY = velDir.z_ * wishDirection.x_ - velDir.x_ * wishDirection.z_;
+            if (Abs(crossY) > 1e-4f)
+            {
+                const float angleDeg = atan2f(crossY, dot) / M_DEGTORAD;
+                const float maxTurn = Tuning::SkiCarveRateDegrees * dt;
+                const float turnDeg = Clamp(angleDeg, -maxTurn, maxTurn);
+                const Vector3 rotated = (Quaternion(turnDeg, Vector3::UP) * velDir) * speed;
+                horizontalVelocity_.x_ = rotated.x_;
+                horizontalVelocity_.z_ = rotated.z_;
+            }
+        }
+
         const float along = horizontalVelocity_.DotProduct(wishDirection);
         if (along < Tuning::SkiSteerMaxSpeed)
         {
@@ -594,13 +641,12 @@ void PlayerController::ApplyWallSlide(float dt)
 
 void PlayerController::ApplyAirborne(float dt, const Vector3& wishDirection)
 {
-    ApplyAirControl(dt, wishDirection, Tuning::AirControlAccel, Tuning::AirControlMaxSpeed);
+    ApplyAirControl(dt, wishDirection, Tuning::AirControlAccel, Tuning::AirControlMaxSpeed, true);
     horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::AirDrag * dt);
-
-
 }
 
-void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed)
+void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed,
+    bool allowBraking)
 {
     // Steering, not a speed cap: the force accelerates you towards the wish direction only up to
     // maxSpeed *along that direction*, so it still bites while you are moving far faster in some
@@ -609,16 +655,58 @@ void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, f
     if (wishDirection.LengthSquared() < 1e-6f)
         return;
 
-    float added = accel * dt;
-    if (maxSpeed > 0.0f)
+    if (!allowBraking)
     {
-        const float along = horizontalVelocity_.DotProduct(wishDirection);
-        if (along >= maxSpeed)
-            return;
-        added = Min(added, maxSpeed - along);
+        float added = accel * dt;
+        if (maxSpeed > 0.0f)
+        {
+            const float along = horizontalVelocity_.DotProduct(wishDirection);
+            if (along >= maxSpeed)
+                return;
+            added = Min(added, maxSpeed - along);
+        }
+
+        horizontalVelocity_ += wishDirection * added;
+        return;
     }
 
-    horizontalVelocity_ += wishDirection * added;
+    const float speedSq = Vector3(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_).LengthSquared();
+    if (speedSq < 1e-4f)
+    {
+        float added = accel * dt;
+        if (maxSpeed > 0.0f)
+            added = Min(added, maxSpeed);
+        horizontalVelocity_ += wishDirection * added;
+        return;
+    }
+
+    const float speed = sqrtf(speedSq);
+    const Vector3 velDir(horizontalVelocity_.x_ / speed, 0.0f, horizontalVelocity_.z_ / speed);
+    const float dot = Clamp(velDir.DotProduct(wishDirection), -1.0f, 1.0f);
+    const Vector3 parallelWish = velDir * dot;
+    const Vector3 perpWish = wishDirection - parallelWish;
+
+    if (dot < 0.0f)
+    {
+        // Opposing horizontal motion: strong directional air-braking clamped so it stops cleanly
+        // without reversing past WalkSpeed.
+        airBraking_ = true;
+        const float brakeMag = Min(Tuning::AirBrakeAccel * (-dot) * dt, speed);
+        horizontalVelocity_ -= velDir * brakeMag;
+    }
+    else
+    {
+        float added = accel * dt;
+        if (maxSpeed > 0.0f)
+        {
+            const float along = horizontalVelocity_.DotProduct(wishDirection);
+            added = along >= maxSpeed ? 0.0f : Min(added, maxSpeed - along);
+        }
+        horizontalVelocity_ += parallelWish * added;
+    }
+
+    if (perpWish.LengthSquared() > 1e-6f)
+        horizontalVelocity_ += perpWish * (Tuning::AirCarveAccel * dt);
 }
 
 void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input)
@@ -641,8 +729,8 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
         }
 
         // Thrust straight up. Steering comes from WASD, with more authority than a plain glide so
-        // that "hold jetpack and W" climbs and accelerates forwards.
-        ApplyAirControl(dt, wishDirection, Tuning::JetpackFlyAccel, Tuning::JetpackFlyMaxSpeed);
+        // that "hold jetpack and W" climbs and accelerates forwards. Never re-apply air-braking here.
+        ApplyAirControl(dt, wishDirection, Tuning::JetpackFlyAccel, Tuning::JetpackFlyMaxSpeed, false);
     }
     else if (regenDelay_ > 0.0f)
     {
@@ -652,7 +740,7 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
     {
         // Fuel comes back whenever the jetpack is not firing, after a short cooldown — in the air
         // just as much as on the ground.
-        energy_ = Min(Tuning::JetpackMaxEnergy, energy_ + Tuning::JetpackRegenPerSecond * dt);
+        energy_ = Min(maxEnergy_, energy_ + energyRegenPerSecond_ * dt);
     }
 }
 

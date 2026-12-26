@@ -31,6 +31,8 @@ namespace Nr
 
 using namespace Urho3D;
 
+struct ArmorStats;
+
 class PlayerController : public LogicComponent
 {
     URHO3D_OBJECT(PlayerController, LogicComponent);
@@ -49,6 +51,10 @@ public:
     // ---- driving it ----------------------------------------------------------------
 
     void SetInputSource(InputSource* source);
+    /// Apply armour speed/energy/regen scaling (preserving any active suit module bonuses).
+    void SetArmorStats(const ArmorStats& stats);
+    /// Apply suit module multipliers on top of the active armour stats.
+    void SetSuitBonuses(float energyMult, float regenMult);
     /// Float the camera behind the character instead of in its eyes.
     void SetThirdPerson(bool enabled) { thirdPerson_ = enabled; }
     bool IsThirdPerson() const { return thirdPerson_; }
@@ -96,9 +102,12 @@ public:
     /// Impact speed the landing redirect would use right now, for diagnostics.
     float GetFallSpeed() const { return fallSpeed_; }
     bool IsThrusting() const { return thrusting_; }
+    bool IsAirBraking() const { return airBraking_; }
     float GetSlopeDegrees() const { return slopeDegrees_; }
+    float GetWalkSpeed() const { return Tuning::WalkSpeed * walkSpeedScale_; }
     float GetEnergy() const { return energy_; }
-    float GetEnergyFraction() const { return energy_ / Tuning::JetpackMaxEnergy; }
+    float GetMaxEnergy() const { return maxEnergy_; }
+    float GetEnergyFraction() const { return maxEnergy_ > 0.0f ? energy_ / maxEnergy_ : 0.0f; }
     /// The controller's internal vertical velocity, in m/s. Diagnostic only.
     float GetVerticalVelocity() const;
 
@@ -122,7 +131,11 @@ private:
     void ApplySkiing(float dt, const Vector3& wishDirection);
     void ApplyAirborne(float dt, const Vector3& wishDirection);
     /// Steering force towards a direction, capped along that direction rather than in total.
-    void ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed);
+    /// When allowBraking is true, opposing input applies directional air-braking and perpendicular
+    /// input applies air-carving; ApplyJetpack passes false so braking is never applied twice.
+    void ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed,
+        bool allowBraking = true);
+    void UpdateDerivedEnergyStats();
     /// Redirect a fall into the slope under the player. Returns true if it actually redirected,
     /// which is also what decides whether the landing is allowed to hurt.
     bool ApplyLandingProjection(float fallSpeed);
@@ -153,9 +166,17 @@ private:
     bool onGround_{};
     bool skiing_{};
     bool thrusting_{};
+    bool airBraking_{};
     /// Set while something else owns the player: the input is read for its look, nothing else.
     bool frozen_{};
     float slopeDegrees_{};
+    float walkSpeedScale_{1.0f};
+    float armorEnergyScale_{1.0f};
+    float armorRegenScale_{1.0f};
+    float suitEnergyMult_{1.0f};
+    float suitRegenMult_{1.0f};
+    float maxEnergy_{Tuning::JetpackMaxEnergy};
+    float energyRegenPerSecond_{Tuning::JetpackRegenPerSecond};
     float energy_{Tuning::JetpackMaxEnergy};
     float regenDelay_{};
     float jumpCooldown_{};

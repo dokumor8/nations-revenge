@@ -21,6 +21,7 @@ namespace Nr
 
 class Health;
 class PlayerController;
+class Progression;
 class RepairPack;
 class Structure;
 class WeaponHolder;
@@ -33,7 +34,8 @@ public:
     explicit BotInputSource(Context* context);
 
     void Bind(Scene* scene, PlayerController* player, WeaponHolder* holder, Health* health,
-        RepairPack* repair, Structure* generator);
+        RepairPack* repair, Structure* generator, const Vector3& baseCenter = Vector3::ZERO,
+        Progression* progression = nullptr);
     void Reset() override;
 
 protected:
@@ -46,12 +48,16 @@ private:
     Health* health_{};
     RepairPack* repair_{};
     Structure* generator_{};
+    Progression* progression_{};
+    Vector3 baseCenter_;
 
     float strafeTimer_{};
     float strafeSign_{1.0f};
     float jetCooldown_{};
     float jetBurst_{};
     float swapCooldown_{};
+    float useCooldown_{};
+    float stuckTimer_{};
 };
 
 }

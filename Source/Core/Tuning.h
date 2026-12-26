@@ -16,7 +16,9 @@ namespace Tuning
 /// @{
 /// Must match the gravity given to the character controller, since the controller integrates the
 /// vertical axis internally (see Movement/PlayerController.cpp for the split of responsibility).
-inline constexpr float Gravity = 14.0f;
+/// Changed from 14.0f -> 22.0f (within 20-24 m/s^2 target): counters wide-FOV scale compression
+/// and gives snappier fall arcs and downhill slope acceleration.
+inline constexpr float Gravity = 22.0f;
 /// @}
 
 /// Player body. ///
@@ -48,6 +50,10 @@ inline constexpr float SkiFriction = 0.02f;
 inline constexpr float SkiSteerAccel = 0.0f;
 inline constexpr float SkiSteerMaxSpeed = 1.0f;
 inline constexpr float SkiSlopeFactor = 1.0f;
+/// Subtle ski carving turn rate (deg/s) while grounded and skiing above 2 m/s: rotates the
+/// horizontal velocity vector toward lateral wish input without changing its magnitude, giving
+/// carving authority while preserving zero flat-ground speed gain.
+inline constexpr float SkiCarveRateDegrees = 38.0f;
 /// Multiplier on how hard the character is driven down a surface it is following.
 ///
 /// This MUST stay at 1. It is tempting to over-drive the descent so the step-down always reaches the
@@ -100,6 +106,11 @@ inline constexpr float AirControlAccel = 5.0f;
 /// Zero means uncapped. Airborne WASD is meant to be able to build serious speed; what limits the
 /// player is how long they can stay in the air and how much fuel they have, not a ceiling here.
 inline constexpr float AirControlMaxSpeed = 0.0f;
+/// Directional air-braking deceleration (m/s^2) when airborne wish input opposes current velocity;
+/// clamped so it stops cleanly rather than reversing past WalkSpeed.
+inline constexpr float AirBrakeAccel = 34.0f;
+/// Perpendicular mid-air carving acceleration (m/s^2) for responsive air strafing/turning.
+inline constexpr float AirCarveAccel = 16.0f;
 inline constexpr float AirDrag = 0.02f;
 /// @}
 
@@ -115,10 +126,11 @@ inline constexpr float AirDrag = 0.02f;
 /// feel is (JetpackAscentAccel - Gravity). Anything at or below Gravity cannot lift off at all, so
 /// check that constant before tuning this one. This is the single most important number for how the
 /// jetpack feels.
-inline constexpr float JetpackAscentAccel = 25.0f;
-/// Terminal climb rate, so thrust cannot accelerate forever. Rarely reached: the tank usually runs
-/// out first.
-inline constexpr float JetpackMaxAscentSpeed = 1000.0f;
+/// Changed from 25.0f -> 34.0f to preserve +12.0 m/s^2 net ascent acceleration over Gravity = 22.0f.
+inline constexpr float JetpackAscentAccel = 34.0f;
+/// Terminal climb rate, cleanly bounding vertical climb height (~50.5 m on a 4 s burn).
+/// Changed from 1000.0f -> 13.5f so a full tank climbs briskly without moon-rocketing.
+inline constexpr float JetpackMaxAscentSpeed = 13.5f;
 /// Flying: while thrust is held, WASD gets more authority than a plain glide, which is what makes
 /// "hold jetpack and W" read as flying up and forwards rather than drifting.
 /// @{
@@ -142,7 +154,8 @@ inline constexpr float JetpackRegenDelay = 0.3f;
 /// This is NOT the rise clamp. The clamp is JetpackMaxAscentSpeed, which the controller is given
 /// separately; the jetpack can be uncapped without touching this. Setting this enormous does not
 /// uncap the jetpack - it makes the jump key fire the player upward at that many m/s.
-inline constexpr float JumpSpeed = 8.5f;
+/// Changed from 8.5f -> 10.5f to preserve ~2.5 m standing jump height under Gravity = 22.0f.
+inline constexpr float JumpSpeed = 10.5f;
 inline constexpr float JumpCooldown = 0.30f;
 /// @}
 
@@ -157,6 +170,12 @@ inline constexpr float MaxPitchDegrees = 89.0f;
 /// How long the player waits at the spawn after being killed. A hero-defense death is a timeout,
 /// not a lost mission.
 inline constexpr float RespawnSeconds = 5.0f;
+/// Invulnerability duration granted after respawning or completing a Recall to Home Base.
+inline constexpr float SpawnProtectionSeconds = 3.0f;
+/// Channel duration for Recall / Town Portal back to Home Base (interrupted on damage).
+inline constexpr float RecallChannelSeconds = 2.8f;
+/// Cooldown after a completed Recall before it can be channeled again.
+inline constexpr float RecallCooldownSeconds = 20.0f;
 
 /// Healing. ///
 
@@ -214,9 +233,9 @@ inline constexpr float TurretLookMarginDegrees = 6.0f;
 /// the fall instead of absorbing it, so that path stays free — this is for slamming into something
 /// flat.
 /// @{
-/// Impact speed below which a landing is free, in m/s. A jetpack climb of ~21 m arrives at ~24 m/s,
-/// so ordinary flight does not hurt.
-inline constexpr float FallDamageSpeed = 34.0f;
+/// Impact speed below which a landing is free, in m/s. Changed from 34.0f -> 38.0f for Gravity = 22.0f
+/// so ~30 m jetpack drops do not chip health unless slamming flat from extreme height.
+inline constexpr float FallDamageSpeed = 38.0f;
 /// Damage per m/s above that threshold. Terminal velocity (55 m/s) lands for about 34 damage.
 inline constexpr float FallDamageScale = 1.6f;
 /// @}
