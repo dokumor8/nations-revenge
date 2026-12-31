@@ -668,6 +668,12 @@ void BuildEnvironment(Scene* scene, const LevelDesc& desc)
     zone->SetFogColor(desc.fogColor_);
     zone->SetFogStart(desc.fogStart_);
     zone->SetFogEnd(desc.fogEnd_);
+    if (desc.useHeightFog_)
+    {
+        zone->SetHeightFog(true);
+        zone->SetFogHeight(desc.fogHeight_);
+        zone->SetFogHeightScale(desc.fogHeightScale_);
+    }
 }
 
 }
@@ -707,6 +713,10 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
     fogColor_ = ReadColor(fog.Get("color"), fogColor_);
     fogStart_ = fog.Get("start").GetFloat(fogStart_);
     fogEnd_ = fog.Get("end").GetFloat(fogEnd_);
+    fogEnd_ = Max(fogEnd_, fogStart_ + 1.0f);
+    useHeightFog_ = fog.Get("heightFog").GetBool(useHeightFog_);
+    fogHeight_ = fog.Get("fogHeight").GetFloat(fogHeight_);
+    fogHeightScale_ = fog.Get("fogHeightScale").GetFloat(fogHeightScale_);
 
     const JSONValue& tracks = root.Get("tracks");
     if (tracks.IsArray())
@@ -984,6 +994,25 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
             socket.position_ = ReadVector3(entry.Get("position"), Vector3::ZERO);
             socket.yaw_ = entry.Get("yaw").GetFloat(0.0f);
             turretSockets_.push_back(socket);
+        }
+    }
+
+    const JSONValue& launchPads = root.Get("launchPads");
+    if (launchPads.IsArray())
+    {
+        for (unsigned i = 0; i < launchPads.Size(); ++i)
+        {
+            const JSONValue& entry = launchPads[i];
+            if (!entry.IsObject())
+                continue;
+            LaunchPadDesc pad;
+            pad.name_ = ReadString(entry.Get("name"), Format("LaunchPad{}", i + 1));
+            pad.position_ = ReadVector3(entry.Get("position"), Vector3::ZERO);
+            pad.direction_ = ReadVector3(entry.Get("direction"), pad.direction_);
+            pad.speed_ = entry.Get("speed").GetFloat(pad.speed_);
+            pad.tier_ = Clamp(entry.Get("tier").GetInt(pad.tier_), 1, 3);
+            pad.radius_ = Max(0.5f, entry.Get("radius").GetFloat(pad.radius_));
+            launchPads_.push_back(pad);
         }
     }
 

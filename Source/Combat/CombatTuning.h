@@ -72,7 +72,12 @@ inline WeaponDesc Chaingun()
     desc.projectileSpeed_ = 250.0f;
     desc.splashRadius_ = 0.0f;
     desc.range_ = 240.0f;
-    desc.spreadDegrees_ = 3.4f;
+    // Dynamic bloom: tight initial bursts (0.9 deg) that expand up to 5.4 deg on sustained fire
+    // and cool back down when the trigger is released.
+    desc.spreadDegrees_ = 0.9f;
+    desc.maxSpreadDegrees_ = 5.4f;
+    desc.spreadBloomPerShot_ = 0.30f;
+    desc.spreadDecayPerSecond_ = 3.2f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.5f;
     desc.projectileMaterial_ = "bullet";
@@ -138,9 +143,12 @@ inline WeaponDesc EnemyChaingun()
     desc.damage_ = 4.0f;
     desc.projectileSpeed_ = 220.0f;
     desc.range_ = 260.0f;
-    // Wide on purpose now that enemies lead their shots: at this cone a burst sent at a running
-    // player mostly misses them, and hits a player who stands still.
-    desc.spreadDegrees_ = 6.2f;
+    // Dynamic bloom: tight initial burst (1.2 deg) that blooms up to 6.5 deg, prompting burst-cooling
+    // pauses against players/turrets while spraying continuously against stationary objectives.
+    desc.spreadDegrees_ = 1.2f;
+    desc.maxSpreadDegrees_ = 6.5f;
+    desc.spreadBloomPerShot_ = 0.55f;
+    desc.spreadDecayPerSecond_ = 3.0f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.6f;
     desc.projectileMaterial_ = "bullet";
@@ -274,7 +282,11 @@ inline WeaponDesc StormChaingun()
     desc.projectileSpeed_ = 280.0f;
     desc.splashRadius_ = 0.0f;
     desc.range_ = 280.0f;
-    desc.spreadDegrees_ = 2.4f;
+    // Dynamic bloom: tighter initial cone (0.75 deg) blooming up to 4.8 deg on sustained fire.
+    desc.spreadDegrees_ = 0.75f;
+    desc.maxSpreadDegrees_ = 4.8f;
+    desc.spreadBloomPerShot_ = 0.22f;
+    desc.spreadDecayPerSecond_ = 3.5f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.5f;
     desc.projectileMaterial_ = "bullet";

@@ -311,7 +311,7 @@ void TestIter4ZoomAndChaingunSpread(Context* context, int& failures)
         "PlayerController::SetZoomed(true) scales look yaw/pitch by Tuning::ZoomSensitivityScale (0.42)",
         failures);
 
-    // Chaingun (3.4 deg) vs Spinfusor (0.0 deg) directional spread in ProjectileWeapon.
+    // Chaingun (0.9 deg base -> 5.4 deg max bloom) vs Spinfusor (0.0 deg) directional spread in ProjectileWeapon.
     Node* shooter = scene->CreateChild("Shooter");
     shooter->SetWorldPosition(Vector3(0.0f, 2.0f, 0.0f));
     auto collectDirections = [&](const WeaponDesc& desc, int count) -> ea::vector<Vector3>
@@ -362,14 +362,15 @@ void TestIter4ZoomAndChaingunSpread(Context* context, int& failures)
     for (const Vector3& d : sfDirs)
         maxSfDev = Max(maxSfDev, (d - Vector3::FORWARD).Length());
 
-    const bool spreadOk = Abs(cgDesc.spreadDegrees_ - 3.4f) < 1e-4f
+    const bool spreadOk = Abs(cgDesc.spreadDegrees_ - 0.9f) < 1e-4f
+        && Abs(cgDesc.maxSpreadDegrees_ - 5.4f) < 1e-4f
         && sfDesc.spreadDegrees_ == 0.0f
         && cgDirs.size() >= 12
         && maxCgSpread > 0.01f
         && sfDirs.size() == 6
         && maxSfDev < 1e-4f;
     Check(spreadOk, "Iter4_ChaingunVsSpinfusorSpread",
-        "ProjectileWeapon applies 3.4 deg spread on Chaingun while keeping Spinfusor 0.0 deg",
+        "ProjectileWeapon applies dynamic spread (0.9..5.4 deg) on Chaingun while keeping Spinfusor 0.0 deg",
         failures);
 }
 

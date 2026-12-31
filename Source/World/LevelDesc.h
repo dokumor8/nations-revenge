@@ -12,6 +12,8 @@
 #include <Urho3D/Math/Vector2.h>
 #include <Urho3D/Math/Vector3.h>
 
+#include "Core/Tuning.h"
+
 namespace Urho3D
 {
 class Context;
@@ -354,6 +356,17 @@ struct TurretSocketDesc
     float yaw_{0.0f};
 };
 
+/// A Tribes-style upgradeable launcher pad that adds a fixed momentum impulse along direction_.
+struct LaunchPadDesc
+{
+    ea::string name_{"LaunchPad"};
+    Vector3 position_{Vector3::ZERO};
+    Vector3 direction_{0.0f, 0.45f, 0.89f};
+    float speed_{34.0f};
+    int tier_{1};
+    float radius_{2.6f};
+};
+
 /// The Enemy Main Stronghold + Boss guarding the North end of the 1x2 map.
 struct StrongholdDesc
 {
@@ -387,8 +400,11 @@ struct LevelDesc
     bool sunShadows_{true};
     Color ambientColor_{0.30f, 0.32f, 0.38f};
     Color fogColor_{0.42f, 0.48f, 0.58f};
-    float fogStart_{120.0f};
-    float fogEnd_{600.0f};
+    float fogStart_{Tuning::FogStart};
+    float fogEnd_{Tuning::FogEnd};
+    bool useHeightFog_{Tuning::UseHeightFog};
+    float fogHeight_{Tuning::FogHeight};
+    float fogHeightScale_{Tuning::FogHeightScale};
 
     ea::vector<TrackDesc> tracks_;
     ea::vector<TerrainDesc> terrains_;
@@ -412,6 +428,8 @@ struct LevelDesc
     ea::vector<OutpostDesc> outposts_;
     /// Physical Home Base auto-turret sockets.
     ea::vector<TurretSocketDesc> turretSockets_;
+    /// Tribes-style upgradeable launcher pads.
+    ea::vector<LaunchPadDesc> launchPads_;
     /// Enemy Main Stronghold + Boss.
     StrongholdDesc stronghold_;
     bool hasStronghold_{};

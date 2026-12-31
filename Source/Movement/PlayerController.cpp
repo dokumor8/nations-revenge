@@ -805,6 +805,8 @@ void PlayerController::ApplyPendingKnockback()
 
     if (controller_)
         SetVerticalVelocity(controller_->GetLinearVelocity().y_ + impulse.y_);
+    if (impulse.y_ > 0.0f)
+        gapCloseThisStep_ = 0.0f;
 }
 
 void PlayerController::SetVerticalVelocity(float speed)

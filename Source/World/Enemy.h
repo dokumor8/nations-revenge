@@ -174,6 +174,12 @@ private:
     /// At a friendly target (player, turret, healing beacon, transmission station) or at the generator.
     void ShootAt(Node* target, const Vector3& aimPoint, bool friendlyTarget, bool isPlayer);
     void HoldFire();
+    float EyeHeight() const;
+    bool HasClearWorldLOSFrom(const Vector3& basePos, const Vector3& target, float targetMargin = 0.6f) const;
+    bool HasClearWorldLOS(const Vector3& target, float targetMargin = 0.6f) const;
+    bool HasObjectiveClearWorldLOS();
+    Vector3 SteerTowardObjective(const Vector3& pos, const Vector3& toGen, float horizDist,
+        float step, bool wideAngles);
     bool CanSee(const Vector3& target, float targetMargin = 0.6f) const;
     Node* FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const;
     Vector3 AimPointForNode(Node* target, bool isPlayer) const;
@@ -196,6 +202,22 @@ private:
     float currentHopOffset_{};
     int failedMoveChecks_{};
     Vector3 repositionDir_{Vector3::ZERO};
+    bool bloomCooling_{false};
+    WeakPtr<Node> objectiveLosTarget_;
+    Vector3 objectiveLosPos_{Vector3::ZERO};
+    float objectiveLosTimer_{0.0f};
+    bool objectiveLosValid_{false};
+    bool objectiveLosClear_{false};
+    Vector3 steerDir_{Vector3::ZERO};
+    float steerProbeTimer_{0.0f};
+    float backOffTimer_{0.0f};
+    float groundSnapTimer_{0.0f};
+    float strafeCheckTimer_{0.0f};
+    bool strafeBlockedCached_{false};
+    mutable WeakPtr<Node> genBoundsTarget_;
+    mutable Vector3 genBoundsMin_{Vector3::ZERO};
+    mutable Vector3 genBoundsMax_{Vector3::ZERO};
+    mutable bool genBoundsValid_{false};
     /// Sideways shuffle: current offset from the firing spot and which way it is going.
     float strafeOffset_{};
     float strafeSign_{1.0f};

@@ -82,6 +82,13 @@ struct WeaponDesc
 
     /// Cone half-angle in degrees (applied to hitscan rays and projectiles). 0 is perfectly accurate.
     float spreadDegrees_{0.0f};
+    /// Dynamic spread bloom ceiling in degrees; if > spreadDegrees_, spread blooms up to this value
+    /// on sustained fire and decays back toward spreadDegrees_ when not firing.
+    float maxSpreadDegrees_{0.0f};
+    /// Degrees added to currentSpreadBloom_ per fired shot.
+    float spreadBloomPerShot_{0.0f};
+    /// Degrees per second cooled back toward zero when not firing.
+    float spreadDecayPerSecond_{0.0f};
     /// Hitscan only: number of rays/pellets fired per trigger pull.
     int pelletCount_{1};
     /// Projectile only: how far gravity pulls the shot, as a multiple of world gravity. 0 flies
@@ -128,13 +135,23 @@ public:
     /// Set the pool outright, for a weapon that came out of a dropped box with ammo already spent.
     void SetAmmo(int ammo) { ammo_ = Clamp(ammo, 0, Max(desc_.maxAmmo_, 0)); }
 
+    /// Dynamic spread bloom state (read-only queries + reset).
+    bool HasSpreadBloom() const { return desc_.maxSpreadDegrees_ > desc_.spreadDegrees_ && desc_.spreadBloomPerShot_ > 0.0f; }
+    float GetCurrentSpreadDegrees() const;
+    float GetSpreadBloomFraction() const;
+    void ResetSpreadBloom() { currentSpreadBloom_ = 0.0f; spreadHoldTimer_ = 0.0f; }
+
 protected:
     /// Shared bookkeeping: consumes a round and starts the cooldown. Returns false when empty.
     bool ConsumeRound();
+    void UpdateSpreadBloom(float timeStep);
+    void OnShotFiredBloom();
 
     WeaponDesc desc_;
     int ammo_{};
     float cooldown_{};
+    float currentSpreadBloom_{0.0f};
+    float spreadHoldTimer_{0.0f};
 };
 
 /// An instant ray: chaingun, laser rifle.

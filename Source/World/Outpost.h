@@ -103,6 +103,8 @@ private:
     float captureProgress_{0.0f};
     int enemiesInZoneCount_{0};
     float defenderSpawnTimer_{10.0f};
+    float enemyScanTimer_{0.0f};
+    unsigned lastSceneChildCount_{0};
     bool zoneRingBlue_{false};
 
     WeakPtr<Progression> progression_;
@@ -124,7 +126,7 @@ private:
     ea::vector<WeakPtr<Node>> defenders_;
     ea::vector<WeakPtr<Node>> enemyTurrets_;
     ea::vector<Node*> enemyScanBuf_;
-    ea::vector<Node*> enemiesInZoneBuf_;
+    ea::vector<WeakPtr<Node>> enemiesInZoneBuf_;
 };
 
 /// Spawn an Outpost node at the level's OutpostDesc position.

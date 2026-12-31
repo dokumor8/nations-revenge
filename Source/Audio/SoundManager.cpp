@@ -88,6 +88,7 @@ void SoundManager::Initialize()
     Preload("recall_complete", false);
     Preload("blueprint_unlock", false);
     Preload("heal_pulse", false);
+    Preload("launchpad_boost", false);
 
     // Listener lives on a detached node synced to the active viewport camera each frame, so
     // SoundSource3D calculates attenuation across any scene (including mounted turrets & reloads).

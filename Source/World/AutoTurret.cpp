@@ -257,6 +257,10 @@ void AutoTurret::Setup(const TurretSocketDesc& desc, MaterialLibrary* materials)
     currentYaw_ = desc.yaw_;
     materials_ = materials;
     tier_ = 0;
+    cachedTarget_.Reset();
+    targetScanTimer_ = 0.0f;
+    targetLosTimer_ = 0.0f;
+    cachedTargetLos_ = true;
 
     BuildSocketBase(false);
 }
@@ -556,6 +560,10 @@ void AutoTurret::ClearTurretHead()
     }
     health_.Reset();
     weapon_.Reset();
+    cachedTarget_.Reset();
+    targetScanTimer_ = 0.0f;
+    targetLosTimer_ = 0.0f;
+    cachedTargetLos_ = true;
     tier_ = 0;
 }
 
@@ -639,11 +647,27 @@ Node* AutoTurret::FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) c
         return bestTarget;
     }
 
-    ea::vector<Node*> enemies;
-    scene->GetChildrenWithComponent(enemies, Enemy::GetTypeStatic(), true);
+    static WeakPtr<Scene> cachedTurretEnemyScene;
+    static float cachedTurretEnemyTime = -1.0f;
+    static ea::vector<WeakPtr<Node>> cachedTurretEnemies;
 
-    for (Node* enemyNode : enemies)
+    const float sceneTime = scene->GetElapsedTime();
+    if (cachedTurretEnemyScene.Get() != scene
+        || sceneTime < cachedTurretEnemyTime || (sceneTime - cachedTurretEnemyTime) >= 0.10f)
     {
+        cachedTurretEnemyScene = scene;
+        cachedTurretEnemyTime = sceneTime;
+        cachedTurretEnemies.clear();
+
+        ea::vector<Node*> enemies;
+        scene->GetChildrenWithComponent(enemies, Enemy::GetTypeStatic(), true);
+        for (Node* eNode : enemies)
+            cachedTurretEnemies.push_back(WeakPtr<Node>(eNode));
+    }
+
+    for (const WeakPtr<Node>& eWeak : cachedTurretEnemies)
+    {
+        Node* enemyNode = eWeak.Get();
         auto* enemy = enemyNode ? enemyNode->GetComponent<Enemy>() : nullptr;
         if (!enemy || !enemy->IsAlive())
             continue;
@@ -666,6 +690,68 @@ Node* AutoTurret::FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) c
     return bestTarget;
 }
 
+bool AutoTurret::ValidateCachedTarget(Vector3& outAimPoint, Vector3& outTargetVelocity)
+{
+    Node* tNode = cachedTarget_.Get();
+    if (!tNode || !tNode->IsEnabled() || !swivelNode_)
+        return false;
+
+    const Vector3 muzzleOrigin = swivelNode_->GetWorldPosition() + Vector3(0.0f, MuzzleHeight, 0.0f);
+    const float maxRange = activeWeaponDesc_.range_;
+
+    if (faction_ == TurretFaction::Enemy)
+    {
+        if (auto* pc = tNode->GetComponent<PlayerController>())
+        {
+            auto* hp = tNode->GetComponent<Health>();
+            if (hp && !hp->IsAlive())
+                return false;
+            outAimPoint = tNode->GetWorldPosition() + Vector3(0.0f, Tuning::PlayerHeight * 0.55f, 0.0f);
+            outTargetVelocity = pc->GetMeasuredVelocity();
+            if ((outAimPoint - muzzleOrigin).LengthSquared() > maxRange * maxRange)
+                return false;
+            if (targetLosTimer_ <= 0.0f)
+            {
+                cachedTargetLos_ = HasLineOfSight(muzzleOrigin, outAimPoint, 0.5f);
+                targetLosTimer_ = 0.12f;
+            }
+            return cachedTargetLos_;
+        }
+        if (auto* beacon = tNode->GetComponent<HealingBeacon>())
+        {
+            if (!beacon->IsAlive())
+                return false;
+            outAimPoint = tNode->GetWorldPosition() + Vector3(0.0f, 1.2f, 0.0f);
+            outTargetVelocity = Vector3::ZERO;
+            if ((outAimPoint - muzzleOrigin).LengthSquared() > maxRange * maxRange)
+                return false;
+            if (targetLosTimer_ <= 0.0f)
+            {
+                cachedTargetLos_ = HasLineOfSight(muzzleOrigin, outAimPoint, 0.8f);
+                targetLosTimer_ = 0.12f;
+            }
+            return cachedTargetLos_;
+        }
+        return false;
+    }
+
+    auto* enemy = tNode->GetComponent<Enemy>();
+    if (!enemy || !enemy->IsAlive())
+        return false;
+
+    outAimPoint = tNode->GetWorldPosition() + Vector3(0.0f, enemy->GetHeight() * 0.55f, 0.0f);
+    outTargetVelocity = enemy->GetVelocity();
+    if ((outAimPoint - muzzleOrigin).LengthSquared() > maxRange * maxRange)
+        return false;
+
+    if (targetLosTimer_ <= 0.0f)
+    {
+        cachedTargetLos_ = HasLineOfSight(muzzleOrigin, outAimPoint, 0.8f);
+        targetLosTimer_ = 0.12f;
+    }
+    return cachedTargetLos_;
+}
+
 void AutoTurret::FixedUpdate(float timeStep)
 {
     if (tier_ <= 0 || timeStep <= 0.0f)
@@ -684,9 +770,38 @@ void AutoTurret::FixedUpdate(float timeStep)
         weapon_->Update(timeStep * rateMult);
     }
 
+    targetScanTimer_ = Max(0.0f, targetScanTimer_ - timeStep);
+    targetLosTimer_ = Max(0.0f, targetLosTimer_ - timeStep);
+
     Vector3 targetAimPoint;
     Vector3 targetVelocity;
-    Node* target = FindTarget(targetAimPoint, targetVelocity);
+    Node* target = nullptr;
+    if (cachedTarget_)
+    {
+        if (ValidateCachedTarget(targetAimPoint, targetVelocity))
+            target = cachedTarget_.Get();
+        else
+            cachedTarget_.Reset();
+    }
+
+    if (targetScanTimer_ <= 0.0f)
+    {
+        // Periodically rescan for a closer target, or acquire a target when none is locked.
+        targetScanTimer_ = 0.14f;
+        Vector3 scanAim;
+        Vector3 scanVel;
+        Node* best = FindTarget(scanAim, scanVel);
+        if (best)
+        {
+            target = best;
+            targetAimPoint = scanAim;
+            targetVelocity = scanVel;
+            cachedTarget_ = best;
+            cachedTargetLos_ = true;
+            targetLosTimer_ = 0.12f;
+        }
+    }
+
     if (!target)
         return;
 

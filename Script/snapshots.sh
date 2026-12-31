@@ -23,8 +23,8 @@ cd "$PROJECT_DIR"
 
 echo "Capturing snapshots for $LEVEL -> $OUT_DIR"
 
-# 1. Lit bird's-eye overview of the 1x2 rectangular map (y=540 stays inside lighting Zone)
-"$BINARY" --level "$LEVEL" --camera -560,540,-1200,0,15,150 --fov 82 --frames 20 \
+# 1. Lit bird's-eye overview of the 1x2 rectangular map (y=540 stays inside lighting Zone; --no-fog keeps full 2.5 km layout legible)
+"$BINARY" --level "$LEVEL" --camera -560,540,-1200,0,15,150 --fov 82 --no-fog --frames 20 \
     --screenshot "$OUT_DIR/bird.png" >/dev/null
 
 # 2. East ridge view looking across the central valley, outposts, and sky beacons

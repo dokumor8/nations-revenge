@@ -58,11 +58,40 @@ constexpr float SwarmerHeight = 1.35f;
 constexpr float SwarmerVisualScale = 0.72f;
 constexpr float SwarmerRange = 16.0f;
 constexpr float SwarmerStandoff = 2.5f;
-constexpr float TargetScanInterval = 0.20f;
+constexpr float MinStandoff = 18.0f;
+constexpr float MaxStandoff = 24.5f;
+constexpr float SwarmerGenMinStandoff = 9.5f;
+constexpr float SwarmerGenMaxStandoff = 13.0f;
+constexpr float ObjectiveLosMargin = 3.0f;
+constexpr float TargetScanInterval = 0.30f;
 constexpr float BaseStructureQueryRadiusSq = 160.0f * 160.0f;
 constexpr float RepositionHopHeight = 3.2f;
 constexpr float RepositionUpCheckDist = 5.0f;
 constexpr float HopDecayRate = 16.0f;
+
+float MinGeneratorStandoff(EnemyKind kind)
+{
+    return kind == EnemyKind::Swarmer ? SwarmerGenMinStandoff : MinStandoff;
+}
+
+float MaxGeneratorStandoff(EnemyKind kind)
+{
+    return kind == EnemyKind::Swarmer ? SwarmerGenMaxStandoff : MaxStandoff;
+}
+
+void SetYawIfChanged(Node* node, const Vector3& dir)
+{
+    if (!node)
+        return;
+    const Quaternion targetRot(atan2f(dir.x_, dir.z_) / M_DEGTORAD, Vector3::UP);
+    if (Abs(node->GetRotation().DotProduct(targetRot)) < 0.99998f)
+        node->SetRotation(targetRot);
+}
+
+float HorizontalDistance(const Vector3& a, const Vector3& b)
+{
+    return Vector3(b.x_ - a.x_, 0.0f, b.z_ - a.z_).Length();
+}
 
 /// The launch direction that lands a projectile of this speed on a target, at this gravity.
 ///
@@ -156,6 +185,20 @@ void Enemy::Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node*
     currentHopOffset_ = 0.0f;
     failedMoveChecks_ = 0;
     repositionDir_ = Vector3::ZERO;
+    bloomCooling_ = false;
+    objectiveLosTarget_.Reset();
+    objectiveLosPos_ = Vector3::ZERO;
+    objectiveLosTimer_ = 0.0f;
+    objectiveLosValid_ = false;
+    objectiveLosClear_ = false;
+    steerDir_ = Vector3::ZERO;
+    steerProbeTimer_ = 0.0f;
+    backOffTimer_ = 0.0f;
+    groundSnapTimer_ = 0.0f;
+    strafeCheckTimer_ = 0.0f;
+    strafeBlockedCached_ = false;
+    genBoundsTarget_.Reset();
+    genBoundsValid_ = false;
     strafeOffset_ = 0.0f;
     strafeSign_ = 1.0f;
     damageFlash_ = 0.0f;
@@ -199,6 +242,18 @@ void Enemy::SwitchToDoomMarch(const ea::vector<Vector3>& path, Node* generator)
     hopActive_ = false;
     currentHopOffset_ = 0.0f;
     failedMoveChecks_ = 0;
+    bloomCooling_ = false;
+    objectiveLosTarget_.Reset();
+    objectiveLosTimer_ = 0.0f;
+    objectiveLosValid_ = false;
+    steerDir_ = Vector3::ZERO;
+    steerProbeTimer_ = 0.0f;
+    backOffTimer_ = 0.0f;
+    groundSnapTimer_ = 0.0f;
+    strafeCheckTimer_ = 0.0f;
+    strafeBlockedCached_ = false;
+    genBoundsTarget_.Reset();
+    genBoundsValid_ = false;
     heavyPhase_ = HeavyPhase::Engaging;
     patienceTimer_ = 0.0f;
 }
@@ -267,16 +322,20 @@ float Enemy::GetBodyRadius() const
     return Tuning::PlayerDiameter * 0.5f;
 }
 
+float Enemy::EyeHeight() const
+{
+    if (desc_.kind_ == EnemyKind::Boss)
+        return BossEyeHeight;
+    if (desc_.kind_ == EnemyKind::Heavy)
+        return HeavyEyeHeight;
+    if (desc_.kind_ == EnemyKind::Swarmer)
+        return SwarmerEyeHeight;
+    return EnemyEyeHeight;
+}
+
 Vector3 Enemy::Eye() const
 {
-    float h = EnemyEyeHeight;
-    if (desc_.kind_ == EnemyKind::Boss)
-        h = BossEyeHeight;
-    else if (desc_.kind_ == EnemyKind::Heavy)
-        h = HeavyEyeHeight;
-    else if (desc_.kind_ == EnemyKind::Swarmer)
-        h = SwarmerEyeHeight;
-    return node_->GetWorldPosition() + Vector3(0.0f, h, 0.0f);
+    return node_->GetWorldPosition() + Vector3(0.0f, EyeHeight(), 0.0f);
 }
 
 bool Enemy::GetGeneratorBounds(Vector3& outMin, Vector3& outMax) const
@@ -284,28 +343,52 @@ bool Enemy::GetGeneratorBounds(Vector3& outMin, Vector3& outMax) const
     if (!generator_)
         return false;
 
+    if (genBoundsValid_ && genBoundsTarget_ == generator_)
+    {
+        outMin = genBoundsMin_;
+        outMax = genBoundsMax_;
+        return true;
+    }
+
     if (auto* shape = generator_->GetComponent<CollisionShape>())
     {
         const BoundingBox box = shape->GetWorldBoundingBox();
         if (box.Defined())
         {
-            outMin = box.min_;
-            outMax = box.max_;
+            genBoundsTarget_ = generator_;
+            genBoundsMin_ = box.min_;
+            genBoundsMax_ = box.max_;
+            genBoundsValid_ = true;
+            outMin = genBoundsMin_;
+            outMax = genBoundsMax_;
             return true;
         }
     }
 
     const Vector3 pos = generator_->GetWorldPosition();
     const Vector3 half(2.75f, 2.75f, 2.75f);
-    outMin = pos - half;
-    outMax = pos + half;
+    genBoundsTarget_ = generator_;
+    genBoundsMin_ = pos - half;
+    genBoundsMax_ = pos + half;
+    genBoundsValid_ = true;
+    outMin = genBoundsMin_;
+    outMax = genBoundsMax_;
     return true;
 }
 
 bool Enemy::IntersectsGeneratorPadded(const Vector3& from, const Vector3& to, float pad) const
 {
+    if (!node_ || !generator_)
+        return false;
+
+    const Vector3 genPos = generator_->GetWorldPosition();
+    if (Abs(from.x_ - genPos.x_) > 18.0f && Abs(to.x_ - genPos.x_) > 18.0f)
+        return false;
+    if (Abs(from.z_ - genPos.z_) > 18.0f && Abs(to.z_ - genPos.z_) > 18.0f)
+        return false;
+
     Vector3 genMin, genMax;
-    if (!node_ || !GetGeneratorBounds(genMin, genMax))
+    if (!GetGeneratorBounds(genMin, genMax))
         return false;
 
     const float myMinY = Min(from.y_, to.y_);
@@ -334,11 +417,16 @@ void Enemy::EnforceGeneratorSeparation()
     if (!node_ || !generator_ || !IsAlive())
         return;
 
+    const Vector3 curPos = node_->GetWorldPosition();
+    const Vector3 genPos = generator_->GetWorldPosition();
+    if (Abs(curPos.x_ - genPos.x_) > 16.0f || Abs(curPos.z_ - genPos.z_) > 16.0f)
+        return;
+
     Vector3 genMin, genMax;
     if (!GetGeneratorBounds(genMin, genMax))
         return;
 
-    Vector3 pos = node_->GetWorldPosition();
+    Vector3 pos = curPos;
     if (pos.y_ + GetHeight() < genMin.y_ - 0.5f || pos.y_ > genMax.y_ + 0.5f)
         return;
 
@@ -384,11 +472,126 @@ Vector3 Enemy::OnGround(const Vector3& position) const
 
     PhysicsRaycastResult result;
     const Vector3 origin(position.x_, position.y_ - currentHopOffset_ + GroundProbeUp, position.z_);
-    physics->RaycastSingle(result, Ray(origin, Vector3::DOWN), GroundProbeDown, Layer::World);
+    // Short probe first to limit Bullet BVH traversal on normal ground; fall back to full 400 m drop only on cliffs.
+    physics->RaycastSingle(result, Ray(origin, Vector3::DOWN), GroundProbeUp + 18.0f, Layer::World);
+    if (!result.body_)
+        physics->RaycastSingle(result, Ray(origin, Vector3::DOWN), GroundProbeDown, Layer::World);
     if (result.body_)
         return Vector3(position.x_, result.position_.y_, position.z_);
 
     return position;
+}
+
+bool Enemy::HasClearWorldLOSFrom(const Vector3& basePos, const Vector3& target, float targetMargin) const
+{
+    const Vector3 eye = basePos + Vector3(0.0f, EyeHeight(), 0.0f);
+    const Vector3 toTarget = target - eye;
+    const float distance = toTarget.Length();
+    if (distance < 0.05f)
+        return true;
+
+    Scene* scene = node_ ? node_->GetScene() : nullptr;
+    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
+    if (!physics)
+        return true;
+
+    const float rayDist = Max(distance - targetMargin, 0.0f);
+    if (rayDist <= 1e-4f)
+        return true;
+
+    PhysicsRaycastResult result;
+    physics->RaycastSingle(result, Ray(eye, toTarget / distance), rayDist, Layer::World);
+    return result.body_ == nullptr;
+}
+
+bool Enemy::HasClearWorldLOS(const Vector3& target, float targetMargin) const
+{
+    return node_ ? HasClearWorldLOSFrom(node_->GetWorldPosition(), target, targetMargin) : false;
+}
+
+bool Enemy::HasObjectiveClearWorldLOS()
+{
+    if (!node_ || !generator_)
+        return false;
+
+    const Vector3 pos = node_->GetWorldPosition();
+    if (objectiveLosValid_ && objectiveLosTarget_ == generator_)
+    {
+        // Layer::World is static. Refresh at ~3.3 Hz when stationary, and cap moving refreshes at ~5.5 Hz.
+        const float movedSq = (pos - objectiveLosPos_).LengthSquared();
+        const float elapsed = 0.30f - objectiveLosTimer_;
+        if (objectiveLosTimer_ > 0.0f && (elapsed < 0.18f || movedSq <= 1.0f))
+            return objectiveLosClear_;
+    }
+
+    objectiveLosClear_ = HasClearWorldLOS(ObjectiveAimPoint(generator_), ObjectiveLosMargin);
+    objectiveLosTarget_ = generator_;
+    objectiveLosPos_ = pos;
+    objectiveLosTimer_ = 0.30f;
+    objectiveLosValid_ = true;
+    return objectiveLosClear_;
+}
+
+Vector3 Enemy::SteerTowardObjective(const Vector3& pos, const Vector3& toGen, float horizDist,
+    float step, bool wideAngles)
+{
+    if (horizDist <= 1e-4f)
+        return Vector3::ZERO;
+
+    const Vector3 baseDir = toGen / horizDist;
+    if (steerProbeTimer_ <= 0.0f)
+    {
+        const float probeDist = Max(step + 0.5f, desc_.speed_ * 0.15f + 0.45f);
+        const float angles5[5] = { 0.0f, 45.0f, -45.0f, 80.0f, -80.0f };
+        const float angles3[3] = { 0.0f, 45.0f, -45.0f };
+        const float* angles = wideAngles ? angles5 : angles3;
+        const int count = wideAngles ? 5 : 3;
+
+        Vector3 chosen = Vector3::ZERO;
+        for (int i = 0; i < count; ++i)
+        {
+            const float angle = angles[i];
+            const Vector3 cand = angle == 0.0f ? baseDir : (Quaternion(angle, Vector3::UP) * baseDir);
+            if (IsMoveClear(cand, probeDist))
+            {
+                chosen = cand;
+                break;
+            }
+        }
+
+        steerDir_ = chosen;
+        steerProbeTimer_ = (chosen.LengthSquared() > 1e-4f) ? 0.18f : 0.40f;
+    }
+
+    if (steerDir_.LengthSquared() <= 1e-4f)
+        return Vector3::ZERO;
+
+    const Vector3 nextPos = pos + steerDir_ * step;
+    if (IntersectsGeneratorPadded(pos, nextPos, GetBodyRadius() + 0.55f))
+    {
+        steerDir_ = Vector3::ZERO;
+        steerProbeTimer_ = 0.0f;
+        return Vector3::ZERO;
+    }
+    if (!desc_.guardOnly_ && generator_)
+    {
+        Health* objHealth = generator_->GetComponent<Health>();
+        if (!objHealth || objHealth->IsAlive())
+        {
+            const Vector3 genPos = generator_->GetWorldPosition();
+            const float curDist = HorizontalDistance(pos, genPos);
+            const float nextDist = HorizontalDistance(nextPos, genPos);
+            const float minAllowed = Min(curDist, MinGeneratorStandoff(desc_.kind_));
+            if (nextDist < minAllowed - 1e-3f)
+            {
+                steerDir_ = Vector3::ZERO;
+                steerProbeTimer_ = 0.0f;
+                return Vector3::ZERO;
+            }
+        }
+    }
+
+    return steerDir_;
 }
 
 bool Enemy::CanSee(const Vector3& target, float targetMargin) const
@@ -448,7 +651,10 @@ Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
         return nullptr;
 
     const Vector3 eye = Eye();
-    float bestDistSq = desc_.sightRange_ * desc_.sightRange_;
+    const float effectiveSight = (desc_.kind_ == EnemyKind::Swarmer)
+        ? Min(desc_.sightRange_, SwarmerRange + 2.0f)
+        : desc_.sightRange_;
+    float bestDistSq = effectiveSight * effectiveSight;
     Node* best = nullptr;
 
     if (player_ && playerHealth_ && playerHealth_->IsAlive())
@@ -471,10 +677,37 @@ Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
             return best;
     }
 
-    ea::vector<Node*> turrets;
-    scene->GetChildrenWithComponent(turrets, AutoTurret::GetTypeStatic(), true);
-    for (Node* tNode : turrets)
+    static WeakPtr<Scene> cachedScanScene;
+    static float cachedScanTime = -1.0f;
+    static unsigned cachedChildCount = 0;
+    static ea::vector<WeakPtr<Node>> cachedTurrets;
+    static ea::vector<WeakPtr<Node>> cachedBeacons;
+
+    const float sceneTime = scene->GetElapsedTime();
+    const unsigned childCount = scene->GetNumChildren(false);
+    if (cachedScanScene.Get() != scene || cachedChildCount != childCount
+        || sceneTime < cachedScanTime || (sceneTime - cachedScanTime) >= 0.10f)
     {
+        cachedScanScene = scene;
+        cachedScanTime = sceneTime;
+        cachedChildCount = childCount;
+        cachedTurrets.clear();
+        cachedBeacons.clear();
+
+        ea::vector<Node*> turrets;
+        scene->GetChildrenWithComponent(turrets, AutoTurret::GetTypeStatic(), false);
+        for (Node* tNode : turrets)
+            cachedTurrets.push_back(WeakPtr<Node>(tNode));
+
+        ea::vector<Node*> beacons;
+        scene->GetChildrenWithComponent(beacons, HealingBeacon::GetTypeStatic(), false);
+        for (Node* bNode : beacons)
+            cachedBeacons.push_back(WeakPtr<Node>(bNode));
+    }
+
+    for (const WeakPtr<Node>& tWeak : cachedTurrets)
+    {
+        Node* tNode = tWeak.Get();
         auto* turret = tNode ? tNode->GetComponent<AutoTurret>() : nullptr;
         if (!turret || turret->GetFaction() != TurretFaction::Friendly
             || !turret->IsBuilt() || !turret->GetHealth())
@@ -495,10 +728,9 @@ Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
         }
     }
 
-    ea::vector<Node*> beacons;
-    scene->GetChildrenWithComponent(beacons, HealingBeacon::GetTypeStatic(), true);
-    for (Node* bNode : beacons)
+    for (const WeakPtr<Node>& bWeak : cachedBeacons)
     {
+        Node* bNode = bWeak.Get();
         auto* beacon = bNode ? bNode->GetComponent<HealingBeacon>() : nullptr;
         if (!beacon || !beacon->IsAlive())
             continue;
@@ -519,23 +751,105 @@ Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
 
 void Enemy::Walk(float timeStep)
 {
+    if (!node_)
+        return;
+
+    const Vector3 position = node_->GetWorldPosition();
+
+    if (!desc_.guardOnly_ && generator_)
+    {
+        Health* objHealth = generator_->GetComponent<Health>();
+        if (!objHealth || objHealth->IsAlive())
+        {
+            const float maxStandoff = MaxGeneratorStandoff(desc_.kind_);
+            const Vector3 genPos = generator_->GetWorldPosition();
+            Vector3 toGen = genPos - position;
+            toGen.y_ = 0.0f;
+            const float genDist = toGen.Length();
+            if (genDist <= maxStandoff && HasObjectiveClearWorldLOS())
+            {
+                inside_ = true;
+                if (genDist > 1e-4f)
+                {
+                    const Vector3 dir = toGen / genDist;
+                    node_->SetRotation(Quaternion(atan2f(dir.x_, dir.z_) / M_DEGTORAD, Vector3::UP));
+                }
+                EnforceGeneratorSeparation();
+                return;
+            }
+        }
+    }
+
     if (waypoint_ >= route_.size())
     {
         if (desc_.guardOnly_)
         {
-            if (!route_.empty() && node_)
+            if (!route_.empty())
             {
-                const Vector3 position = node_->GetWorldPosition();
                 Vector3 toPost = route_.back() - position;
                 toPost.y_ = 0.0f;
                 const float dist = toPost.Length();
                 if (dist > desc_.waypointRadius_ * 2.0f)
                 {
                     const Vector3 direction = toPost / dist;
-                    node_->SetWorldPosition(OnGround(position + direction * (desc_.speed_ * timeStep))
-                        + Vector3(0.0f, currentHopOffset_, 0.0f));
-                    node_->SetRotation(Quaternion(atan2f(direction.x_, direction.z_) / M_DEGTORAD, Vector3::UP));
+                    const Vector3 nextPos = position + direction * (desc_.speed_ * timeStep);
+                    Vector3 groundedPos = nextPos;
+                    if (groundSnapTimer_ <= 0.0f || currentHopOffset_ > 0.0f)
+                    {
+                        groundedPos = OnGround(nextPos);
+                        groundSnapTimer_ = 0.15f;
+                    }
+                    node_->SetWorldPosition(groundedPos + Vector3(0.0f, currentHopOffset_, 0.0f));
+                    SetYawIfChanged(node_, direction);
                     EnforceGeneratorSeparation();
+                }
+            }
+        }
+        else if (generator_)
+        {
+            Health* objHealth = generator_->GetComponent<Health>();
+            if (objHealth && !objHealth->IsAlive())
+            {
+                inside_ = true;
+                EnforceGeneratorSeparation();
+                return;
+            }
+
+            inside_ = false;
+            const Vector3 genPos = generator_->GetWorldPosition();
+            Vector3 toGen = genPos - position;
+            toGen.y_ = 0.0f;
+            const float dist = toGen.Length();
+            if (dist > 1e-4f)
+            {
+                const float step = desc_.speed_ * timeStep;
+                const Vector3 moveDir = SteerTowardObjective(position, toGen, dist, step, true);
+                if (moveDir.LengthSquared() > 1e-4f)
+                {
+                    const Vector3 nextPos = position + moveDir * step;
+                    Vector3 groundedPos = nextPos;
+                    if (groundSnapTimer_ <= 0.0f || currentHopOffset_ > 0.0f)
+                    {
+                        groundedPos = OnGround(nextPos);
+                        groundSnapTimer_ = 0.15f;
+                    }
+                    node_->SetWorldPosition(groundedPos + Vector3(0.0f, currentHopOffset_, 0.0f));
+                    SetYawIfChanged(node_, moveDir);
+                    EnforceGeneratorSeparation();
+
+                    const Vector3 movedPos = node_->GetWorldPosition();
+                    const float newDist = HorizontalDistance(movedPos, genPos);
+                    if (newDist <= MaxGeneratorStandoff(desc_.kind_) && HasObjectiveClearWorldLOS())
+                    {
+                        inside_ = true;
+                        Vector3 faceGen = genPos - movedPos;
+                        faceGen.y_ = 0.0f;
+                        if (faceGen.LengthSquared() > 1e-4f)
+                        {
+                            faceGen.Normalize();
+                            node_->SetRotation(Quaternion(atan2f(faceGen.x_, faceGen.z_) / M_DEGTORAD, Vector3::UP));
+                        }
+                    }
                 }
             }
         }
@@ -547,25 +861,6 @@ void Enemy::Walk(float timeStep)
         return;
     }
 
-    const Vector3 position = node_->GetWorldPosition();
-
-    // Stop outside the Home Base objective standoff box rather than walking into its centre.
-    if (!desc_.guardOnly_ && waypoint_ == route_.size() - 1)
-    {
-        Vector3 genMin, genMax;
-        if (GetGeneratorBounds(genMin, genMax))
-        {
-            const float standoffPad = GetBodyRadius() + 1.5f;
-            if (position.x_ >= genMin.x_ - standoffPad && position.x_ <= genMax.x_ + standoffPad &&
-                position.z_ >= genMin.z_ - standoffPad && position.z_ <= genMax.z_ + standoffPad)
-            {
-                inside_ = true;
-                EnforceGeneratorSeparation();
-                return;
-            }
-        }
-    }
-
     Vector3 toTarget = route_[waypoint_] - position;
     toTarget.y_ = 0.0f;
     const float distance = toTarget.Length();
@@ -573,33 +868,60 @@ void Enemy::Walk(float timeStep)
     if (distance <= desc_.waypointRadius_)
     {
         ++waypoint_;
+        steerDir_ = Vector3::ZERO;
+        steerProbeTimer_ = 0.0f;
         if (waypoint_ >= route_.size() && !desc_.guardOnly_)
-            inside_ = true;
+        {
+            if (!generator_)
+            {
+                inside_ = true;
+            }
+            else
+            {
+                Health* objHealth = generator_->GetComponent<Health>();
+                const float dist = HorizontalDistance(position, generator_->GetWorldPosition());
+                if ((objHealth && !objHealth->IsAlive())
+                    || (dist <= MaxGeneratorStandoff(desc_.kind_) && HasObjectiveClearWorldLOS()))
+                    inside_ = true;
+            }
+        }
         return;
     }
 
     const Vector3 direction = toTarget / distance;
-    Vector3 nextPos = position + direction * (desc_.speed_ * timeStep);
-    if (!desc_.guardOnly_ && waypoint_ == route_.size() - 1)
+    const Vector3 nextPos = position + direction * (desc_.speed_ * timeStep);
+
+    Vector3 groundedPos = nextPos;
+    if (groundSnapTimer_ <= 0.0f || currentHopOffset_ > 0.0f)
     {
-        Vector3 genMin, genMax;
-        if (GetGeneratorBounds(genMin, genMax))
+        groundedPos = OnGround(nextPos);
+        groundSnapTimer_ = 0.15f;
+    }
+    node_->SetWorldPosition(groundedPos + Vector3(0.0f, currentHopOffset_, 0.0f));
+    SetYawIfChanged(node_, direction);
+    EnforceGeneratorSeparation();
+
+    if (!desc_.guardOnly_ && generator_)
+    {
+        Health* objHealth = generator_->GetComponent<Health>();
+        if (!objHealth || objHealth->IsAlive())
         {
-            const float standoffPad = GetBodyRadius() + 1.5f;
-            if (nextPos.x_ >= genMin.x_ - standoffPad && nextPos.x_ <= genMax.x_ + standoffPad &&
-                nextPos.z_ >= genMin.z_ - standoffPad && nextPos.z_ <= genMax.z_ + standoffPad)
+            const Vector3 movedPos = node_->GetWorldPosition();
+            const Vector3 genPos = generator_->GetWorldPosition();
+            const float newDist = HorizontalDistance(movedPos, genPos);
+            if (newDist <= MaxGeneratorStandoff(desc_.kind_) && HasObjectiveClearWorldLOS())
             {
                 inside_ = true;
-                node_->SetRotation(Quaternion(atan2f(direction.x_, direction.z_) / M_DEGTORAD, Vector3::UP));
-                EnforceGeneratorSeparation();
-                return;
+                Vector3 faceGen = genPos - movedPos;
+                faceGen.y_ = 0.0f;
+                if (faceGen.LengthSquared() > 1e-4f)
+                {
+                    faceGen.Normalize();
+                    node_->SetRotation(Quaternion(atan2f(faceGen.x_, faceGen.z_) / M_DEGTORAD, Vector3::UP));
+                }
             }
         }
     }
-
-    node_->SetWorldPosition(OnGround(nextPos) + Vector3(0.0f, currentHopOffset_, 0.0f));
-    node_->SetRotation(Quaternion(atan2f(direction.x_, direction.z_) / M_DEGTORAD, Vector3::UP));
-    EnforceGeneratorSeparation();
 }
 
 bool Enemy::IsMoveClear(const Vector3& dir, float dist) const
@@ -608,15 +930,30 @@ bool Enemy::IsMoveClear(const Vector3& dir, float dist) const
         return false;
 
     const Vector3 pos = node_->GetWorldPosition();
-    if (IntersectsGeneratorPadded(pos, pos + dir * dist, GetBodyRadius() + 0.55f))
+    const Vector3 nextPos = pos + dir * dist;
+    if (IntersectsGeneratorPadded(pos, nextPos, GetBodyRadius() + 0.55f))
         return false;
+
+    if (!desc_.guardOnly_ && generator_)
+    {
+        Health* objHealth = generator_->GetComponent<Health>();
+        if (!objHealth || objHealth->IsAlive())
+        {
+            const Vector3 genPos = generator_->GetWorldPosition();
+            const float curDist = HorizontalDistance(pos, genPos);
+            const float nextDist = HorizontalDistance(nextPos, genPos);
+            const float minAllowed = Min(curDist, MinGeneratorStandoff(desc_.kind_));
+            if (nextDist < minAllowed - 1e-3f)
+                return false;
+        }
+    }
 
     Scene* scene = node_->GetScene();
     auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
     if (!physics)
         return true;
 
-    const float eyeH = desc_.kind_ == EnemyKind::Swarmer ? SwarmerEyeHeight : EnemyEyeHeight;
+    const float eyeH = EyeHeight();
     PhysicsRaycastResult wallHit;
     physics->RaycastSingle(wallHit, Ray(pos + Vector3(0.0f, eyeH, 0.0f), dir), dist, Layer::World);
     if (wallHit.body_)
@@ -684,6 +1021,7 @@ void Enemy::Strafe(float timeStep)
     if (!node_ || desc_.strafeSpeed_ <= 0.0f)
         return;
 
+    const float prevSign = strafeSign_;
     strafeOffset_ += strafeSign_ * desc_.strafeSpeed_ * timeStep;
     if (Abs(strafeOffset_) >= desc_.strafeRange_)
         strafeSign_ = -strafeSign_;
@@ -697,26 +1035,59 @@ void Enemy::Strafe(float timeStep)
     if (IntersectsGeneratorPadded(pos, pos + side * checkDist, GetBodyRadius() + 0.55f))
     {
         strafeSign_ = -strafeSign_;
+        strafeCheckTimer_ = 0.0f;
         return;
     }
 
-    // A wall right beside the firing spot flips the shuffle instead of being walked through.
-    Scene* scene = node_->GetScene();
-    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
-    if (physics)
+    if (!desc_.guardOnly_ && generator_)
     {
-        PhysicsRaycastResult result;
-        const Vector3 chest = pos + Vector3(0.0f, EnemyEyeHeight, 0.0f);
-        physics->RaycastSingle(result, Ray(chest, side), checkDist, Layer::World);
-        if (result.body_)
+        Health* objHealth = generator_->GetComponent<Health>();
+        if (!objHealth || objHealth->IsAlive())
         {
-            strafeSign_ = -strafeSign_;
-            return;
+            const Vector3 genPos = generator_->GetWorldPosition();
+            const float curDist = HorizontalDistance(pos, genPos);
+            const float nextDist = HorizontalDistance(pos + side * checkDist, genPos);
+            const float minAllowed = Min(curDist, MinGeneratorStandoff(desc_.kind_));
+            if (nextDist < minAllowed - 1e-3f)
+            {
+                strafeSign_ = -strafeSign_;
+                strafeCheckTimer_ = 0.0f;
+                return;
+            }
         }
     }
 
-    node_->SetWorldPosition(OnGround(pos + side * (desc_.strafeSpeed_ * timeStep))
-        + Vector3(0.0f, currentHopOffset_, 0.0f));
+    // A wall right beside the firing spot flips the shuffle instead of being walked through.
+    if (strafeCheckTimer_ <= 0.0f || strafeSign_ != prevSign)
+    {
+        strafeCheckTimer_ = 0.10f;
+        strafeBlockedCached_ = false;
+        Scene* scene = node_->GetScene();
+        auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
+        if (physics)
+        {
+            PhysicsRaycastResult result;
+            const Vector3 chest = pos + Vector3(0.0f, EyeHeight(), 0.0f);
+            physics->RaycastSingle(result, Ray(chest, side), checkDist, Layer::World);
+            if (result.body_)
+                strafeBlockedCached_ = true;
+        }
+    }
+    if (strafeBlockedCached_)
+    {
+        strafeSign_ = -strafeSign_;
+        strafeCheckTimer_ = 0.0f;
+        return;
+    }
+
+    const Vector3 nextPos = pos + side * (desc_.strafeSpeed_ * timeStep);
+    Vector3 groundedPos = nextPos;
+    if (groundSnapTimer_ <= 0.0f || currentHopOffset_ > 0.0f)
+    {
+        groundedPos = OnGround(nextPos);
+        groundSnapTimer_ = 0.15f;
+    }
+    node_->SetWorldPosition(groundedPos + Vector3(0.0f, currentHopOffset_, 0.0f));
     EnforceGeneratorSeparation();
 }
 
@@ -767,15 +1138,77 @@ void Enemy::ShootAt(Node* target, const Vector3& aimPoint, bool friendlyTarget, 
 
     const Vector3 direction = AimAt(targetPoint);
 
+    Vector3 flat(direction.x_, 0.0f, direction.z_);
+    if (flat.LengthSquared() > 1e-4f)
+    {
+        const Quaternion targetRot(atan2f(flat.x_, flat.z_) / M_DEGTORAD, Vector3::UP);
+        if (Abs(node_->GetRotation().DotProduct(targetRot)) < 0.99998f)
+            node_->SetRotation(targetRot);
+    }
+
+    const bool isStationaryObjective = (target == generator_) || (target->GetComponent<Structure>() != nullptr);
+    Weapon* weapon = holder_->GetWeapon(0);
+    if (isStationaryObjective)
+    {
+        bloomCooling_ = false;
+    }
+    else if (weapon && weapon->HasSpreadBloom())
+    {
+        const float bloomFrac = weapon->GetSpreadBloomFraction();
+        if (bloomCooling_)
+        {
+            if (bloomFrac <= 0.15f)
+            {
+                bloomCooling_ = false;
+            }
+            else
+            {
+                HoldFire();
+                return;
+            }
+        }
+        else if (bloomFrac >= 0.85f)
+        {
+            bloomCooling_ = true;
+            HoldFire();
+            if (!inside_ && phase_ == Phase::Firing)
+            {
+                phase_ = Phase::Repositioning;
+                repositionDuration_ = Random(1.5f, 2.2f);
+                phaseTimer_ = repositionDuration_;
+                failedMoveChecks_ = 0;
+                hopActive_ = false;
+                ChooseRepositionDirection(targetPoint);
+
+                if (!desc_.guardOnly_
+                    && (desc_.kind_ == EnemyKind::Rookie || desc_.kind_ == EnemyKind::Elite))
+                {
+                    Scene* scene = node_->GetScene();
+                    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
+                    if (!physics)
+                    {
+                        hopActive_ = true;
+                    }
+                    else
+                    {
+                        PhysicsRaycastResult upHit;
+                        physics->RaycastSingle(upHit,
+                            Ray(node_->GetWorldPosition() + Vector3(0.0f, 0.5f, 0.0f), Vector3::UP),
+                            RepositionUpCheckDist, Layer::World);
+                        if (!upHit.body_)
+                            hopActive_ = true;
+                    }
+                }
+            }
+            return;
+        }
+    }
+
     // Friendly targets (player, AutoTurret heads, HealingBeacons, TransmissionStations) live on
     // Layer::Player; the Home Base generator lives on Layer::Enemy.
     holder_->SetHitMask(friendlyTarget ? (Layer::World | Layer::Player) : (Layer::World | Layer::Enemy));
     holder_->SetAim(Eye(), direction);
     holder_->SetTriggerHeld(true);
-
-    Vector3 flat(direction.x_, 0.0f, direction.z_);
-    if (flat.LengthSquared() > 1e-4f)
-        node_->SetRotation(Quaternion(atan2f(flat.x_, flat.z_) / M_DEGTORAD, Vector3::UP));
 }
 
 Vector3 Enemy::AimPointFor(const Vector3& base) const
@@ -857,6 +1290,18 @@ void Enemy::FixedUpdate(float timeStep)
             inside_ = false;
             phase_ = Phase::Walking;
             hopActive_ = false;
+            bloomCooling_ = false;
+            objectiveLosTarget_.Reset();
+            objectiveLosValid_ = false;
+            objectiveLosTimer_ = 0.0f;
+            steerDir_ = Vector3::ZERO;
+            steerProbeTimer_ = 0.0f;
+            backOffTimer_ = 0.0f;
+            groundSnapTimer_ = 0.0f;
+            strafeCheckTimer_ = 0.0f;
+            strafeBlockedCached_ = false;
+            genBoundsTarget_.Reset();
+            genBoundsValid_ = false;
             HoldFire();
 
             const Vector3 fbPos = fallbackGenerator_->GetWorldPosition();
@@ -903,6 +1348,11 @@ void Enemy::FixedUpdate(float timeStep)
     }
 
     // Staggered ~5 Hz target scan, recomputing live aimPoint every fixed step for cached targets.
+    objectiveLosTimer_ = Max(0.0f, objectiveLosTimer_ - timeStep);
+    steerProbeTimer_ = Max(0.0f, steerProbeTimer_ - timeStep);
+    backOffTimer_ = Max(0.0f, backOffTimer_ - timeStep);
+    groundSnapTimer_ = Max(0.0f, groundSnapTimer_ - timeStep);
+    strafeCheckTimer_ = Max(0.0f, strafeCheckTimer_ - timeStep);
     targetScanTimer_ -= timeStep;
     bool targetIsPlayer = false;
     Vector3 targetAimPoint;
@@ -922,7 +1372,10 @@ void Enemy::FixedUpdate(float timeStep)
         if (candidate->IsEnabled() && candidateHealth && candidateHealth->IsAlive())
         {
             const Vector3 aim = AimPointForNode(candidate, cachedIsPlayer_);
-            if ((aim - Eye()).LengthSquared() <= desc_.sightRange_ * desc_.sightRange_)
+            const float effectiveSight = (desc_.kind_ == EnemyKind::Swarmer)
+                ? Min(desc_.sightRange_, SwarmerRange + 2.0f)
+                : desc_.sightRange_;
+            if ((aim - Eye()).LengthSquared() <= effectiveSight * effectiveSight)
             {
                 friendlyTarget = candidate;
                 targetIsPlayer = cachedIsPlayer_;
@@ -961,10 +1414,80 @@ void Enemy::FixedUpdate(float timeStep)
         else if (generator_)
         {
             Health* objHealth = generator_->GetComponent<Health>();
-            if (!objHealth || objHealth->IsAlive())
-                ShootAt(generator_, ObjectiveAimPoint(generator_), IsObjectivePlayerLayer(generator_), false);
-            else
+            if (objHealth && !objHealth->IsAlive())
+            {
                 HoldFire();
+            }
+            else
+            {
+                const Vector3 pos = node_->GetWorldPosition();
+                const Vector3 genPos = generator_->GetWorldPosition();
+                Vector3 toGen = genPos - pos;
+                toGen.y_ = 0.0f;
+                const float dist = toGen.Length();
+                const Vector3 aimPoint = ObjectiveAimPoint(generator_);
+                const bool clearLos = HasObjectiveClearWorldLOS();
+
+                if (dist < MinStandoff && dist > 1e-4f)
+                {
+                    if (backOffTimer_ <= 0.0f)
+                    {
+                        const Vector3 backDir = -toGen / dist;
+                        const float step = Min(desc_.speed_ * timeStep, MinStandoff - dist);
+                        bool moved = false;
+                        if (step > 1e-4f && IsMoveClear(backDir, step + 0.5f))
+                        {
+                            const Vector3 nextPos = OnGround(pos + backDir * step);
+                            if (HasClearWorldLOSFrom(nextPos, aimPoint, ObjectiveLosMargin))
+                            {
+                                node_->SetWorldPosition(nextPos + Vector3(0.0f, currentHopOffset_, 0.0f));
+                                moved = true;
+                            }
+                        }
+                        if (!moved)
+                            backOffTimer_ = 0.25f;
+                    }
+                    if (clearLos)
+                    {
+                        ShootAt(generator_, aimPoint, IsObjectivePlayerLayer(generator_), false);
+                    }
+                    else
+                    {
+                        HoldFire();
+                        SetYawIfChanged(node_, toGen / dist);
+                    }
+                }
+                else if (dist > MaxStandoff || !clearLos)
+                {
+                    HoldFire();
+                    if (dist > 1e-4f)
+                    {
+                        const Vector3 baseDir = toGen / dist;
+                        const float step = desc_.speed_ * timeStep;
+                        const Vector3 moveDir = SteerTowardObjective(pos, toGen, dist, step, false);
+                        if (moveDir.LengthSquared() > 1e-4f)
+                        {
+                            const Vector3 nextPos = pos + moveDir * step;
+                            Vector3 groundedPos = nextPos;
+                            if (groundSnapTimer_ <= 0.0f || currentHopOffset_ > 0.0f)
+                            {
+                                groundedPos = OnGround(nextPos);
+                                groundSnapTimer_ = 0.15f;
+                            }
+                            node_->SetWorldPosition(groundedPos + Vector3(0.0f, currentHopOffset_, 0.0f));
+                            SetYawIfChanged(node_, moveDir);
+                        }
+                        else
+                        {
+                            SetYawIfChanged(node_, baseDir);
+                        }
+                    }
+                }
+                else
+                {
+                    ShootAt(generator_, aimPoint, IsObjectivePlayerLayer(generator_), false);
+                }
+            }
         }
         else
             HoldFire();
@@ -1004,6 +1527,8 @@ void Enemy::FixedUpdate(float timeStep)
                 break;
             }
             ShootAt(friendlyTarget, targetAimPoint, true, targetIsPlayer);
+            if (phase_ != Phase::Firing)
+                break;
             Strafe(timeStep);
             if (decayingResidualHop && desc_.strafeSpeed_ <= 0.0f)
                 node_->SetWorldPosition(OnGround(node_->GetWorldPosition()) + Vector3(0.0f, currentHopOffset_, 0.0f));
@@ -1065,19 +1590,26 @@ void Enemy::FixedUpdate(float timeStep)
             }
             {
                 const float stepDist = desc_.speed_ * timeStep;
-                if (!IsMoveClear(repositionDir_, stepDist + 0.7f))
+                bool moveClear = IsMoveClear(repositionDir_, stepDist + 0.7f);
+                if (!moveClear)
                 {
                     const Vector3 fallbackTarget = visible ? targetAimPoint
                         : (node_->GetWorldPosition() + repositionDir_);
                     ChooseRepositionDirection(fallbackTarget);
+                    moveClear = IsMoveClear(repositionDir_, stepDist + 0.4f);
                 }
-                if (IsMoveClear(repositionDir_, stepDist + 0.4f))
+                if (moveClear)
                 {
                     failedMoveChecks_ = 0;
                     const Vector3 nextPos = node_->GetWorldPosition() + repositionDir_ * stepDist;
-                    node_->SetWorldPosition(OnGround(nextPos) + Vector3(0.0f, currentHopOffset_, 0.0f));
-                    node_->SetRotation(Quaternion(atan2f(repositionDir_.x_, repositionDir_.z_) / M_DEGTORAD,
-                        Vector3::UP));
+                    Vector3 groundedPos = nextPos;
+                    if (groundSnapTimer_ <= 0.0f || currentHopOffset_ > 0.0f)
+                    {
+                        groundedPos = OnGround(nextPos);
+                        groundSnapTimer_ = 0.15f;
+                    }
+                    node_->SetWorldPosition(groundedPos + Vector3(0.0f, currentHopOffset_, 0.0f));
+                    SetYawIfChanged(node_, repositionDir_);
                 }
                 else
                 {
@@ -1122,12 +1654,32 @@ void Enemy::FixedUpdateSwarmer(float timeStep, bool visible, Node* target,
             Vector3 toTarget = target->GetWorldPosition() - pos;
             toTarget.y_ = 0.0f;
             const float horiz = toTarget.Length();
-            if (horiz > SwarmerStandoff)
+            if (horiz > SwarmerStandoff && backOffTimer_ <= 0.0f)
             {
                 const Vector3 dir = toTarget / horiz;
                 const float step = Min(desc_.speed_ * timeStep, horiz - SwarmerStandoff);
-                if (step > 1e-4f && IsMoveClear(dir, step + 0.4f))
-                    node_->SetWorldPosition(OnGround(pos + dir * step));
+                if (step > 1e-4f)
+                {
+                    bool chaseClear = true;
+                    if (steerProbeTimer_ <= 0.0f)
+                    {
+                        chaseClear = IsMoveClear(dir, Max(step + 0.4f, desc_.speed_ * 0.14f + 0.35f));
+                        steerProbeTimer_ = chaseClear ? 0.12f : 0.25f;
+                    }
+                    if (chaseClear)
+                    {
+                        const Vector3 nextPos = pos + dir * step;
+                        Vector3 groundedPos = nextPos;
+                        if (groundSnapTimer_ <= 0.0f)
+                        {
+                            groundedPos = OnGround(nextPos);
+                            groundSnapTimer_ = 0.15f;
+                        }
+                        node_->SetWorldPosition(groundedPos);
+                    }
+                    else
+                        backOffTimer_ = 0.25f;
+                }
             }
             return;
         }
@@ -1142,32 +1694,79 @@ void Enemy::FixedUpdateSwarmer(float timeStep, bool visible, Node* target,
 
     if (generator_)
     {
-        Vector3 genMin, genMax;
-        GetGeneratorBounds(genMin, genMax);
-        const BoundingBox genBox(genMin, genMax);
-        const Vector3 pos = node_->GetWorldPosition();
-        const float distToGen = genBox.DistanceToPoint(Eye());
-        if (distToGen > 12.0f)
+        Health* objHealth = generator_->GetComponent<Health>();
+        if (objHealth && !objHealth->IsAlive())
         {
             HoldFire();
-            Vector3 toGen = generator_->GetWorldPosition() - pos;
-            toGen.y_ = 0.0f;
-            const float horiz = toGen.Length();
+            return;
+        }
+
+        const Vector3 pos = node_->GetWorldPosition();
+        const Vector3 genPos = generator_->GetWorldPosition();
+        Vector3 toGen = genPos - pos;
+        toGen.y_ = 0.0f;
+        const float horiz = toGen.Length();
+        const Vector3 aimPoint = ObjectiveAimPoint(generator_);
+        const bool clearLos = HasObjectiveClearWorldLOS();
+
+        if (horiz < SwarmerGenMinStandoff && horiz > 1e-4f)
+        {
+            if (backOffTimer_ <= 0.0f)
+            {
+                const Vector3 backDir = -toGen / horiz;
+                const float step = Min(desc_.speed_ * timeStep, SwarmerGenMinStandoff - horiz);
+                bool moved = false;
+                if (step > 1e-4f && IsMoveClear(backDir, step + 0.5f))
+                {
+                    const Vector3 nextPos = OnGround(pos + backDir * step);
+                    if (HasClearWorldLOSFrom(nextPos, aimPoint, ObjectiveLosMargin))
+                    {
+                        node_->SetWorldPosition(nextPos);
+                        moved = true;
+                    }
+                }
+                if (!moved)
+                    backOffTimer_ = 0.25f;
+            }
+            if (clearLos)
+            {
+                ShootAt(generator_, aimPoint, IsObjectivePlayerLayer(generator_), false);
+            }
+            else
+            {
+                HoldFire();
+                SetYawIfChanged(node_, toGen / horiz);
+            }
+        }
+        else if (horiz > SwarmerGenMaxStandoff || !clearLos)
+        {
+            HoldFire();
             if (horiz > 1e-4f)
             {
-                const Vector3 dir = toGen / horiz;
+                const Vector3 baseDir = toGen / horiz;
                 const float step = desc_.speed_ * timeStep;
-                node_->SetWorldPosition(OnGround(pos + dir * step));
-                node_->SetRotation(Quaternion(atan2f(dir.x_, dir.z_) / M_DEGTORAD, Vector3::UP));
+                const Vector3 moveDir = SteerTowardObjective(pos, toGen, horiz, step, false);
+                if (moveDir.LengthSquared() > 1e-4f)
+                {
+                    const Vector3 nextPos = pos + moveDir * step;
+                    Vector3 groundedPos = nextPos;
+                    if (groundSnapTimer_ <= 0.0f)
+                    {
+                        groundedPos = OnGround(nextPos);
+                        groundSnapTimer_ = 0.15f;
+                    }
+                    node_->SetWorldPosition(groundedPos);
+                    SetYawIfChanged(node_, moveDir);
+                }
+                else
+                {
+                    SetYawIfChanged(node_, baseDir);
+                }
             }
         }
         else
         {
-            Health* objHealth = generator_->GetComponent<Health>();
-            if (!objHealth || objHealth->IsAlive())
-                ShootAt(generator_, ObjectiveAimPoint(generator_), IsObjectivePlayerLayer(generator_), false);
-            else
-                HoldFire();
+            ShootAt(generator_, aimPoint, IsObjectivePlayerLayer(generator_), false);
         }
     }
     else

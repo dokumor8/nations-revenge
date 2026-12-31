@@ -35,6 +35,7 @@ class Enemy;
 class Health;
 class HudMessages;
 class InputSource;
+class LaunchPad;
 class MaterialLibrary;
 class Menu;
 class MetricsRunner;
@@ -123,6 +124,9 @@ struct GameOptions
     /// Drive the player with a simple defender bot for automated combat/balance testing.
     bool bot_{};
 
+    /// Disable distance fog in the loaded scene (for full-map overview screenshots).
+    bool noFog_{false};
+
 };
 
 class Game : public Object
@@ -162,9 +166,10 @@ private:
     void CreateFloatingCamera();
     void CreateViewport();
     void CreateOverlay();
-    /// Build the level's gun emplacements, perimeter auto-turret sockets, outposts, and stronghold.
+    /// Build the level's gun emplacements, perimeter auto-turret sockets, launch pads, outposts, and stronghold.
     void CreateTurrets();
     void CreateAutoTurretSockets();
+    void CreateLaunchPads();
     void CreateTransmissionStations();
     void CreateOutposts();
     void CreateStronghold();
@@ -185,7 +190,7 @@ private:
     /// Fire one scripted shot, requested by a combat maneuver in the metrics harness.
     void FireTestShot(const Vector3& direction);
     /// Unified E interaction and prompt arbitration across LoadoutStation, Turret, AutoTurret,
-    /// and WeaponDrop.
+    /// LaunchPad, and WeaponDrop.
     void UpdateInteractions(float timeStep);
     /// Field abilities: T (cycle turret kit), G (deploy Healing Beacon), B (Recall channel).
     void UpdateAbilities(float timeStep, bool tookDamage);
@@ -313,6 +318,7 @@ private:
     /// The level's gun emplacements, and the one the player is sitting in.
     ea::vector<Turret*> turrets_;
     ea::vector<AutoTurret*> autoTurrets_;
+    ea::vector<LaunchPad*> launchPads_;
     Turret* mountedTurret_{};
     /// Zoom state while mounted, and how long the mouse button has disagreed with it.
     bool turretZoomed_{};
@@ -406,6 +412,8 @@ private:
     ea::vector<Node*> perfScanNodes_;
     ea::vector<Node*> outpostScanBuf_;
     ea::vector<Node*> enemyScanBuf_;
+    ea::vector<WeakPtr<Node>> cachedWeaponDrops_;
+    float weaponDropScanTimer_{0.0f};
     ea::vector<EnemyMinimapDot> minimapEnemyDots_;
     bool perfLogged_{};
 };

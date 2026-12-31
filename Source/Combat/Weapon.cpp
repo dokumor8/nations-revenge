@@ -527,6 +527,46 @@ bool Weapon::ConsumeRound()
     return true;
 }
 
+float Weapon::GetCurrentSpreadDegrees() const
+{
+    return HasSpreadBloom()
+        ? Clamp(desc_.spreadDegrees_ + currentSpreadBloom_, desc_.spreadDegrees_, desc_.maxSpreadDegrees_)
+        : desc_.spreadDegrees_;
+}
+
+float Weapon::GetSpreadBloomFraction() const
+{
+    if (!HasSpreadBloom())
+        return 0.0f;
+    const float span = desc_.maxSpreadDegrees_ - desc_.spreadDegrees_;
+    return span > 0.0f ? Clamp(currentSpreadBloom_ / span, 0.0f, 1.0f) : 0.0f;
+}
+
+void Weapon::UpdateSpreadBloom(float timeStep)
+{
+    if (timeStep <= 0.0f)
+        return;
+
+    if (spreadHoldTimer_ > 0.0f)
+    {
+        spreadHoldTimer_ = Max(0.0f, spreadHoldTimer_ - timeStep);
+        return;
+    }
+
+    if (desc_.spreadDecayPerSecond_ > 0.0f && currentSpreadBloom_ > 0.0f)
+        currentSpreadBloom_ = Max(0.0f, currentSpreadBloom_ - desc_.spreadDecayPerSecond_ * timeStep);
+}
+
+void Weapon::OnShotFiredBloom()
+{
+    if (!HasSpreadBloom())
+        return;
+
+    const float maxBloom = Max(0.0f, desc_.maxSpreadDegrees_ - desc_.spreadDegrees_);
+    currentSpreadBloom_ = Min(maxBloom, currentSpreadBloom_ + desc_.spreadBloomPerShot_);
+    spreadHoldTimer_ = Max(desc_.fireInterval_ * 1.35f, 0.12f);
+}
+
 HitscanWeapon::HitscanWeapon(Context* context, const WeaponDesc& desc)
     : Weapon(context, desc)
 {
@@ -535,6 +575,7 @@ HitscanWeapon::HitscanWeapon(Context* context, const WeaponDesc& desc)
 void HitscanWeapon::Update(float timeStep)
 {
     cooldown_ = Max(0.0f, cooldown_ - timeStep);
+    UpdateSpreadBloom(timeStep);
 }
 
 bool HitscanWeapon::TryFire(const WeaponContext& context)
@@ -557,15 +598,16 @@ bool HitscanWeapon::TryFire(const WeaponContext& context)
     if (!ConsumeRound())
         return false;
 
+    const float spreadDeg = GetCurrentSpreadDegrees();
     const unsigned mask = ResolveHitMask(context.hitMask_);
     const int pellets = Max(1, desc_.pelletCount_);
-    const bool drawBeam = desc_.spreadDegrees_ <= 0.15f && pellets <= 1;
+    const bool drawBeam = spreadDeg <= 0.15f && pellets <= 1;
 
     Vector3 beamDirection = context.direction_;
     PhysicsRaycastResult beamResult;
     for (int i = 0; i < pellets; ++i)
     {
-        const Vector3 direction = ApplySpread(context.direction_, desc_.spreadDegrees_);
+        const Vector3 direction = ApplySpread(context.direction_, spreadDeg);
         PhysicsRaycastResult result;
         physics->RaycastSingle(result, Ray(context.origin_, direction), desc_.range_, mask);
         if (result.body_)
@@ -592,6 +634,7 @@ bool HitscanWeapon::TryFire(const WeaponContext& context)
         SpawnBeamEffect(scene, muzzle, endPoint, beamColor, hit);
     }
 
+    OnShotFiredBloom();
     EmitWeaponFired(this, desc_, muzzle, context.owner_);
     return true;
 }
@@ -604,6 +647,7 @@ ProjectileWeapon::ProjectileWeapon(Context* context, const WeaponDesc& desc)
 void ProjectileWeapon::Update(float timeStep)
 {
     cooldown_ = Max(0.0f, cooldown_ - timeStep);
+    UpdateSpreadBloom(timeStep);
 }
 
 bool ProjectileWeapon::TryFire(const WeaponContext& context)
@@ -616,9 +660,10 @@ bool ProjectileWeapon::TryFire(const WeaponContext& context)
     if (desc_.maxAmmo_ > 0 && ammo_ <= 0)
         return false;
 
+    const float spreadDeg = GetCurrentSpreadDegrees();
     WeaponContext spreadContext = context;
-    if (desc_.spreadDegrees_ > 0.0f)
-        spreadContext.direction_ = ApplySpread(context.direction_, desc_.spreadDegrees_);
+    if (spreadDeg > 0.0f)
+        spreadContext.direction_ = ApplySpread(context.direction_, spreadDeg);
 
     Node* node = SpawnProjectile(spreadContext, desc_, context.hitMask_);
     if (!node)
@@ -630,6 +675,7 @@ bool ProjectileWeapon::TryFire(const WeaponContext& context)
         return false;
     }
 
+    OnShotFiredBloom();
     EmitWeaponFired(this, desc_, node->GetWorldPosition(), context.owner_);
     return true;
 }

@@ -190,6 +190,9 @@ void Outpost::Setup(const OutpostDesc& desc, Progression* progression, MaterialL
     innerCleared_ = false;
     captureProgress_ = 0.0f;
     enemiesInZoneCount_ = 0;
+    enemiesInZoneBuf_.clear();
+    enemyScanTimer_ = 0.0f;
+    lastSceneChildCount_ = 0;
     defenderSpawnTimer_ = DefenderSpawnInterval;
     zoneRingBlue_ = false;
 
@@ -551,6 +554,9 @@ void Outpost::RestoreFromExpiry()
     innerCleared_ = false;
     captureProgress_ = 0.0f;
     enemiesInZoneCount_ = 0;
+    enemiesInZoneBuf_.clear();
+    enemyScanTimer_ = 0.0f;
+    lastSceneChildCount_ = 0;
     defenderSpawnTimer_ = DefenderSpawnInterval;
 
     if (innerBeaconMaterial_)
@@ -646,20 +652,72 @@ void Outpost::Update(float timeStep)
             playerInZone = true;
     }
 
-    enemiesInZoneBuf_.clear();
     if (Scene* scene = node_ ? node_->GetScene() : nullptr)
     {
-        enemyScanBuf_.clear();
-        scene->GetChildrenWithComponent(enemyScanBuf_, Enemy::GetTypeStatic(), true);
-        for (Node* eNode : enemyScanBuf_)
+        enemyScanTimer_ -= timeStep;
+        const unsigned childCount = scene->GetNumChildren(false);
+        const bool forcePlayerZoneRescan = playerInZone && (childCount != lastSceneChildCount_);
+        lastSceneChildCount_ = childCount;
+        if (forcePlayerZoneRescan)
+            enemyScanTimer_ = 0.0f;
+
+        if (enemyScanTimer_ <= 0.0f)
         {
-            auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
-            if (!enemy || !enemy->IsAlive())
-                continue;
-            const Vector3 eDelta = eNode->GetWorldPosition() - innerSnappedPos_;
-            const float horiz = Vector2(eDelta.x_, eDelta.z_).Length();
-            if (horiz <= CaptureRadius && Abs(eDelta.y_) <= CaptureVerticalMargin)
-                enemiesInZoneBuf_.push_back(eNode);
+            enemyScanTimer_ = 0.12f;
+            enemiesInZoneBuf_.clear();
+
+            static WeakPtr<Scene> cachedOutpostEnemyScene;
+            static float cachedOutpostEnemyTime = -1.0f;
+            static ea::vector<WeakPtr<Node>> cachedOutpostEnemies;
+
+            const float sceneTime = scene->GetElapsedTime();
+            if (forcePlayerZoneRescan || cachedOutpostEnemyScene.Get() != scene
+                || sceneTime < cachedOutpostEnemyTime || (sceneTime - cachedOutpostEnemyTime) >= 0.10f)
+            {
+                cachedOutpostEnemyScene = scene;
+                cachedOutpostEnemyTime = sceneTime;
+                cachedOutpostEnemies.clear();
+                enemyScanBuf_.clear();
+                scene->GetChildrenWithComponent(enemyScanBuf_, Enemy::GetTypeStatic(), true);
+                for (Node* eNode : enemyScanBuf_)
+                    cachedOutpostEnemies.push_back(WeakPtr<Node>(eNode));
+            }
+
+            for (const WeakPtr<Node>& eWeak : cachedOutpostEnemies)
+            {
+                Node* eNode = eWeak.Get();
+                auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
+                if (!enemy || !enemy->IsAlive())
+                    continue;
+                const Vector3 eDelta = eNode->GetWorldPosition() - innerSnappedPos_;
+                const float horiz = Vector2(eDelta.x_, eDelta.z_).Length();
+                if (horiz <= CaptureRadius && Abs(eDelta.y_) <= CaptureVerticalMargin)
+                    enemiesInZoneBuf_.push_back(WeakPtr<Node>(eNode));
+            }
+        }
+        else
+        {
+            // Keep existing in-zone list accurate immediately when enemies die or leave the zone.
+            for (unsigned i = 0; i < enemiesInZoneBuf_.size();)
+            {
+                Node* eNode = enemiesInZoneBuf_[i].Get();
+                auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
+                if (!enemy || !enemy->IsAlive())
+                {
+                    enemiesInZoneBuf_[i] = enemiesInZoneBuf_.back();
+                    enemiesInZoneBuf_.pop_back();
+                    continue;
+                }
+                const Vector3 eDelta = eNode->GetWorldPosition() - innerSnappedPos_;
+                const float horiz = Vector2(eDelta.x_, eDelta.z_).Length();
+                if (horiz > CaptureRadius || Abs(eDelta.y_) > CaptureVerticalMargin)
+                {
+                    enemiesInZoneBuf_[i] = enemiesInZoneBuf_.back();
+                    enemiesInZoneBuf_.pop_back();
+                    continue;
+                }
+                ++i;
+            }
         }
     }
     enemiesInZoneCount_ = static_cast<int>(enemiesInZoneBuf_.size());
@@ -702,8 +760,11 @@ void Outpost::Update(float timeStep)
     unsigned usedOrange = 0;
     if (showOrange)
     {
-        for (Node* eNode : enemiesInZoneBuf_)
+        for (const WeakPtr<Node>& eWeak : enemiesInZoneBuf_)
         {
+            Node* eNode = eWeak.Get();
+            if (!eNode)
+                continue;
             if (usedOrange >= orangeTethers_.size())
                 break;
             PlaceTether(orangeTethers_[usedOrange],

@@ -80,6 +80,7 @@ private:
     void BuildEnemyTurretHead();
     void ApplyTierStats();
     Node* FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) const;
+    bool ValidateCachedTarget(Vector3& outAimPoint, Vector3& outTargetVelocity);
     bool HasLineOfSight(const Vector3& from, const Vector3& to, float targetRadius) const;
 
     TurretFaction faction_{TurretFaction::Friendly};
@@ -96,6 +97,10 @@ private:
     WeakPtr<MaterialLibrary> materials_;
     WeakPtr<Node> swivelNode_;
     WeakPtr<Health> health_;
+    WeakPtr<Node> cachedTarget_;
+    float targetScanTimer_{0.0f};
+    float targetLosTimer_{0.0f};
+    bool cachedTargetLos_{true};
 };
 
 /// Create a physical friendly auto-turret socket in the scene from a TurretSocketDesc.

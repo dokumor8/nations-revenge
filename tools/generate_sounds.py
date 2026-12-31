@@ -2,7 +2,7 @@
 """
 Procedural WAV sound synthesizer for Nations Revenge.
 
-Generates 14 mono 16-bit PCM 22050 Hz .wav files in Data/Sounds/ using only the
+Generates 15 mono 16-bit PCM 22050 Hz .wav files in Data/Sounds/ using only the
 Python standard library (math, random, struct, wave, os).
 
 Run from repo root:
@@ -323,6 +323,29 @@ def synth_heal_pulse():
     return soft_limit(out, 0.78)
 
 
+def synth_launchpad_boost():
+    rng = random.Random(909)
+    dur = 0.44
+    n = int(SAMPLE_RATE * dur)
+    raw = [rng.uniform(-1.0, 1.0) for _ in range(n)]
+    whoosh = highpass_filter(lowpass_filter(raw, 4200.0), 380.0)
+    out = []
+    phase = 0.0
+    harm_phase = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        u = t / dur
+        env = min(1.0, t / 0.008) * math.exp(-t * 6.2)
+        freq = 165.0 + 720.0 * (u ** 0.72)
+        phase += TWO_PI * freq / SAMPLE_RATE
+        harm_phase += TWO_PI * (freq * 1.5) / SAMPLE_RATE
+        sweep = 0.70 * math.sin(phase) + 0.38 * math.sin(harm_phase)
+        punch = 0.45 * math.sin(TWO_PI * 95.0 * t) * math.exp(-t * 24.0)
+        air = whoosh[i] * 0.65 * math.exp(-t * 5.0)
+        out.append((sweep + air) * env + punch)
+    return soft_limit(out, 0.86)
+
+
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     repo_dir = os.path.dirname(script_dir)
@@ -343,6 +366,7 @@ def main():
         "recall_complete.wav": synth_recall_complete(),
         "blueprint_unlock.wav": synth_blueprint_unlock(),
         "heal_pulse.wav": synth_heal_pulse(),
+        "launchpad_boost.wav": synth_launchpad_boost(),
     }
 
     for name, samples in sounds.items():

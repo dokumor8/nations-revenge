@@ -372,6 +372,15 @@ int Progression::GetTurretUpgradeCost(int currentTier)
     return 0;
 }
 
+int Progression::GetLaunchPadUpgradeCost(int currentTier)
+{
+    if (currentTier == 1)
+        return 120;
+    if (currentTier == 2)
+        return 220;
+    return 0;
+}
+
 const char* Progression::GetTurretName(TurretKind kind)
 {
     switch (kind)

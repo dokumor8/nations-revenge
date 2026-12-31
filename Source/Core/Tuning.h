@@ -252,6 +252,19 @@ inline constexpr float FallDamageSpeed = 38.0f;
 inline constexpr float FallDamageScale = 1.6f;
 /// @}
 
+/// Atmospheric distance fog.
+///
+/// Controls how far across the valley the player can see before distant terrain and Strongholds
+/// fade into atmospheric fog (used by levels that omit explicit fog start/end, such as
+/// defense_base.json). Tweak these and rebuild to adjust visibility range without editing JSON.
+/// @{
+inline constexpr float FogStart = 300.0f;
+inline constexpr float FogEnd = 900.0f;
+inline constexpr bool UseHeightFog = false;
+inline constexpr float FogHeight = 140.0f;
+inline constexpr float FogHeightScale = 0.02f;
+/// @}
+
 }
 
 }

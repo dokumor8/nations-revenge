@@ -55,6 +55,7 @@
 #include "World/Enemy.h"
 #include "World/HealPack.h"
 #include "World/HealingBeacon.h"
+#include "World/LaunchPad.h"
 #include "World/Outpost.h"
 #include "World/Progression.h"
 #include "World/WeaponDrop.h"
@@ -149,6 +150,7 @@ void Game::Start()
     EnsureRegistered<BeamEffect>(context_);
     EnsureRegistered<WeaponViewModel>(context_);
     EnsureRegistered<AutoTurret>(context_);
+    EnsureRegistered<LaunchPad>(context_);
     EnsureRegistered<HealingBeacon>(context_);
     EnsureRegistered<CreditPickup>(context_);
     EnsureRegistered<CarriedLootDrop>(context_);
@@ -242,6 +244,7 @@ void Game::StartLevel(const ea::string& levelPath)
 
     CreateTurrets();
     CreateAutoTurretSockets();
+    CreateLaunchPads();
     CreateTransmissionStations();
     CreateOutposts();
     CreateStronghold();
@@ -395,6 +398,9 @@ void Game::ReleaseLevel()
     bossDead_ = false;
     turrets_.clear();
     autoTurrets_.clear();
+    launchPads_.clear();
+    cachedWeaponDrops_.clear();
+    weaponDropScanTimer_ = 0.0f;
     AutoTurret::SetGridRateMultiplier(1.0f);
     transmissionNodes_.clear();
     mountedTurret_ = nullptr;
@@ -536,6 +542,18 @@ void Game::LoadLevel()
     }
 
     BuildLevel(context_, scene_, level_, *materials_);
+    if (options_.noFog_ && scene_)
+    {
+        if (Node* zoneNode = scene_->GetChild("Zone", false))
+        {
+            if (auto* zone = zoneNode->GetComponent<Zone>())
+            {
+                zone->SetFogStart(100000.0f);
+                zone->SetFogEnd(200000.0f);
+                zone->SetHeightFog(false);
+            }
+        }
+    }
     title_ = level_.name_;
 }
 
@@ -726,12 +744,21 @@ void Game::UpdateInteractions(float timeStep)
     }
     else
     {
-        ea::vector<Node*> dropNodes;
+        weaponDropScanTimer_ = Max(0.0f, weaponDropScanTimer_ - timeStep);
         if (scene_)
         {
-            scene_->GetChildrenWithComponent(dropNodes, WeaponDrop::GetTypeStatic(), true);
-            for (Node* node : dropNodes)
+            if (usePressed || weaponDropScanTimer_ <= 0.0f)
             {
+                weaponDropScanTimer_ = 0.10f;
+                cachedWeaponDrops_.clear();
+                ea::vector<Node*> dropNodes;
+                scene_->GetChildrenWithComponent(dropNodes, WeaponDrop::GetTypeStatic(), true);
+                for (Node* node : dropNodes)
+                    cachedWeaponDrops_.push_back(WeakPtr<Node>(node));
+            }
+            for (const WeakPtr<Node>& weakNode : cachedWeaponDrops_)
+            {
+                Node* node = weakNode.Get();
                 auto* drop = node ? node->GetComponent<WeaponDrop>() : nullptr;
                 if (!drop)
                     continue;
@@ -844,81 +871,108 @@ void Game::UpdateInteractions(float timeStep)
                 }
                 else
                 {
-                    // Priority D: Dropped Weapon Crate (prefer swappable different-weapon crates over full matching ones)
-                    WeaponDrop* bestSwappable = nullptr;
-                    float bestSwappableDistSq = M_LARGE_VALUE;
-                    WeaponDrop* bestNonFull = nullptr;
-                    float bestNonFullDistSq = M_LARGE_VALUE;
-                    WeaponDrop* bestFullFallback = nullptr;
-                    float bestFullDistSq = M_LARGE_VALUE;
-                    for (Node* node : dropNodes)
+                    // Priority D: Upgradeable LaunchPad
+                    LaunchPad* lookedPad = nullptr;
+                    for (LaunchPad* pad : launchPads_)
                     {
-                        auto* drop = node ? node->GetComponent<WeaponDrop>() : nullptr;
-                        if (!drop || !drop->InReach(eyePosition) || !drop->IsLookedAt(eyePosition, eyeDirection))
-                            continue;
-
-                        bool isMatchingHeld = false;
-                        bool isFull = false;
-                        if (holder_)
+                        if (pad && pad->InReach(eyePosition) && pad->IsLookedAt(eyePosition, eyeDirection))
                         {
-                            const ea::string& dropName = drop->GetWeapon().name_;
-                            for (unsigned slot = 0; slot < 2; ++slot)
-                            {
-                                if (Weapon* held = holder_->GetWeapon(slot))
-                                {
-                                    if (held->GetName() == dropName)
-                                    {
-                                        isMatchingHeld = true;
-                                        const int maxAmmo = held->GetMaxAmmo();
-                                        isFull = (maxAmmo <= 0 || held->GetAmmo() >= maxAmmo);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-
-                        const float distSq = (node->GetWorldPosition() - eyePosition).LengthSquared();
-                        if (!isMatchingHeld)
-                        {
-                            if (distSq < bestSwappableDistSq)
-                            {
-                                bestSwappableDistSq = distSq;
-                                bestSwappable = drop;
-                            }
-                        }
-                        else if (!isFull)
-                        {
-                            if (distSq < bestNonFullDistSq)
-                            {
-                                bestNonFullDistSq = distSq;
-                                bestNonFull = drop;
-                            }
-                        }
-                        else if (distSq < bestFullDistSq)
-                        {
-                            bestFullDistSq = distSq;
-                            bestFullFallback = drop;
+                            lookedPad = pad;
+                            break;
                         }
                     }
 
-                    WeaponDrop* lookedDrop = bestSwappable ? bestSwappable
-                        : (bestNonFull ? bestNonFull : bestFullFallback);
-
-                    if (lookedDrop)
+                    if (lookedPad)
                     {
-                        if (messages_)
-                            messages_->SetPrompt(lookedDrop->GetPromptText(holder_));
-                        if (usePressed)
+                        if (messages_ && progression_)
+                            messages_->SetPrompt(lookedPad->GetPromptText(*progression_));
+                        if (usePressed && progression_)
                         {
                             ea::string msg;
-                            lookedDrop->TryInteract(player_->GetNode(), msg);
+                            lookedPad->TryInteract(*progression_, msg);
                             if (!msg.empty())
                                 Alert(msg);
                         }
                     }
-                    else if (messages_)
+                    else
                     {
-                        messages_->SetPrompt("");
+                        // Priority E: Dropped Weapon Crate (prefer swappable different-weapon crates over full matching ones)
+                        WeaponDrop* bestSwappable = nullptr;
+                        float bestSwappableDistSq = M_LARGE_VALUE;
+                        WeaponDrop* bestNonFull = nullptr;
+                        float bestNonFullDistSq = M_LARGE_VALUE;
+                        WeaponDrop* bestFullFallback = nullptr;
+                        float bestFullDistSq = M_LARGE_VALUE;
+                        for (const WeakPtr<Node>& weakNode : cachedWeaponDrops_)
+                        {
+                            Node* node = weakNode.Get();
+                            auto* drop = node ? node->GetComponent<WeaponDrop>() : nullptr;
+                            if (!drop || !drop->InReach(eyePosition) || !drop->IsLookedAt(eyePosition, eyeDirection))
+                                continue;
+
+                            bool isMatchingHeld = false;
+                            bool isFull = false;
+                            if (holder_)
+                            {
+                                const ea::string& dropName = drop->GetWeapon().name_;
+                                for (unsigned slot = 0; slot < 2; ++slot)
+                                {
+                                    if (Weapon* held = holder_->GetWeapon(slot))
+                                    {
+                                        if (held->GetName() == dropName)
+                                        {
+                                            isMatchingHeld = true;
+                                            const int maxAmmo = held->GetMaxAmmo();
+                                            isFull = (maxAmmo <= 0 || held->GetAmmo() >= maxAmmo);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+
+                            const float distSq = (node->GetWorldPosition() - eyePosition).LengthSquared();
+                            if (!isMatchingHeld)
+                            {
+                                if (distSq < bestSwappableDistSq)
+                                {
+                                    bestSwappableDistSq = distSq;
+                                    bestSwappable = drop;
+                                }
+                            }
+                            else if (!isFull)
+                            {
+                                if (distSq < bestNonFullDistSq)
+                                {
+                                    bestNonFullDistSq = distSq;
+                                    bestNonFull = drop;
+                                }
+                            }
+                            else if (distSq < bestFullDistSq)
+                            {
+                                bestFullDistSq = distSq;
+                                bestFullFallback = drop;
+                            }
+                        }
+
+                        WeaponDrop* lookedDrop = bestSwappable ? bestSwappable
+                            : (bestNonFull ? bestNonFull : bestFullFallback);
+
+                        if (lookedDrop)
+                        {
+                            if (messages_)
+                                messages_->SetPrompt(lookedDrop->GetPromptText(holder_));
+                            if (usePressed)
+                            {
+                                ea::string msg;
+                                lookedDrop->TryInteract(player_->GetNode(), msg);
+                                if (!msg.empty())
+                                    Alert(msg);
+                            }
+                        }
+                        else if (messages_)
+                        {
+                            messages_->SetPrompt("");
+                        }
                     }
                 }
             }
@@ -1177,6 +1231,22 @@ void Game::CreateAutoTurretSockets()
     if (!autoTurrets_.empty())
         URHO3D_LOGINFO("{} auto-turret sockets ready (E to build/upgrade, T to cycle kit)",
             autoTurrets_.size());
+}
+
+void Game::CreateLaunchPads()
+{
+    if (!scene_)
+        return;
+
+    for (const LaunchPadDesc& desc : level_.launchPads_)
+    {
+        Node* node = CreateLaunchPad(scene_, desc, materials_.Get());
+        if (auto* pad = node ? node->GetComponent<LaunchPad>() : nullptr)
+            launchPads_.push_back(pad);
+    }
+
+    if (!launchPads_.empty())
+        URHO3D_LOGINFO("{} launch pads ready (step/ski to launch, E to upgrade)", launchPads_.size());
 }
 
 void Game::CreateTransmissionStations()

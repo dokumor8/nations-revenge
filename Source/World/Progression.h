@@ -134,6 +134,7 @@ public:
     static BlueprintId BlueprintForTurret(TurretKind kind);
     static int GetTurretBuildCost(TurretKind kind);
     static int GetTurretUpgradeCost(int currentTier);
+    static int GetLaunchPadUpgradeCost(int currentTier);
     static const char* GetTurretName(TurretKind kind);
 
     // ---- Passive Suit Module Bonuses -----------------------------------------------------------

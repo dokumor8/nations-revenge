@@ -15,6 +15,7 @@
 #include "Game.h"
 #include "Test/Iter3SelfTest.h"
 #include "Test/Iter4SelfTest.h"
+#include "Test/Iter5SelfTest.h"
 
 using namespace Urho3D;
 
@@ -82,8 +83,10 @@ public:
             "HUD to start with: 'player' (health and fuel bars) or 'debug' (the tuning readout)");
         parser.add_flag("--bot", bot_,
             "Drive the player with a simple defender bot (for automated combat/balance tests)");
+        parser.add_flag("--no-fog", noFog_,
+            "Disable distance fog (for full-map overview screenshots)");
         parser.add_flag("--self-test", selfTest_,
-            "Run deterministic Iteration 3 & 4 headless self-tests and exit");
+            "Run deterministic Iteration 3, 4 & 5 headless self-tests and exit");
     }
 
     void Start() override
@@ -92,7 +95,8 @@ public:
         {
             const int rc3 = Nr::RunIter3SelfTests(context_);
             const int rc4 = Nr::RunIter4SelfTests(context_);
-            if (rc3 == 0 && rc4 == 0)
+            const int rc5 = Nr::RunIter5SelfTests(context_);
+            if (rc3 == 0 && rc4 == 0 && rc5 == 0)
             {
                 if (auto* engine = GetSubsystem<Engine>())
                     engine->Exit();
@@ -117,6 +121,7 @@ public:
         options.startInMenu_ = !options.headless_
             && (menu_ || (level_.empty() && metricsPath_.empty() && screenshotPath_.empty() && !bot_));
         options.bot_ = bot_;
+        options.noFog_ = noFog_;
         if (!metricsPath_.empty())
             options.metricsPath_ = ea::string(metricsPath_.c_str());
         if (!screenshotPath_.empty())
@@ -205,6 +210,7 @@ private:
     float runSeconds_{};
     std::string hud_;
     bool bot_{};
+    bool noFog_{};
     bool selfTest_{};
 
     SharedPtr<Nr::Game> game_;
