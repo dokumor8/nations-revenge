@@ -207,14 +207,8 @@ void Outpost::BuildOuterLayer()
     if (mesh)
     {
         model->SetModel(mesh);
-        if (Material* m0 = cache->GetResource<Material>("Materials/outpost_relay_body_Lit.xml"))
-            model->SetMaterial(0, m0);
-        else if (materials_)
-            model->SetMaterial(0, materials_->Get("outpostCore"));
-        if (Material* m1 = cache->GetResource<Material>("Materials/outpost_relay_structure_Lit.xml"))
-            model->SetMaterial(1, m1);
-        if (Material* m2 = cache->GetResource<Material>("Materials/outpost_relay_accent_Lit.xml"))
-            model->SetMaterial(2, m2);
+        ApplyThreeSlotMaterials(model, cache, "outpost_relay",
+            materials_ ? materials_->Get("outpostCore") : nullptr);
     }
     else
     {
