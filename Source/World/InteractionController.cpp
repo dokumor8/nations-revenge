@@ -55,6 +55,7 @@ void InteractionController::Reset()
     turretZoomed_ = false;
     zoomHold_ = 0.0f;
     previousUse_ = false;
+    previousDismantle_ = false;
     menuOwnsInput_ = false;
     debugMenuOpened_ = false;
 }
@@ -197,7 +198,9 @@ void InteractionController::Update(float timeStep, const InteractionContext& ctx
 
     const InputState& state = ctx.input_->GetLastState();
     const bool usePressed = state.use_ && !previousUse_;
+    const bool dismantlePressed = state.dismantle_ && !previousDismantle_;
     previousUse_ = state.use_;
+    previousDismantle_ = state.dismantle_;
 
     // 1. Mounted in a manned turret: E dismounts, look & zoom drive the turret.
     if (mountedTurret_)
@@ -355,7 +358,13 @@ void InteractionController::Update(float timeStep, const InteractionContext& ctx
                 {
                     if (ctx.progression_)
                         setPrompt(lookedSocket->GetPromptText(*ctx.progression_));
-                    if (usePressed && ctx.progression_)
+                    if (dismantlePressed && ctx.progression_ && lookedSocket->IsBuilt())
+                    {
+                        ea::string msg;
+                        lookedSocket->TryDismantle(*ctx.progression_, msg);
+                        alert(msg);
+                    }
+                    else if (usePressed && ctx.progression_)
                     {
                         ea::string msg;
                         lookedSocket->TryInteract(*ctx.progression_, msg);

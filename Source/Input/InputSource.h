@@ -39,6 +39,7 @@ struct InputState
     /// Base defense & field actions (edge-detected by consumers, matching weaponSwitch_ / use_).
     bool healBeacon_{};     ///< G: deploy Healing Beacon
     bool cycleTurret_{};    ///< T: cycle unlocked Auto-Turret kit
+    bool dismantle_{};      ///< X: dismantle looked-at friendly Auto-Turret
     bool recall_{};         ///< B: channel Base Recall
     bool zoom_{};           ///< Left Shift: hold-to-zoom optics
 };

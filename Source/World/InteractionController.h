@@ -95,6 +95,7 @@ private:
     bool turretZoomed_{};
     float zoomHold_{};
     bool previousUse_{};
+    bool previousDismantle_{};
     bool menuOwnsInput_{};
     bool debugMenuOpened_{};
 };

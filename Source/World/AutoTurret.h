@@ -62,12 +62,15 @@ public:
     bool IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const;
 
     bool TryInteract(Progression& prog, ea::string& outMsg);
+    bool TryDismantle(Progression& prog, ea::string& outMsg);
+    int GetDismantleRefund() const;
     ea::string GetPromptText(const Progression& prog) const;
 
     bool IsBuilt() const;
     int GetTier() const { return tier_; }
     TurretKind GetKind() const { return kind_; }
     Health* GetHealth() const { return health_; }
+    float GetDamageFlash() const { return damageFlash_; }
     const ea::string& GetSocketName() const { return socketName_; }
 
     void ClearTurretHead();
@@ -104,6 +107,8 @@ private:
     float targetScanTimer_{0.0f};
     float targetLosTimer_{0.0f};
     bool cachedTargetLos_{true};
+    float lastHealth_{-1.0f};
+    float damageFlash_{0.0f};
 };
 
 /// Create a physical friendly auto-turret socket in the scene from a TurretSocketDesc.

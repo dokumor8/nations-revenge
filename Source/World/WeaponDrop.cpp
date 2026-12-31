@@ -164,15 +164,12 @@ bool WeaponDrop::TryAutoRefill(Node* playerNode, ea::string& outMsg)
             if (taken > 0)
             {
                 held->SetAmmo(held->GetAmmo() + taken);
-                ammo_ -= taken;
+                ammo_ = 0;
+                done_ = true;
+                node_->SetEnabled(false);
                 outMsg = Format("Refilled {} (+{})", desc_.name_.c_str(), taken);
-                URHO3D_LOGINFO("Weapon box: auto-refilled {} by {} ({} left in the box)",
-                    held->GetName().c_str(), taken, ammo_);
-                if (ammo_ <= 0)
-                {
-                    done_ = true;
-                    node_->SetEnabled(false);
-                }
+                URHO3D_LOGINFO("Weapon box: auto-refilled {} by {} (consumed)",
+                    held->GetName().c_str(), taken);
                 return true;
             }
         }
@@ -218,14 +215,11 @@ bool WeaponDrop::TryInteract(Node* playerNode, ea::string& outMsg)
         }
 
         held->SetAmmo(held->GetAmmo() + taken);
-        ammo_ -= taken;
+        ammo_ = 0;
+        done_ = true;
+        node_->SetEnabled(false);
         outMsg = Format("Refilled {} (+{})", desc_.name_.c_str(), taken);
-        URHO3D_LOGINFO("Weapon box: refilled {} by {} ({} left in the box)", held->GetName().c_str(), taken, ammo_);
-        if (ammo_ <= 0)
-        {
-            done_ = true;
-            node_->SetEnabled(false);
-        }
+        URHO3D_LOGINFO("Weapon box: refilled {} by {} (consumed)", held->GetName().c_str(), taken);
         return true;
     }
 

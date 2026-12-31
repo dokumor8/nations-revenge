@@ -45,6 +45,7 @@ A named `--level` skips the menu; `--menu` forces it back on.
 | `F` | repair pack (heals nearby Generator, Transmission Stations, Auto-Turrets, and Healing Beacons; 1.5x faster on Engineer) |
 | `G` | deploy Healing Beacon (when unlocked from Support Outpost) |
 | `T` | cycle unlocked Auto-Turret kit (`Pulse` / `Flak` / `Rail`) |
+| `X` | dismantle looked-at friendly Auto-Turret (50% banked credit refund) |
 | `Z` | third-person camera |
 | `TAB` | minimap |
 | `F1` | swap the HUD: player bars ↔ tuning readout |
@@ -90,9 +91,9 @@ A level's waves are a script: the `waves` list in `Data/Levels/*.json` is a list
 In `defense_base.json`, Home Base forms a defense triangle around the central **Generator** (critical
 lose condition) and two outer **Transmission Stations** (`TX-SW`, `TX-SE`) powering base Auto-Turret
 fire rates and long-range minimap radar. Tribes-style upgradeable **Launch Pads** at Home Base exits
-and flank outposts add directional momentum onto your current speed for fast valley launches and
-returns (`[E]` to upgrade `T1 -> T2 -> T3`). Five elevated flank **Outposts** (with defensive enemy
-turrets on Tier 2–3) award **Carried** Credits and Blueprints/Modules that must be skied back inside
+add directional momentum onto your current speed for fast outbound valley launches (`[E]` to upgrade
+`T1 -> T2 -> T3`). Five elevated flank **Outposts** (with defensive enemy turrets on Tier 2–3) award
+**Carried** Credits and Blueprints/Modules that must be skied back inside
 the Home Base courtyard to bank and activate; channeling Recall (`B`) or dying in the field drops
 carried loot at the origin with a 5-minute retrieval window before source outposts restore. Loadout
 stations offer three armor classes (**Pathfinder**, **Assault**, **Engineer**) and blueprint-gated

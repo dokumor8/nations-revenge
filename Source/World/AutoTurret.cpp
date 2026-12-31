@@ -264,6 +264,36 @@ bool AutoTurret::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirect
         SocketLookRadius, SocketLookMarginDegrees);
 }
 
+int AutoTurret::GetDismantleRefund() const
+{
+    if (faction_ != TurretFaction::Friendly || !IsBuilt())
+        return 0;
+
+    int invested = Progression::GetTurretBuildCost(kind_);
+    for (int t = 1; t < tier_; ++t)
+        invested += Progression::GetTurretUpgradeCost(t);
+    return invested / 2;
+}
+
+bool AutoTurret::TryDismantle(Progression& prog, ea::string& outMsg)
+{
+    outMsg.clear();
+    if (faction_ != TurretFaction::Friendly || !IsBuilt())
+        return false;
+
+    const char* name = Progression::GetTurretName(kind_);
+    const int oldTier = tier_;
+    const int refund = GetDismantleRefund();
+    ClearTurretHead();
+    if (refund > 0)
+        prog.AddBankedCredits(refund);
+
+    outMsg = Format("Dismantled %s T%d (+%d Cr)", name, oldTier, refund);
+    URHO3D_LOGINFO("AutoTurret '{}': dismantled {} T{} (+{} Cr)",
+        socketName_.c_str(), name, oldTier, refund);
+    return true;
+}
+
 ea::string AutoTurret::GetPromptText(const Progression& prog) const
 {
     if (faction_ != TurretFaction::Friendly)
@@ -280,14 +310,15 @@ ea::string AutoTurret::GetPromptText(const Progression& prog) const
     }
 
     const char* name = Progression::GetTurretName(kind_);
+    const int refund = GetDismantleRefund();
     if (tier_ < 3)
     {
         const int nextTier = tier_ + 1;
         const int cost = Progression::GetTurretUpgradeCost(tier_);
-        return Format("[E] Upgrade %s T%d (%d Cr)", name, nextTier, cost);
+        return Format("[E] Upgrade %s T%d (%d Cr) | [X] Dismantle (+%d Cr)", name, nextTier, cost, refund);
     }
 
-    return Format("[T3 Max] %s Turret", name);
+    return Format("[T3 Max] %s Turret | [X] Dismantle (+%d Cr)", name, refund);
 }
 
 bool AutoTurret::TryInteract(Progression& prog, ea::string& outMsg)
@@ -511,6 +542,8 @@ void AutoTurret::ClearTurretHead()
     targetScanTimer_ = 0.0f;
     targetLosTimer_ = 0.0f;
     cachedTargetLos_ = true;
+    lastHealth_ = -1.0f;
+    damageFlash_ = 0.0f;
     tier_ = 0;
 }
 
@@ -681,6 +714,13 @@ void AutoTurret::FixedUpdate(float timeStep)
         ClearTurretHead();
         return;
     }
+
+    const float curHp = health_->GetCurrent();
+    if (lastHealth_ >= 0.0f && curHp < lastHealth_ - 1e-3f)
+        damageFlash_ = 2.5f;
+    else
+        damageFlash_ = Max(0.0f, damageFlash_ - timeStep);
+    lastHealth_ = curHp;
 
     if (weapon_)
     {
