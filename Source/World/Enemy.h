@@ -118,6 +118,7 @@ public:
     void SwitchToDoomMarch(const ea::vector<Vector3>& path, Node* generator = nullptr);
 
     EnemyKind GetKind() const { return desc_.kind_; }
+    bool IsGuardOnly() const { return desc_.guardOnly_; }
     static int GetKillCredits(EnemyKind kind);
 
     Health* GetHealth() const;

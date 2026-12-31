@@ -1,6 +1,9 @@
 //
 // A gun emplacement the player can climb into.
 //
+// DEPRECATED: Manned wall turrets are slated for removal in a future gameplay overhaul
+// (kept functional for now while base defense shifts fully to buildable AutoTurrets).
+//
 // The turret is a stationary weapon with its own gun, camera and field of view: while it is manned
 // the player's feet stay where they are and the mouse turns the turret instead. Its one weakness is
 // the obvious one — you cannot move — so it is a place to be for a while, not a place to live.

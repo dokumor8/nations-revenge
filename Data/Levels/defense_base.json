@@ -137,11 +137,7 @@
   "launchPads": [
     { "name": "PadHomeNorth", "position": [0, 1.0, -776], "direction": [0.0, 0.42, 0.91], "speed": 34.0, "tier": 1, "radius": 2.6 },
     { "name": "PadHomeWest", "position": [-115, 1.0, -856], "direction": [-0.16, 0.44, 0.88], "speed": 36.0, "tier": 1, "radius": 2.6 },
-    { "name": "PadHomeEast", "position": [115, 1.0, -856], "direction": [0.16, 0.44, 0.88], "speed": 36.0, "tier": 1, "radius": 2.6 },
-    { "name": "PadReturnW1", "position": [-192, 24.0, -360], "direction": [0.32, 0.36, -0.88], "speed": 38.0, "tier": 1, "radius": 2.6 },
-    { "name": "PadReturnE1", "position": [192, 22.0, -300], "direction": [-0.30, 0.36, -0.88], "speed": 38.0, "tier": 1, "radius": 2.6 },
-    { "name": "PadReturnW2", "position": [-216, 44.0, 120], "direction": [0.22, 0.36, -0.91], "speed": 40.0, "tier": 1, "radius": 2.6 },
-    { "name": "PadReturnE2", "position": [244, 40.0, 160], "direction": [-0.24, 0.36, -0.90], "speed": 40.0, "tier": 1, "radius": 2.6 }
+    { "name": "PadHomeEast", "position": [115, 1.0, -856], "direction": [0.16, 0.44, 0.88], "speed": 36.0, "tier": 1, "radius": 2.6 }
   ],
 
   "stronghold": {

@@ -33,7 +33,7 @@ constexpr float EliteSightRange = 150.0f;
 /// Swarmer stats: fast, fragile close-range shotgun swarm unit.
 constexpr float SwarmerHealth = 20.0f;
 constexpr float SwarmerSpeed = 8.0f;
-constexpr float SwarmerSightRange = 48.0f;
+constexpr float SwarmerSightRange = 60.0f;
 constexpr float SwarmerGuardRange = 16.0f;
 
 ea::string NormalizeTargetKey(const ea::string& raw)
@@ -502,7 +502,7 @@ int WaveDirector::CountLiveEnemies() const
     int count = 0;
     for (Enemy* enemy : registry->GetEnemies())
     {
-        if (enemy && enemy->IsAlive())
+        if (enemy && enemy->IsAlive() && !enemy->IsGuardOnly())
             ++count;
     }
     return count;
@@ -521,7 +521,7 @@ void WaveDirector::ReportProgress() const
 
     for (Enemy* enemy : registry->GetEnemies())
     {
-        if (!enemy || !enemy->IsAlive() || !enemy->GetNode())
+        if (!enemy || !enemy->IsAlive() || enemy->IsGuardOnly() || !enemy->GetNode())
             continue;
 
         ++alive;
