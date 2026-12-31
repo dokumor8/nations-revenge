@@ -438,6 +438,7 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
 
     Node* objectiveNode = generator_.Get();
     Node* fallbackNode = nullptr;
+    ea::vector<Vector3> fallbackRoute;
 
     ea::vector<Vector3> route;
     if (target == "tx_sw" || target == "tx_se")
@@ -449,6 +450,9 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
             {
                 objectiveNode = txNode;
                 fallbackNode = generator_.Get();
+                fallbackRoute = path.approachRoute_;
+                if (fallbackRoute.empty() && fallbackNode)
+                    fallbackRoute.push_back(fallbackNode->GetWorldPosition());
 
                 const ea::vector<Vector3>& outer = !path.outerRoute_.empty() ? path.outerRoute_ : path.route_;
                 route.reserve(outer.size() + 3);
@@ -484,7 +488,7 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
         if (fallbackNode)
         {
             if (auto* enemy = enemyNode->GetComponent<Enemy>())
-                enemy->SetFallbackGenerator(fallbackNode);
+                enemy->SetFallbackGenerator(fallbackNode, fallbackRoute);
         }
     }
 }
@@ -566,8 +570,13 @@ ea::vector<EnemyPath> BuildEnemyPaths(const LevelDesc& level, float spawnDistanc
             ea::reverse(path.outerRoute_.begin(), path.outerRoute_.end());
 
             path.route_ = path.outerRoute_;
+            path.approachRoute_.push_back(Vector3(road.points_.front().x_, 0.0f, road.points_.front().y_));
             for (const Vector2& point : road.approach_)
-                path.route_.push_back(Vector3(point.x_, 0.0f, point.y_));
+            {
+                const Vector3 wp(point.x_, 0.0f, point.y_);
+                path.route_.push_back(wp);
+                path.approachRoute_.push_back(wp);
+            }
 
             // Full road from outer edge down to the generator (used by Boss Doom March).
             for (unsigned i = static_cast<unsigned>(road.points_.size()); i > 0; --i)

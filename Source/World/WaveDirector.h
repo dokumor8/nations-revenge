@@ -41,6 +41,9 @@ struct EnemyPath
     /// The road's inner end (just outside its gate), the approach points through the courtyard, and
     /// the spot where the enemy stops to work on the generator.
     ea::vector<Vector3> route_;
+    /// Gate-to-generator approach waypoints (`points_[0]` + `approach_`), used as data-driven
+    /// fallback routing when an outer Transmission Station falls.
+    ea::vector<Vector3> approachRoute_;
     /// Full road from outer edge down to the generator (used by Boss Doom March).
     ea::vector<Vector3> fullRoute_;
     ea::string direction_;

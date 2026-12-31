@@ -107,7 +107,12 @@ public:
     void Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node* generator);
 
     /// Fallback objective (central Generator) when primary objective is a Transmission Station that falls.
-    void SetFallbackGenerator(Node* fallback) { fallbackGenerator_ = fallback; }
+    /// Optional `fallbackRoute` supplies data-driven gate approach waypoints into the base.
+    void SetFallbackGenerator(Node* fallback, const ea::vector<Vector3>& fallbackRoute = {})
+    {
+        fallbackGenerator_ = fallback;
+        fallbackRoute_ = fallbackRoute;
+    }
 
     /// Switch a garrison Boss (or enemy) onto a Doom Wave march route toward Home Base A.
     void SwitchToDoomMarch(const ea::vector<Vector3>& path, Node* generator = nullptr);
@@ -254,6 +259,7 @@ private:
     WeakPtr<Health> playerHealth_;
     WeakPtr<Node> generator_;
     WeakPtr<Node> fallbackGenerator_;
+    ea::vector<Vector3> fallbackRoute_;
     /// Tracked frame-to-frame world velocity so auto-turrets can lead moving enemies.
     Vector3 velocity_{Vector3::ZERO};
     Vector3 prevPosition_{Vector3::ZERO};
