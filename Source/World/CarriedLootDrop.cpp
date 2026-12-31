@@ -22,6 +22,7 @@
 #include "Movement/PlayerController.h"
 #include "World/Outpost.h"
 #include "World/WorldQueries.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -80,6 +81,15 @@ void CarriedLootDrop::RegisterObject(Context* context)
     context->AddFactoryReflection<CarriedLootDrop>("Component/Nr/CarriedLootDrop");
 }
 
+void CarriedLootDrop::OnSceneSet(Scene* previousScene, Scene* scene)
+{
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterCarriedLootDrop(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterCarriedLootDrop(this);
+}
+
 void CarriedLootDrop::SetLoot(const ea::vector<CreditBucket>& creditBuckets,
     const ea::vector<CarriedBlueprint>& blueprints, Progression* progression)
 {
@@ -99,14 +109,9 @@ int CarriedLootDrop::GetTotalCredits() const
 void CarriedLootDrop::Start()
 {
     Scene* scene = node_ ? node_->GetScene() : nullptr;
-    if (!scene)
-        return;
-
-    ea::vector<Node*> players;
-    scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-    if (!players.empty())
+    if (Node* playerNode = WorldRegistry::FindPlayerNode(scene))
     {
-        player_ = players.front();
+        player_ = playerNode;
         prevPlayerPos_ = PlayerBodyCentre(player_);
         hasPrevPlayerPos_ = true;
     }
@@ -139,13 +144,10 @@ void CarriedLootDrop::Update(float timeStep)
         ea::string restoredNames;
         if (!sourceIndices.empty())
         {
-            if (Scene* scene = node_->GetScene())
+            if (auto* registry = WorldRegistry::Get(node_->GetScene()))
             {
-                ea::vector<Node*> outposts;
-                scene->GetChildrenWithComponent(outposts, Outpost::GetTypeStatic(), true);
-                for (Node* opNode : outposts)
+                for (Outpost* outpost : registry->GetOutposts())
                 {
-                    auto* outpost = opNode ? opNode->GetComponent<Outpost>() : nullptr;
                     if (!outpost)
                         continue;
                     const int opIdx = outpost->GetOutpostIndex();
@@ -182,16 +184,11 @@ void CarriedLootDrop::Update(float timeStep)
 
     if (!player_)
     {
-        if (Scene* scene = node_->GetScene())
+        if (Node* playerNode = WorldRegistry::FindPlayerNode(node_->GetScene()))
         {
-            ea::vector<Node*> players;
-            scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-            if (!players.empty())
-            {
-                player_ = players.front();
-                prevPlayerPos_ = PlayerBodyCentre(player_);
-                hasPrevPlayerPos_ = true;
-            }
+            player_ = playerNode;
+            prevPlayerPos_ = PlayerBodyCentre(player_);
+            hasPrevPlayerPos_ = true;
         }
         if (!player_)
             return;
@@ -314,15 +311,14 @@ Node* SpawnCarriedLootDrop(Scene* scene, const Vector3& position,
 void CollectExcludedBlueprintMask(Scene* scene, ea::array<bool, Progression::Count>& outMask)
 {
     outMask.fill(false);
-    if (!scene)
+    auto* registry = WorldRegistry::Get(scene);
+    if (!registry)
         return;
 
-    ea::vector<Node*> drops;
-    scene->GetChildrenWithComponent(drops, CarriedLootDrop::GetTypeStatic(), true);
-    for (Node* node : drops)
+    for (CarriedLootDrop* drop : registry->GetCarriedLootDrops())
     {
-        auto* drop = node ? node->GetComponent<CarriedLootDrop>() : nullptr;
-        if (!drop || drop->IsDone() || !node->IsEnabled())
+        Node* node = drop ? drop->GetNode() : nullptr;
+        if (!node || drop->IsDone() || !node->IsEnabled())
             continue;
         for (const CarriedBlueprint& bp : drop->GetBlueprints())
         {

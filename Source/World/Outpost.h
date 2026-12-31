@@ -80,6 +80,9 @@ public:
     /// Callback invoked when the outer relay or inner control point is cleared.
     ea::function<void(const ea::string& message, bool blueprintUnlocked)> onCleared;
 
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
+
 private:
     Vector3 SnapToTerrain(const Vector3& pos) const;
     Vector3 SnapToFloorInside(const Vector3& pos, float maxProbeY) const;
@@ -125,7 +128,6 @@ private:
     ea::vector<WeakPtr<Node>> orangeTethers_;
     ea::vector<WeakPtr<Node>> defenders_;
     ea::vector<WeakPtr<Node>> enemyTurrets_;
-    ea::vector<Node*> enemyScanBuf_;
     ea::vector<WeakPtr<Node>> enemiesInZoneBuf_;
 };
 

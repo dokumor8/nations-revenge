@@ -34,6 +34,7 @@
 #include "World/SceneHelpers.h"
 #include "World/WeaponDrop.h"
 #include "World/WorldQueries.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -111,6 +112,15 @@ void Outpost::RegisterObject(Context* context)
     context->AddFactoryReflection<Outpost>("Component/Nr/Outpost");
 }
 
+void Outpost::OnSceneSet(Scene* previousScene, Scene* scene)
+{
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterOutpost(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterOutpost(this);
+}
+
 Color Outpost::ColorForCategory(RewardCategory category)
 {
     switch (category)
@@ -177,10 +187,7 @@ void Outpost::Start()
     if (!scene)
         return;
 
-    ea::vector<Node*> players;
-    scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-    if (!players.empty())
-        player_ = players.front();
+    player_ = WorldRegistry::FindPlayerNode(scene);
 }
 
 void Outpost::BuildOuterLayer()
@@ -585,15 +592,7 @@ void Outpost::RestoreFromExpiry()
 void Outpost::Update(float timeStep)
 {
     if (!player_)
-    {
-        if (Scene* scene = node_ ? node_->GetScene() : nullptr)
-        {
-            ea::vector<Node*> players;
-            scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-            if (!players.empty())
-                player_ = players.front();
-        }
-    }
+        player_ = WorldRegistry::FindPlayerNode(node_ ? node_->GetScene() : nullptr);
 
     if (!outerCleared_)
     {
@@ -632,33 +631,18 @@ void Outpost::Update(float timeStep)
             enemyScanTimer_ = 0.12f;
             enemiesInZoneBuf_.clear();
 
-            static WeakPtr<Scene> cachedOutpostEnemyScene;
-            static float cachedOutpostEnemyTime = -1.0f;
-            static ea::vector<WeakPtr<Node>> cachedOutpostEnemies;
-
-            const float sceneTime = scene->GetElapsedTime();
-            if (forcePlayerZoneRescan || cachedOutpostEnemyScene.Get() != scene
-                || sceneTime < cachedOutpostEnemyTime || (sceneTime - cachedOutpostEnemyTime) >= 0.10f)
+            if (auto* registry = WorldRegistry::Get(scene))
             {
-                cachedOutpostEnemyScene = scene;
-                cachedOutpostEnemyTime = sceneTime;
-                cachedOutpostEnemies.clear();
-                enemyScanBuf_.clear();
-                scene->GetChildrenWithComponent(enemyScanBuf_, Enemy::GetTypeStatic(), true);
-                for (Node* eNode : enemyScanBuf_)
-                    cachedOutpostEnemies.push_back(WeakPtr<Node>(eNode));
-            }
-
-            for (const WeakPtr<Node>& eWeak : cachedOutpostEnemies)
-            {
-                Node* eNode = eWeak.Get();
-                auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
-                if (!enemy || !enemy->IsAlive())
-                    continue;
-                const Vector3 eDelta = eNode->GetWorldPosition() - innerSnappedPos_;
-                const float horiz = Vector2(eDelta.x_, eDelta.z_).Length();
-                if (horiz <= CaptureRadius && Abs(eDelta.y_) <= CaptureVerticalMargin)
-                    enemiesInZoneBuf_.push_back(WeakPtr<Node>(eNode));
+                for (Enemy* enemy : registry->GetEnemies())
+                {
+                    Node* eNode = enemy ? enemy->GetNode() : nullptr;
+                    if (!eNode || !enemy->IsAlive())
+                        continue;
+                    const Vector3 eDelta = eNode->GetWorldPosition() - innerSnappedPos_;
+                    const float horiz = Vector2(eDelta.x_, eDelta.z_).Length();
+                    if (horiz <= CaptureRadius && Abs(eDelta.y_) <= CaptureVerticalMargin)
+                        enemiesInZoneBuf_.push_back(WeakPtr<Node>(eNode));
+                }
             }
         }
         else
@@ -1008,22 +992,18 @@ ea::vector<MinimapMarker> CollectOutpostMinimapMarkers(Scene* scene, const Level
         markers.push_back(base);
     }
 
-    if (scene)
+    if (auto* registry = WorldRegistry::Get(scene))
     {
-        ea::vector<Node*> outposts;
-        scene->GetChildrenWithComponent(outposts, Outpost::GetTypeStatic(), true);
-        for (Node* node : outposts)
+        for (Outpost* outpost : registry->GetOutposts())
         {
-            if (auto* outpost = node ? node->GetComponent<Outpost>() : nullptr)
+            if (outpost)
                 markers.push_back(outpost->GetMinimapMarker());
         }
 
-        ea::vector<Node*> lootDrops;
-        scene->GetChildrenWithComponent(lootDrops, CarriedLootDrop::GetTypeStatic(), true);
-        for (Node* node : lootDrops)
+        for (CarriedLootDrop* drop : registry->GetCarriedLootDrops())
         {
-            auto* drop = node ? node->GetComponent<CarriedLootDrop>() : nullptr;
-            if (!drop || drop->IsDone() || !node->IsEnabled())
+            Node* node = drop ? drop->GetNode() : nullptr;
+            if (!node || drop->IsDone() || !node->IsEnabled())
                 continue;
 
             MinimapMarker lm;

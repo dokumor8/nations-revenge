@@ -27,6 +27,7 @@
 #include "World/SceneHelpers.h"
 #include "World/Structure.h"
 #include "World/WorldQueries.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -50,6 +51,15 @@ HealingBeacon::HealingBeacon(Context* context)
 void HealingBeacon::RegisterObject(Context* context)
 {
     context->AddFactoryReflection<HealingBeacon>("Component/Nr/HealingBeacon");
+}
+
+void HealingBeacon::OnSceneSet(Scene* previousScene, Scene* scene)
+{
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterHealingBeacon(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterHealingBeacon(this);
 }
 
 void HealingBeacon::Start()
@@ -92,7 +102,8 @@ void HealingBeacon::Update(float timeStep)
 void HealingBeacon::PulseHeal()
 {
     Scene* scene = node_ ? node_->GetScene() : nullptr;
-    if (!scene)
+    auto* registry = WorldRegistry::Get(scene);
+    if (!registry)
         return;
 
     const Vector3 origin = node_->GetWorldPosition();
@@ -100,10 +111,9 @@ void HealingBeacon::PulseHeal()
     bool healedAnything = false;
 
     // 1. Heal player via Health::AddHealing (25 hp/s -> 12.5 per 0.5 s pulse).
-    ea::vector<Node*> players;
-    scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-    for (Node* playerNode : players)
+    for (PlayerController* player : registry->GetPlayers())
     {
+        Node* playerNode = player ? player->GetNode() : nullptr;
         if (!playerNode || (playerNode->GetWorldPosition() - origin).LengthSquared() > radiusSq)
             continue;
         if (auto* hp = playerNode->GetComponent<Health>())
@@ -117,12 +127,10 @@ void HealingBeacon::PulseHeal()
     }
 
     // 2. Heal nearby friendly AutoTurrets (40 hp/s -> 20 per 0.5 s pulse).
-    ea::vector<Node*> turrets;
-    scene->GetChildrenWithComponent(turrets, AutoTurret::GetTypeStatic(), true);
-    for (Node* turretNode : turrets)
+    for (AutoTurret* turret : registry->GetAutoTurrets())
     {
-        auto* turret = turretNode ? turretNode->GetComponent<AutoTurret>() : nullptr;
-        if (!turret || turret->GetFaction() != TurretFaction::Friendly || !turret->IsBuilt())
+        Node* turretNode = turret ? turret->GetNode() : nullptr;
+        if (!turretNode || turret->GetFaction() != TurretFaction::Friendly || !turret->IsBuilt())
             continue;
         if ((turretNode->GetWorldPosition() - origin).LengthSquared() > radiusSq)
             continue;
@@ -137,12 +145,10 @@ void HealingBeacon::PulseHeal()
     }
 
     // 3. Heal nearby friendly Structure generator (50 hp/s -> 25 per 0.5 s pulse).
-    ea::vector<Node*> structures;
-    scene->GetChildrenWithComponent(structures, Structure::GetTypeStatic(), true);
-    for (Node* structNode : structures)
+    for (Structure* structure : registry->GetStructures())
     {
-        auto* structure = structNode ? structNode->GetComponent<Structure>() : nullptr;
-        if (!structure || !structure->IsFriendly())
+        Node* structNode = structure ? structure->GetNode() : nullptr;
+        if (!structNode || !structure->IsFriendly())
             continue;
         if ((structNode->GetWorldPosition() - origin).LengthSquared() > radiusSq)
             continue;
@@ -198,14 +204,12 @@ Node* HealingBeacon::Deploy(Scene* scene, const Vector3& pos, Progression& prog,
         HealingBeacon::RegisterObject(ctx);
 
     // Enforce max 2 active beacons: despawn oldest if >= MaxActive.
-    ea::vector<Node*> existing;
-    scene->GetChildrenWithComponent(existing, HealingBeacon::GetTypeStatic(), true);
     ea::vector<HealingBeacon*> active;
-    for (Node* n : existing)
+    if (auto* registry = WorldRegistry::Get(scene))
     {
-        if (auto* b = n ? n->GetComponent<HealingBeacon>() : nullptr)
+        for (HealingBeacon* b : registry->GetHealingBeacons())
         {
-            if (b->IsAlive())
+            if (b && b->IsAlive())
                 active.push_back(b);
         }
     }

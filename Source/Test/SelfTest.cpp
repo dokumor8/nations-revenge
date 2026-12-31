@@ -872,8 +872,8 @@ void TestTransmissionGridAndRadar(Context* context, TestStats& stats)
     // Friendly AutoTurret grid rate degradation + minimap 250 m radar clamp.
     auto measureTurretShots = [&](float mult) -> int
     {
-        AutoTurret::SetGridRateMultiplier(mult);
         SharedPtr<Scene> tScene = CreateFlatScene(context);
+        AutoTurret::SetGridRateMultiplier(tScene, mult);
         auto tProg = MakeShared<Progression>(context);
         tProg->Reset();
         tProg->AddBankedCredits(500);
@@ -898,7 +898,6 @@ void TestTransmissionGridAndRadar(Context* context, TestStats& stats)
     };
     const int shotsFull = measureTurretShots(1.0f);
     const int shotsHalf = measureTurretShots(0.50f);
-    AutoTurret::SetGridRateMultiplier(1.0f);
 
     auto minimap = MakeShared<Minimap>(context);
     minimap->Start(scene, Vector3::ZERO, 1200.0f);

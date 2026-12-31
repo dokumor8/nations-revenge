@@ -22,6 +22,7 @@
 #include "Core/Tuning.h"
 #include "World/SceneHelpers.h"
 #include "World/WorldQueries.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -57,6 +58,15 @@ WeaponDrop::WeaponDrop(Context* context)
 void WeaponDrop::RegisterObject(Context* context)
 {
     context->AddFactoryReflection<WeaponDrop>("Component/Nr/WeaponDrop");
+}
+
+void WeaponDrop::OnSceneSet(Scene* previousScene, Scene* scene)
+{
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterWeaponDrop(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterWeaponDrop(this);
 }
 
 void WeaponDrop::SetDrop(const WeaponDesc& weapon, int ammo, bool requireArming)

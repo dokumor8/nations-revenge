@@ -29,6 +29,7 @@
 #include "World/Structure.h"
 #include "World/WeaponDrop.h"
 #include "World/WorldQueries.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -151,6 +152,15 @@ void Enemy::RegisterObject(Context* context)
     context->AddFactoryReflection<Enemy>("Component/Nr/Enemy");
 }
 
+void Enemy::OnSceneSet(Scene* previousScene, Scene* scene)
+{
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterEnemy(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterEnemy(this);
+}
+
 void Enemy::Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node* generator)
 {
     desc_ = desc;
@@ -254,14 +264,7 @@ void Enemy::Start()
     }
 
     // The player is the one node carrying a movement controller. Found once; enemies are not players.
-    Scene* scene = node_->GetScene();
-    if (scene)
-    {
-        ea::vector<Node*> players;
-        scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-        if (!players.empty())
-            player_ = players.front();
-    }
+    player_ = WorldRegistry::FindPlayerNode(node_->GetScene());
     playerHealth_ = player_ ? player_->GetComponent<Health>() : nullptr;
 }
 
@@ -629,38 +632,12 @@ Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
             return best;
     }
 
-    static WeakPtr<Scene> cachedScanScene;
-    static float cachedScanTime = -1.0f;
-    static unsigned cachedChildCount = 0;
-    static ea::vector<WeakPtr<Node>> cachedTurrets;
-    static ea::vector<WeakPtr<Node>> cachedBeacons;
+    auto* registry = WorldRegistry::Get(scene);
+    if (!registry)
+        return best;
 
-    const float sceneTime = scene->GetElapsedTime();
-    const unsigned childCount = scene->GetNumChildren(false);
-    if (cachedScanScene.Get() != scene || cachedChildCount != childCount
-        || sceneTime < cachedScanTime || (sceneTime - cachedScanTime) >= 0.10f)
+    for (AutoTurret* turret : registry->GetAutoTurrets())
     {
-        cachedScanScene = scene;
-        cachedScanTime = sceneTime;
-        cachedChildCount = childCount;
-        cachedTurrets.clear();
-        cachedBeacons.clear();
-
-        ea::vector<Node*> turrets;
-        scene->GetChildrenWithComponent(turrets, AutoTurret::GetTypeStatic(), false);
-        for (Node* tNode : turrets)
-            cachedTurrets.push_back(WeakPtr<Node>(tNode));
-
-        ea::vector<Node*> beacons;
-        scene->GetChildrenWithComponent(beacons, HealingBeacon::GetTypeStatic(), false);
-        for (Node* bNode : beacons)
-            cachedBeacons.push_back(WeakPtr<Node>(bNode));
-    }
-
-    for (const WeakPtr<Node>& tWeak : cachedTurrets)
-    {
-        Node* tNode = tWeak.Get();
-        auto* turret = tNode ? tNode->GetComponent<AutoTurret>() : nullptr;
         if (!turret || turret->GetFaction() != TurretFaction::Friendly
             || !turret->IsBuilt() || !turret->GetHealth())
             continue;
@@ -680,11 +657,10 @@ Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
         }
     }
 
-    for (const WeakPtr<Node>& bWeak : cachedBeacons)
+    for (HealingBeacon* beacon : registry->GetHealingBeacons())
     {
-        Node* bNode = bWeak.Get();
-        auto* beacon = bNode ? bNode->GetComponent<HealingBeacon>() : nullptr;
-        if (!beacon || !beacon->IsAlive())
+        Node* bNode = beacon ? beacon->GetNode() : nullptr;
+        if (!bNode || !beacon->IsAlive())
             continue;
 
         const Vector3 bAim = bNode->GetWorldPosition() + Vector3(0.0f, 1.2f, 0.0f);

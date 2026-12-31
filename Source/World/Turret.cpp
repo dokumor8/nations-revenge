@@ -18,6 +18,7 @@
 #include "Core/Tuning.h"
 #include "Ui/Minimap.h"
 #include "World/WorldQueries.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -57,6 +58,15 @@ Turret::Turret(Context* context)
 void Turret::RegisterObject(Context* context)
 {
     context->AddFactoryReflection<Turret>("Component/Nr/Turret");
+}
+
+void Turret::OnSceneSet(Scene* previousScene, Scene* scene)
+{
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterTurret(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterTurret(this);
 }
 
 void Turret::Setup(const TurretDesc& desc, MaterialLibrary& materials)

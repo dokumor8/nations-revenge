@@ -55,8 +55,8 @@ public:
     TurretFaction GetFaction() const { return faction_; }
 
     /// Transmission Station grid multiplier applied to friendly AutoTurret fire rates (1.0 / 0.75 / 0.50).
-    static void SetGridRateMultiplier(float mult);
-    static float GetGridRateMultiplier();
+    static void SetGridRateMultiplier(Scene* scene, float mult);
+    static float GetGridRateMultiplier(Scene* scene);
 
     bool InReach(const Vector3& eyePosition) const;
     bool IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const;
@@ -73,6 +73,9 @@ public:
     void ClearTurretHead();
 
     void FixedUpdate(float timeStep) override;
+
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
 
 private:
     void BuildSocketBase(bool hostile);

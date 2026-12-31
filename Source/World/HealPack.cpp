@@ -17,6 +17,7 @@
 #include "Core/Tuning.h"
 #include "World/SceneHelpers.h"
 #include "World/WorldQueries.h"
+#include "World/WorldRegistry.h"
 #include "Movement/PlayerController.h"
 
 namespace Nr
@@ -53,14 +54,7 @@ void HealPack::RegisterObject(Context* context)
 
 void HealPack::Start()
 {
-    Scene* scene = node_ ? node_->GetScene() : nullptr;
-    if (!scene)
-        return;
-
-    ea::vector<Node*> players;
-    scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-    if (!players.empty())
-        player_ = players.front();
+    player_ = WorldRegistry::FindPlayerNode(node_ ? node_->GetScene() : nullptr);
 }
 
 void HealPack::Update(float timeStep)

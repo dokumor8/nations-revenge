@@ -104,6 +104,9 @@ public:
 
     void Update(float timeStep) override;
 
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
+
 private:
     ea::string presetName_;
     bool locked_{};

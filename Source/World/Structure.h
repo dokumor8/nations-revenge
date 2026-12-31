@@ -72,6 +72,9 @@ public:
     /// World aim point for enemies targeting this structure (centre of collision bounds).
     Vector3 GetAimPosition() const;
 
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
+
 private:
     void Paint(Material* material);
 

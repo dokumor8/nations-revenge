@@ -8,6 +8,7 @@
 #include "Combat/CombatTuning.h"
 #include "Combat/Health.h"
 #include "Movement/PlayerController.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -70,12 +71,7 @@ WeaponDesc (*const weaponRoster[])() = {
 /// need a callback from whoever spawned the player.
 Node* FindPlayerNode(Scene* scene)
 {
-    if (!scene)
-        return nullptr;
-
-    ea::vector<Node*> players;
-    scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-    return players.empty() ? nullptr : players.front();
+    return WorldRegistry::FindPlayerNode(scene);
 }
 
 }
@@ -148,6 +144,15 @@ LoadoutStation::LoadoutStation(Context* context)
 void LoadoutStation::RegisterObject(Context* context)
 {
     context->AddFactoryReflection<LoadoutStation>("Component/Nr/LoadoutStation");
+}
+
+void LoadoutStation::OnSceneSet(Scene* previousScene, Scene* scene)
+{
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterLoadoutStation(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterLoadoutStation(this);
 }
 
 bool LoadoutStation::Contains(const Vector3& position) const

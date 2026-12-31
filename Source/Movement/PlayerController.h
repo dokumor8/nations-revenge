@@ -121,6 +121,9 @@ public:
     float GetPeakHeight() const { return peakHeight_; }
     void ResetMeasurements();
 
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
+
 private:
     /// One-time setup, driven from every entry point rather than trusting the engine's component
     /// start order. Movement silently doing nothing is the worst possible failure mode here.

@@ -14,6 +14,7 @@
 #include "World/Enemy.h"
 #include "World/LevelDesc.h"
 #include "World/Structure.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -152,15 +153,15 @@ void WaveDirector::TriggerDoomWave()
     }
 
     // Switch any live Boss in the scene to march straight down the central valley to Home Base A.
-    ea::vector<Node*> enemies;
-    scene_->GetChildrenWithComponent(enemies, Enemy::GetTypeStatic(), true);
-    for (Node* enemyNode : enemies)
+    if (auto* registry = WorldRegistry::Get(scene_))
     {
-        auto* enemy = enemyNode ? enemyNode->GetComponent<Enemy>() : nullptr;
-        if (enemy && enemy->IsAlive() && enemy->GetKind() == EnemyKind::Boss)
+        for (Enemy* enemy : registry->GetEnemies())
         {
-            enemy->SwitchToDoomMarch(bossRoute, generator_);
-            URHO3D_LOGINFO("Boss switched to Doom March ({} waypoints)", bossRoute.size());
+            if (enemy && enemy->IsAlive() && enemy->GetKind() == EnemyKind::Boss)
+            {
+                enemy->SwitchToDoomMarch(bossRoute, generator_);
+                URHO3D_LOGINFO("Boss switched to Doom March ({} waypoints)", bossRoute.size());
+            }
         }
     }
 
@@ -226,20 +227,18 @@ unsigned WaveDirector::ResolvePath(unsigned ordinal, const ea::string& from) con
 
 Node* WaveDirector::FindTransmissionStation(const ea::string& target) const
 {
-    if (!scene_ || target.empty())
+    auto* registry = WorldRegistry::Get(scene_);
+    if (!registry || target.empty())
         return nullptr;
 
     const ea::string key = NormalizeTargetKey(target);
-    ea::vector<Node*> structures;
-    scene_->GetChildrenWithComponent(structures, Structure::GetTypeStatic(), true);
-
     Node* sideFallback = nullptr;
     const float genX = generator_ ? generator_->GetWorldPosition().x_ : 0.0f;
 
-    for (Node* sNode : structures)
+    for (Structure* structure : registry->GetStructures())
     {
-        auto* structure = sNode ? sNode->GetComponent<Structure>() : nullptr;
-        if (!structure || structure->GetRole() != StructureRole::TransmissionStation)
+        Node* sNode = structure ? structure->GetNode() : nullptr;
+        if (!sNode || structure->GetRole() != StructureRole::TransmissionStation)
             continue;
 
         if (NormalizeTargetKey(sNode->GetName()) == key)
@@ -492,16 +491,13 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
 
 int WaveDirector::CountLiveEnemies() const
 {
-    if (!scene_)
+    auto* registry = WorldRegistry::Get(scene_);
+    if (!registry)
         return 0;
 
-    ea::vector<Node*> nodes;
-    scene_->GetChildrenWithComponent(nodes, Enemy::GetTypeStatic(), true);
-
     int count = 0;
-    for (Node* node : nodes)
+    for (Enemy* enemy : registry->GetEnemies())
     {
-        auto* enemy = node ? node->GetComponent<Enemy>() : nullptr;
         if (enemy && enemy->IsAlive())
             ++count;
     }
@@ -510,27 +506,24 @@ int WaveDirector::CountLiveEnemies() const
 
 void WaveDirector::ReportProgress() const
 {
-    if (!scene_)
+    auto* registry = WorldRegistry::Get(scene_);
+    if (!registry)
         return;
-
-    ea::vector<Node*> nodes;
-    scene_->GetChildrenWithComponent(nodes, Enemy::GetTypeStatic(), true);
 
     int alive = 0;
     int arrived = 0;
     float nearest = M_LARGE_VALUE;
     const Vector3 centre = generator_ ? generator_->GetWorldPosition() : Vector3::ZERO;
 
-    for (Node* node : nodes)
+    for (Enemy* enemy : registry->GetEnemies())
     {
-        auto* enemy = node ? node->GetComponent<Enemy>() : nullptr;
-        if (!enemy || !enemy->IsAlive())
+        if (!enemy || !enemy->IsAlive() || !enemy->GetNode())
             continue;
 
         ++alive;
         if (enemy->HasArrived())
             ++arrived;
-        nearest = Min(nearest, (node->GetWorldPosition() - centre).Length());
+        nearest = Min(nearest, (enemy->GetNode()->GetWorldPosition() - centre).Length());
     }
 
     URHO3D_LOGINFO("[waves] live {} arrived {} nearest {:.0f} m from the generator", alive, arrived,

@@ -68,6 +68,9 @@ public:
 
     static float SpeedMultiplierForTier(int tier);
 
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
+
 private:
     void BuildVisuals();
     void UpdateTierVisuals();

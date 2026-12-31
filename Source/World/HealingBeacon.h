@@ -55,6 +55,9 @@ public:
     float GetRemaining() const { return Max(0.0f, Duration - age_); }
     void ForceDespawn();
 
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
+
 private:
     void PulseHeal();
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);

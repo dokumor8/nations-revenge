@@ -59,6 +59,9 @@ public:
     void Start() override;
     void Update(float timeStep) override;
 
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
+
 private:
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
     void EmitEvent(const char* action, const ea::string& outpostNames);

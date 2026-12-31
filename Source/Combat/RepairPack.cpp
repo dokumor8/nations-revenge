@@ -9,6 +9,7 @@
 #include "World/AutoTurret.h"
 #include "World/HealingBeacon.h"
 #include "World/Structure.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -47,25 +48,19 @@ void RepairPack::Update(float timeStep)
 
 void RepairPack::HealNearby(float timeStep)
 {
-    Scene* scene = node_ ? node_->GetScene() : nullptr;
-    if (!scene)
+    auto* registry = WorldRegistry::Get(node_ ? node_->GetScene() : nullptr);
+    if (!registry)
         return;
-
-    ea::vector<Node*> nodes;
-    scene->GetChildrenWithComponent(nodes, Structure::GetTypeStatic(), true);
 
     const Vector3 origin = node_->GetWorldPosition();
     structuresInRange_ = 0;
 
-    for (Node* candidate : nodes)
+    for (Structure* structure : registry->GetStructures())
     {
-        if (!candidate)
+        Node* candidate = structure ? structure->GetNode() : nullptr;
+        if (!candidate || !structure->IsFriendly())
             continue;
         if ((candidate->GetWorldPosition() - origin).Length() > Radius)
-            continue;
-
-        auto* structure = candidate->GetComponent<Structure>();
-        if (!structure || !structure->IsFriendly())
             continue;
 
         ++structuresInRange_;
@@ -78,15 +73,12 @@ void RepairPack::HealNearby(float timeStep)
         }
     }
 
-    ea::vector<Node*> turretNodes;
-    scene->GetChildrenWithComponent(turretNodes, AutoTurret::GetTypeStatic(), true);
-    for (Node* candidate : turretNodes)
+    for (AutoTurret* turret : registry->GetAutoTurrets())
     {
-        if (!candidate || (candidate->GetWorldPosition() - origin).Length() > Radius)
+        Node* candidate = turret ? turret->GetNode() : nullptr;
+        if (!candidate || turret->GetFaction() != TurretFaction::Friendly || !turret->IsBuilt())
             continue;
-
-        auto* turret = candidate->GetComponent<AutoTurret>();
-        if (!turret || turret->GetFaction() != TurretFaction::Friendly || !turret->IsBuilt())
+        if ((candidate->GetWorldPosition() - origin).Length() > Radius)
             continue;
 
         ++structuresInRange_;
@@ -98,15 +90,12 @@ void RepairPack::HealNearby(float timeStep)
         }
     }
 
-    ea::vector<Node*> beaconNodes;
-    scene->GetChildrenWithComponent(beaconNodes, HealingBeacon::GetTypeStatic(), true);
-    for (Node* candidate : beaconNodes)
+    for (HealingBeacon* beacon : registry->GetHealingBeacons())
     {
-        if (!candidate || (candidate->GetWorldPosition() - origin).Length() > Radius)
+        Node* candidate = beacon ? beacon->GetNode() : nullptr;
+        if (!candidate || !beacon->IsAlive())
             continue;
-
-        auto* beacon = candidate->GetComponent<HealingBeacon>();
-        if (!beacon || !beacon->IsAlive())
+        if ((candidate->GetWorldPosition() - origin).Length() > Radius)
             continue;
 
         ++structuresInRange_;

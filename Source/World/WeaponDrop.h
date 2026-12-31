@@ -49,6 +49,9 @@ public:
     bool TryAutoRefill(Node* playerNode, ea::string& outMsg);
     bool TryInteract(Node* playerNode, ea::string& outMsg);
 
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
+
 private:
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
 

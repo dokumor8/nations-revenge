@@ -22,6 +22,7 @@
 #include "Movement/PlayerController.h"
 #include "World/Progression.h"
 #include "World/WorldQueries.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -65,15 +66,9 @@ void CreditPickup::SetPickup(int credits, Progression* progression, int sourceOu
 
 void CreditPickup::Start()
 {
-    Scene* scene = node_ ? node_->GetScene() : nullptr;
-    if (!scene)
-        return;
-
-    ea::vector<Node*> players;
-    scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-    if (!players.empty())
+    if (Node* playerNode = WorldRegistry::FindPlayerNode(node_ ? node_->GetScene() : nullptr))
     {
-        player_ = players.front();
+        player_ = playerNode;
         prevPlayerPos_ = PlayerBodyCentre(player_);
         hasPrevPlayerPos_ = true;
     }
@@ -96,16 +91,11 @@ void CreditPickup::Update(float timeStep)
 
     if (!player_)
     {
-        if (Scene* scene = node_->GetScene())
+        if (Node* playerNode = WorldRegistry::FindPlayerNode(node_->GetScene()))
         {
-            ea::vector<Node*> players;
-            scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-            if (!players.empty())
-            {
-                player_ = players.front();
-                prevPlayerPos_ = PlayerBodyCentre(player_);
-                hasPrevPlayerPos_ = true;
-            }
+            player_ = playerNode;
+            prevPlayerPos_ = PlayerBodyCentre(player_);
+            hasPrevPlayerPos_ = true;
         }
         if (!player_)
             return;

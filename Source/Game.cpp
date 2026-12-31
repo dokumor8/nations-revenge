@@ -62,6 +62,7 @@
 #include "World/Structure.h"
 #include "World/WaveDirector.h"
 #include "World/Turret.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -155,6 +156,7 @@ void Game::Start()
     EnsureRegistered<CreditPickup>(context_);
     EnsureRegistered<CarriedLootDrop>(context_);
     EnsureRegistered<Outpost>(context_);
+    EnsureRegistered<WorldRegistry>(context_);
 
     // Registered as subsystems so scene components (weapons, explosions, beacons, outposts, waves)
     // can resolve materials and audio effects without passing pointers down every factory.
@@ -224,6 +226,7 @@ void Game::StartLevel(const ea::string& levelPath)
     SetPaused(false);
 
     scene_ = MakeShared<Scene>(context_);
+    WorldRegistry::GetOrCreate(scene_);
     // The Octree is what the renderer queries for visible drawables.
     scene_->CreateComponent<Octree>();
     PhysicsWorld* physics = scene_->CreateComponent<PhysicsWorld>();
@@ -251,13 +254,13 @@ void Game::StartLevel(const ea::string& levelPath)
 
     // The generator is the mission's critical structure. Looked up once, by the flag that marks it,
     // rather than by a name in the level file that could be edited out from under this.
-    ea::vector<Node*> structures;
-    scene_->GetChildrenWithComponent(structures, Structure::GetTypeStatic(), true);
-    for (Node* node : structures)
+    if (auto* registry = WorldRegistry::Get(scene_))
     {
-        auto* structure = node->GetComponent<Structure>();
-        if (structure && structure->IsCritical())
-            generator_ = structure;
+        for (Structure* structure : registry->GetStructures())
+        {
+            if (structure && structure->IsCritical())
+                generator_ = structure;
+        }
     }
     if (!generator_)
         URHO3D_LOGWARNING("Level has no critical structure: there is nothing to lose");
@@ -396,14 +399,8 @@ void Game::ReleaseLevel()
     boss_.Reset();
     strongholdCoreDead_ = false;
     bossDead_ = false;
-    turrets_.clear();
-    autoTurrets_.clear();
-    launchPads_.clear();
-    cachedWeaponDrops_.clear();
-    weaponDropScanTimer_ = 0.0f;
-    AutoTurret::SetGridRateMultiplier(1.0f);
     transmissionNodes_.clear();
-    mountedTurret_ = nullptr;
+    mountedTurret_.Reset();
     turretZoomed_ = false;
     zoomToggled_ = false;
     playerDown_ = false;
@@ -744,28 +741,15 @@ void Game::UpdateInteractions(float timeStep)
     }
     else
     {
-        weaponDropScanTimer_ = Max(0.0f, weaponDropScanTimer_ - timeStep);
-        if (scene_)
+        auto* registry = WorldRegistry::Get(scene_);
+        const ea::vector<WeaponDrop*> weaponDrops = registry ? registry->GetWeaponDrops() : ea::vector<WeaponDrop*>{};
+        for (WeaponDrop* drop : weaponDrops)
         {
-            if (usePressed || weaponDropScanTimer_ <= 0.0f)
-            {
-                weaponDropScanTimer_ = 0.10f;
-                cachedWeaponDrops_.clear();
-                ea::vector<Node*> dropNodes;
-                scene_->GetChildrenWithComponent(dropNodes, WeaponDrop::GetTypeStatic(), true);
-                for (Node* node : dropNodes)
-                    cachedWeaponDrops_.push_back(WeakPtr<Node>(node));
-            }
-            for (const WeakPtr<Node>& weakNode : cachedWeaponDrops_)
-            {
-                Node* node = weakNode.Get();
-                auto* drop = node ? node->GetComponent<WeaponDrop>() : nullptr;
-                if (!drop)
-                    continue;
-                ea::string refillMsg;
-                if (drop->TryAutoRefill(player_->GetNode(), refillMsg) && !refillMsg.empty())
-                    Alert(refillMsg);
-            }
+            if (!drop)
+                continue;
+            ea::string refillMsg;
+            if (drop->TryAutoRefill(player_->GetNode(), refillMsg) && !refillMsg.empty())
+                Alert(refillMsg);
         }
 
         Vector3 eyePosition;
@@ -827,12 +811,15 @@ void Game::UpdateInteractions(float timeStep)
         if (!handledStation)
         {
             Turret* lookedTurret = nullptr;
-            for (Turret* turret : turrets_)
+            if (registry)
             {
-                if (turret && turret->InReach(eyePosition) && turret->IsLookedAt(eyePosition, eyeDirection))
+                for (Turret* turret : registry->GetTurrets())
                 {
-                    lookedTurret = turret;
-                    break;
+                    if (turret && turret->InReach(eyePosition) && turret->IsLookedAt(eyePosition, eyeDirection))
+                    {
+                        lookedTurret = turret;
+                        break;
+                    }
                 }
             }
 
@@ -847,13 +834,16 @@ void Game::UpdateInteractions(float timeStep)
             {
                 // Priority C: Physical AutoTurretSocket (friendly sockets only)
                 AutoTurret* lookedSocket = nullptr;
-                for (AutoTurret* socket : autoTurrets_)
+                if (registry)
                 {
-                    if (socket && socket->GetFaction() == TurretFaction::Friendly
-                        && socket->InReach(eyePosition) && socket->IsLookedAt(eyePosition, eyeDirection))
+                    for (AutoTurret* socket : registry->GetAutoTurrets())
                     {
-                        lookedSocket = socket;
-                        break;
+                        if (socket && socket->GetFaction() == TurretFaction::Friendly
+                            && socket->InReach(eyePosition) && socket->IsLookedAt(eyePosition, eyeDirection))
+                        {
+                            lookedSocket = socket;
+                            break;
+                        }
                     }
                 }
 
@@ -873,12 +863,15 @@ void Game::UpdateInteractions(float timeStep)
                 {
                     // Priority D: Upgradeable LaunchPad
                     LaunchPad* lookedPad = nullptr;
-                    for (LaunchPad* pad : launchPads_)
+                    if (registry)
                     {
-                        if (pad && pad->InReach(eyePosition) && pad->IsLookedAt(eyePosition, eyeDirection))
+                        for (LaunchPad* pad : registry->GetLaunchPads())
                         {
-                            lookedPad = pad;
-                            break;
+                            if (pad && pad->InReach(eyePosition) && pad->IsLookedAt(eyePosition, eyeDirection))
+                            {
+                                lookedPad = pad;
+                                break;
+                            }
                         }
                     }
 
@@ -903,11 +896,10 @@ void Game::UpdateInteractions(float timeStep)
                         float bestNonFullDistSq = M_LARGE_VALUE;
                         WeaponDrop* bestFullFallback = nullptr;
                         float bestFullDistSq = M_LARGE_VALUE;
-                        for (const WeakPtr<Node>& weakNode : cachedWeaponDrops_)
+                        for (WeaponDrop* drop : weaponDrops)
                         {
-                            Node* node = weakNode.Get();
-                            auto* drop = node ? node->GetComponent<WeaponDrop>() : nullptr;
-                            if (!drop || !drop->InReach(eyePosition) || !drop->IsLookedAt(eyePosition, eyeDirection))
+                            Node* node = drop ? drop->GetNode() : nullptr;
+                            if (!node || !drop->InReach(eyePosition) || !drop->IsLookedAt(eyePosition, eyeDirection))
                                 continue;
 
                             bool isMatchingHeld = false;
@@ -1199,6 +1191,7 @@ void Game::UpdateAbilities(float timeStep, bool tookDamage)
 
 void Game::CreateTurrets()
 {
+    unsigned count = 0;
     for (const TurretDesc& desc : level_.turrets_)
     {
         Node* node = scene_->CreateChild("Turret");
@@ -1209,11 +1202,11 @@ void Game::CreateTurrets()
             continue;
 
         turret->Setup(desc, *materials_);
-        turrets_.push_back(turret);
+        ++count;
     }
 
-    if (!turrets_.empty())
-        URHO3D_LOGINFO("{} gun emplacements ready (E to climb in)", turrets_.size());
+    if (count > 0)
+        URHO3D_LOGINFO("{} gun emplacements ready (E to climb in)", count);
 }
 
 void Game::CreateAutoTurretSockets()
@@ -1221,16 +1214,16 @@ void Game::CreateAutoTurretSockets()
     if (!scene_)
         return;
 
+    unsigned count = 0;
     for (const TurretSocketDesc& desc : level_.turretSockets_)
     {
         Node* node = CreateAutoTurretSocket(scene_, desc, materials_.Get());
-        if (auto* turret = node ? node->GetComponent<AutoTurret>() : nullptr)
-            autoTurrets_.push_back(turret);
+        if (node && node->GetComponent<AutoTurret>())
+            ++count;
     }
 
-    if (!autoTurrets_.empty())
-        URHO3D_LOGINFO("{} auto-turret sockets ready (E to build/upgrade, T to cycle kit)",
-            autoTurrets_.size());
+    if (count > 0)
+        URHO3D_LOGINFO("{} auto-turret sockets ready (E to build/upgrade, T to cycle kit)", count);
 }
 
 void Game::CreateLaunchPads()
@@ -1238,21 +1231,22 @@ void Game::CreateLaunchPads()
     if (!scene_)
         return;
 
+    unsigned count = 0;
     for (const LaunchPadDesc& desc : level_.launchPads_)
     {
         Node* node = CreateLaunchPad(scene_, desc, materials_.Get());
-        if (auto* pad = node ? node->GetComponent<LaunchPad>() : nullptr)
-            launchPads_.push_back(pad);
+        if (node && node->GetComponent<LaunchPad>())
+            ++count;
     }
 
-    if (!launchPads_.empty())
-        URHO3D_LOGINFO("{} launch pads ready (step/ski to launch, E to upgrade)", launchPads_.size());
+    if (count > 0)
+        URHO3D_LOGINFO("{} launch pads ready (step/ski to launch, E to upgrade)", count);
 }
 
 void Game::CreateTransmissionStations()
 {
     transmissionNodes_.clear();
-    AutoTurret::SetGridRateMultiplier(1.0f);
+    AutoTurret::SetGridRateMultiplier(scene_, 1.0f);
     if (!scene_ || level_.transmissionStations_.empty())
         return;
 
@@ -1276,7 +1270,7 @@ void Game::UpdateTransmissionGrid(const ea::string& justDestroyedName)
 
     if (transmissionNodes_.empty())
     {
-        AutoTurret::SetGridRateMultiplier(1.0f);
+        AutoTurret::SetGridRateMultiplier(scene_, 1.0f);
         if (minimap_)
             minimap_->SetRadarLimited(false, baseCenter, 250.0f);
         return;
@@ -1311,7 +1305,7 @@ void Game::UpdateTransmissionGrid(const ea::string& justDestroyedName)
             Alert("ALL TRANSMISSION STATIONS LOST! Auto-Turrets at 50% & long-range radar offline!");
     }
 
-    AutoTurret::SetGridRateMultiplier(mult);
+    AutoTurret::SetGridRateMultiplier(scene_, mult);
     if (minimap_)
         minimap_->SetRadarLimited(radarLimited, baseCenter, 250.0f);
 }
@@ -1559,20 +1553,21 @@ void Game::UpdateEnemyBars()
         }
     }
 
-    ea::vector<Node*> nodes;
-    scene_->GetChildrenWithComponent(nodes, Enemy::GetTypeStatic(), true);
-    for (Node* node : nodes)
+    if (auto* registry = WorldRegistry::Get(scene_))
     {
-        auto* enemy = node ? node->GetComponent<Enemy>() : nullptr;
-        if (!enemy || !enemy->IsAlive())
-            continue;
-        if (enemy != aimed && enemy->GetDamageFlash() <= 0.0f)
-            continue;
+        for (Enemy* enemy : registry->GetEnemies())
+        {
+            Node* node = enemy ? enemy->GetNode() : nullptr;
+            if (!node || !enemy->IsAlive())
+                continue;
+            if (enemy != aimed && enemy->GetDamageFlash() <= 0.0f)
+                continue;
 
-        EnemyBarInput input;
-        input.anchor_ = node->GetWorldPosition() + Vector3(0.0f, enemy->GetHeight() + 0.35f, 0.0f);
-        input.fraction_ = enemy->GetHealthFraction();
-        bars.push_back(input);
+            EnemyBarInput input;
+            input.anchor_ = node->GetWorldPosition() + Vector3(0.0f, enemy->GetHeight() + 0.35f, 0.0f);
+            input.fraction_ = enemy->GetHealthFraction();
+            bars.push_back(input);
+        }
     }
 
     enemyBars_->Refresh(camera, bars);
@@ -1581,18 +1576,14 @@ void Game::UpdateEnemyBars()
 void Game::CollectStationCandidates(ea::vector<StationCandidate>& candidates)
 {
     candidates.clear();
+    auto* registry = WorldRegistry::Get(scene_);
+    if (!registry)
+        return;
 
-    // Walked rather than cached: this only runs while the menu is shut, a scan of one scene's nodes is
-    // nothing next to a physics step, and a cached list would have to be invalidated with the level.
-    ea::vector<Node*> stationNodes;
-    scene_->GetChildrenWithComponent(stationNodes, LoadoutStation::GetTypeStatic(), true);
-
-    for (Node* node : stationNodes)
+    for (LoadoutStation* station : registry->GetLoadoutStations())
     {
-        auto* station = node->GetComponent<LoadoutStation>();
-        // The station's own Update has already decided who is standing in it, and the menu adds the
-        // other half of the rule — that the player is actually looking at it.
-        if (!station || !station->IsPlayerInRange())
+        Node* node = station ? station->GetNode() : nullptr;
+        if (!node || !station->IsPlayerInRange())
             continue;
 
         StationCandidate candidate;
@@ -2197,32 +2188,32 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
             status.fraction_ = status.alive_ ? tx->GetFraction() : 0.0f;
             progState.transmissionStations_.push_back(status);
         }
-        if (scene_ && !level_.outposts_.empty())
+        if (!level_.outposts_.empty())
         {
             const Vector3 playerPos = player_->GetPosition();
-            outpostScanBuf_.clear();
-            scene_->GetChildrenWithComponent(outpostScanBuf_, Outpost::GetTypeStatic(), true);
-            for (Node* opNode : outpostScanBuf_)
+            if (auto* registry = WorldRegistry::Get(scene_))
             {
-                auto* outpost = opNode ? opNode->GetComponent<Outpost>() : nullptr;
-                if (!outpost || outpost->IsInnerCleared())
-                    continue;
-                bool inZone = false;
-                float progress = 0.0f;
-                bool contested = false;
-                bool losing = false;
-                int defenders = 0;
-                ea::string name;
-                if (outpost->GetCaptureHudInfo(playerPos, inZone, progress, contested, losing, defenders, name))
+                for (Outpost* outpost : registry->GetOutposts())
                 {
-                    progState.captureVisible_ = true;
-                    progState.captureInZone_ = inZone;
-                    progState.captureProgress_ = progress;
-                    progState.captureContested_ = contested;
-                    progState.captureLosing_ = losing;
-                    progState.captureDefenders_ = defenders;
-                    progState.captureOutpostName_ = name;
-                    break;
+                    if (!outpost || outpost->IsInnerCleared())
+                        continue;
+                    bool inZone = false;
+                    float progress = 0.0f;
+                    bool contested = false;
+                    bool losing = false;
+                    int defenders = 0;
+                    ea::string name;
+                    if (outpost->GetCaptureHudInfo(playerPos, inZone, progress, contested, losing, defenders, name))
+                    {
+                        progState.captureVisible_ = true;
+                        progState.captureInZone_ = inZone;
+                        progState.captureProgress_ = progress;
+                        progState.captureContested_ = contested;
+                        progState.captureLosing_ = losing;
+                        progState.captureDefenders_ = defenders;
+                        progState.captureOutpostName_ = name;
+                        break;
+                    }
                 }
             }
         }
@@ -2257,14 +2248,12 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
             if (player_)
                 minimap_->UpdateMarker(player_->GetPosition(), player_->GetYaw());
             minimapEnemyDots_.clear();
-            if (scene_)
+            if (auto* registry = WorldRegistry::Get(scene_))
             {
-                enemyScanBuf_.clear();
-                scene_->GetChildrenWithComponent(enemyScanBuf_, Enemy::GetTypeStatic(), true);
-                for (Node* eNode : enemyScanBuf_)
+                for (Enemy* enemy : registry->GetEnemies())
                 {
-                    auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
-                    if (!enemy || !enemy->IsAlive())
+                    Node* eNode = enemy ? enemy->GetNode() : nullptr;
+                    if (!eNode || !enemy->IsAlive())
                         continue;
                     minimapEnemyDots_.push_back(EnemyMinimapDot{
                         eNode->GetWorldPosition(),
@@ -2730,16 +2719,14 @@ void Game::UpdateAlerts(float timeStep)
     courtyardAlertTimer_ = Max(0.0f, courtyardAlertTimer_ - timeStep);
     baseAlertTimer_ = Max(0.0f, baseAlertTimer_ - timeStep);
 
-    if (!scene_ || !level_.hasBaseZone_)
+    auto* registry = WorldRegistry::Get(scene_);
+    if (!registry || !level_.hasBaseZone_)
         return;
 
-    ea::vector<Node*> nodes;
-    scene_->GetChildrenWithComponent(nodes, Enemy::GetTypeStatic(), true);
-
-    for (Node* node : nodes)
+    for (Enemy* enemy : registry->GetEnemies())
     {
-        auto* enemy = node ? node->GetComponent<Enemy>() : nullptr;
-        if (!enemy || !enemy->IsAlive())
+        Node* node = enemy ? enemy->GetNode() : nullptr;
+        if (!node || !enemy->IsAlive())
             continue;
 
         // Only a step inward is news. An enemy that stays in the courtyard is not a new arrival, and

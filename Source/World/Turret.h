@@ -58,6 +58,9 @@ public:
     float GetYaw() const { return yaw_; }
     float GetPitch() const { return pitch_; }
 
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
+
 private:
     void UpdateAim();
 

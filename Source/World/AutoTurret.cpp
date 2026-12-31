@@ -26,6 +26,7 @@
 #include "World/HealingBeacon.h"
 #include "World/SceneHelpers.h"
 #include "World/WorldQueries.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -41,8 +42,6 @@ constexpr float SocketMountHeight = 0.55f;
 constexpr float MuzzleHeight = 0.72f;
 constexpr float MuzzleForwardOffset = 1.55f;
 constexpr float EnemyTurretHealth = 320.0f;
-
-float g_gridRateMultiplier = 1.0f;
 
 float BaseHealthForKind(TurretKind kind)
 {
@@ -134,14 +133,25 @@ void AutoTurret::RegisterObject(Context* context)
     context->AddFactoryReflection<AutoTurret>("Component/Nr/AutoTurret");
 }
 
-void AutoTurret::SetGridRateMultiplier(float mult)
+void AutoTurret::OnSceneSet(Scene* previousScene, Scene* scene)
 {
-    g_gridRateMultiplier = Clamp(mult, 0.1f, 2.0f);
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterAutoTurret(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterAutoTurret(this);
 }
 
-float AutoTurret::GetGridRateMultiplier()
+void AutoTurret::SetGridRateMultiplier(Scene* scene, float mult)
 {
-    return g_gridRateMultiplier;
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->SetGridRateMultiplier(mult);
+}
+
+float AutoTurret::GetGridRateMultiplier(Scene* scene)
+{
+    auto* reg = WorldRegistry::Get(scene);
+    return reg ? reg->GetGridRateMultiplier() : 1.0f;
 }
 
 void AutoTurret::BuildSocketBase(bool hostile)
@@ -523,15 +533,17 @@ Node* AutoTurret::FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) c
     float bestDistSq = maxRange * maxRange;
     Node* bestTarget = nullptr;
 
+    auto* registry = WorldRegistry::Get(scene);
+    if (!registry)
+        return nullptr;
+
     if (faction_ == TurretFaction::Enemy)
     {
-        ea::vector<Node*> players;
-        scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-        for (Node* pNode : players)
+        for (PlayerController* pc : registry->GetPlayers())
         {
-            auto* pc = pNode ? pNode->GetComponent<PlayerController>() : nullptr;
+            Node* pNode = pc ? pc->GetNode() : nullptr;
             auto* hp = pNode ? pNode->GetComponent<Health>() : nullptr;
-            if (!pc || (hp && !hp->IsAlive()))
+            if (!pNode || (hp && !hp->IsAlive()))
                 continue;
 
             const Vector3 aimPoint = pNode->GetWorldPosition() +
@@ -549,12 +561,10 @@ Node* AutoTurret::FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) c
             outTargetVelocity = pc->GetMeasuredVelocity();
         }
 
-        ea::vector<Node*> beacons;
-        scene->GetChildrenWithComponent(beacons, HealingBeacon::GetTypeStatic(), true);
-        for (Node* bNode : beacons)
+        for (HealingBeacon* beacon : registry->GetHealingBeacons())
         {
-            auto* beacon = bNode ? bNode->GetComponent<HealingBeacon>() : nullptr;
-            if (!beacon || !beacon->IsAlive())
+            Node* bNode = beacon ? beacon->GetNode() : nullptr;
+            if (!bNode || !beacon->IsAlive())
                 continue;
 
             const Vector3 aimPoint = bNode->GetWorldPosition() + Vector3(0.0f, 1.2f, 0.0f);
@@ -574,29 +584,10 @@ Node* AutoTurret::FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) c
         return bestTarget;
     }
 
-    static WeakPtr<Scene> cachedTurretEnemyScene;
-    static float cachedTurretEnemyTime = -1.0f;
-    static ea::vector<WeakPtr<Node>> cachedTurretEnemies;
-
-    const float sceneTime = scene->GetElapsedTime();
-    if (cachedTurretEnemyScene.Get() != scene
-        || sceneTime < cachedTurretEnemyTime || (sceneTime - cachedTurretEnemyTime) >= 0.10f)
+    for (Enemy* enemy : registry->GetEnemies())
     {
-        cachedTurretEnemyScene = scene;
-        cachedTurretEnemyTime = sceneTime;
-        cachedTurretEnemies.clear();
-
-        ea::vector<Node*> enemies;
-        scene->GetChildrenWithComponent(enemies, Enemy::GetTypeStatic(), true);
-        for (Node* eNode : enemies)
-            cachedTurretEnemies.push_back(WeakPtr<Node>(eNode));
-    }
-
-    for (const WeakPtr<Node>& eWeak : cachedTurretEnemies)
-    {
-        Node* enemyNode = eWeak.Get();
-        auto* enemy = enemyNode ? enemyNode->GetComponent<Enemy>() : nullptr;
-        if (!enemy || !enemy->IsAlive())
+        Node* enemyNode = enemy ? enemy->GetNode() : nullptr;
+        if (!enemyNode || !enemy->IsAlive())
             continue;
 
         const Vector3 aimPoint = enemyNode->GetWorldPosition() +
@@ -693,7 +684,9 @@ void AutoTurret::FixedUpdate(float timeStep)
 
     if (weapon_)
     {
-        const float rateMult = (faction_ == TurretFaction::Friendly) ? g_gridRateMultiplier : 1.0f;
+        const float rateMult = (faction_ == TurretFaction::Friendly)
+            ? GetGridRateMultiplier(node_ ? node_->GetScene() : nullptr)
+            : 1.0f;
         weapon_->Update(timeStep * rateMult);
     }
 

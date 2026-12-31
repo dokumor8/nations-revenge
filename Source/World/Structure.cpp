@@ -14,6 +14,7 @@
 #include "Combat/Health.h"
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -46,6 +47,15 @@ Structure::Structure(Context* context)
 void Structure::RegisterObject(Context* context)
 {
     context->AddFactoryReflection<Structure>("Component/Nr/Structure");
+}
+
+void Structure::OnSceneSet(Scene* previousScene, Scene* scene)
+{
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterStructure(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterStructure(this);
 }
 
 Health* Structure::GetHealth() const

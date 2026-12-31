@@ -17,6 +17,7 @@ constexpr float GroundProbeOffset = 0.3f;
 #include "Combat/Knockback.h"
 #include "Core/CollisionLayers.h"
 #include "Loadout/Loadout.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -30,6 +31,15 @@ PlayerController::PlayerController(Context* context)
 void PlayerController::RegisterObject(Context* context)
 {
     context->AddFactoryReflection<PlayerController>("Component/Nr/PlayerController");
+}
+
+void PlayerController::OnSceneSet(Scene* previousScene, Scene* scene)
+{
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterPlayer(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterPlayer(this);
 }
 
 void PlayerController::Start()

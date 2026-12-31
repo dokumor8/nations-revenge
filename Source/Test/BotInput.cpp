@@ -19,6 +19,7 @@
 #include "World/Enemy.h"
 #include "World/Progression.h"
 #include "World/Structure.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -140,14 +141,14 @@ InputState BotInputSource::SampleImpl(float timeStep)
     auto* physics = scene_->GetComponent<PhysicsWorld>();
     const Vector3 guardPoint = generator_ ? generator_->GetNode()->GetWorldPosition() : baseCenter_;
 
+    auto* registry = WorldRegistry::Get(scene_);
+
     // Collect alive outer Transmission Stations so the bot defends and repairs the full triangle.
     ea::vector<Structure*> aliveTxStations;
+    if (registry)
     {
-        ea::vector<Node*> structNodes;
-        scene_->GetChildrenWithComponent(structNodes, Structure::GetTypeStatic(), true);
-        for (Node* sNode : structNodes)
+        for (Structure* st : registry->GetStructures())
         {
-            auto* st = sNode ? sNode->GetComponent<Structure>() : nullptr;
             if (st && st->GetRole() == StructureRole::TransmissionStation
                 && st->GetHealth() && st->GetHealth()->IsAlive())
             {
@@ -348,9 +349,8 @@ InputState BotInputSource::SampleImpl(float timeStep)
         return (rawTarget - pos).Length();
     };
 
-    // Collect alive enemy nodes once so repair-run self-defense and target selection share the scan.
-    ea::vector<Node*> enemyNodes;
-    scene_->GetChildrenWithComponent(enemyNodes, Enemy::GetTypeStatic(), true);
+    // Collect alive enemies once so repair-run self-defense and target selection share the snapshot.
+    const ea::vector<Enemy*> enemies = registry ? registry->GetEnemies() : ea::vector<Enemy*>{};
 
     // 1. Trigger RepairPack when generator (< 0.90) or an alive Transmission Station (< 0.50) is hurt
     //    and pack is ready (fight nearby threats while moving back to repair).
@@ -389,10 +389,10 @@ InputState BotInputSource::SampleImpl(float timeStep)
                 Node* closeThreat = nullptr;
                 Vector3 closeAim;
                 float closeDist = 45.0f;
-                for (Node* eNode : enemyNodes)
+                for (Enemy* enemy : enemies)
                 {
-                    auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
-                    if (!enemy || !enemy->IsAlive())
+                    Node* eNode = enemy ? enemy->GetNode() : nullptr;
+                    if (!eNode || !enemy->IsAlive())
                         continue;
                     const float d = (eNode->GetWorldPosition() - pos).Length();
                     if (d >= closeDist)
@@ -427,16 +427,14 @@ InputState BotInputSource::SampleImpl(float timeStep)
     const bool allDry = (!w0 || w0->IsEmpty()) && (!w1 || w1->IsEmpty());
     const bool needsHeal = health_ && health_->GetFraction() < 0.58f
         && (health_->GetCurrent() + health_->GetHealingPool()) < health_->GetMax() * 0.80f;
-    if (allDry || needsHeal)
+    if ((allDry || needsHeal) && registry)
     {
-        ea::vector<Node*> stations;
-        scene_->GetChildrenWithComponent(stations, LoadoutStation::GetTypeStatic(), true);
         Node* bestStation = nullptr;
         float bestDist = M_LARGE_VALUE;
-        for (Node* sNode : stations)
+        for (LoadoutStation* st : registry->GetLoadoutStations())
         {
-            auto* st = sNode ? sNode->GetComponent<LoadoutStation>() : nullptr;
-            if (!st || st->IsLocked())
+            Node* sNode = st ? st->GetNode() : nullptr;
+            if (!sNode || st->IsLocked())
                 continue;
             const float d = (sNode->GetWorldPosition() - pos).Length();
             if (d < bestDist)
@@ -476,10 +474,10 @@ InputState BotInputSource::SampleImpl(float timeStep)
     Node* targetNode = nullptr;
     float bestScore = M_LARGE_VALUE;
     float nearestEnemyToBase = M_LARGE_VALUE;
-    for (Node* eNode : enemyNodes)
+    for (Enemy* enemy : enemies)
     {
-        auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
-        if (!enemy || !enemy->IsAlive())
+        Node* eNode = enemy ? enemy->GetNode() : nullptr;
+        if (!eNode || !enemy->IsAlive())
             continue;
         float toBaseObj = (eNode->GetWorldPosition() - guardPoint).Length();
         for (Structure* tx : aliveTxStations)
@@ -503,7 +501,7 @@ InputState BotInputSource::SampleImpl(float timeStep)
 
     // 4b. When no enemy is close to the base and we have Credits, auto-bank carried Credits
     //     and build/upgrade an AutoTurret socket.
-    if (progression_ && (!targetNode || nearestEnemyToBase > 40.0f))
+    if (progression_ && registry && (!targetNode || nearestEnemyToBase > 40.0f))
     {
         if (progression_->GetCarriedCredits() >= 150
             && (Abs(pos.x_ - baseCenter_.x_) > 85.0f || Abs(pos.z_ - baseCenter_.z_) > 75.0f))
@@ -513,15 +511,13 @@ InputState BotInputSource::SampleImpl(float timeStep)
             return state;
         }
 
-        ea::vector<Node*> socketNodes;
-        scene_->GetChildrenWithComponent(socketNodes, AutoTurret::GetTypeStatic(), true);
         AutoTurret* bestSocket = nullptr;
         float bestSocketScore = M_LARGE_VALUE;
         float bestSocketDist = M_LARGE_VALUE;
-        for (Node* sNode : socketNodes)
+        for (AutoTurret* turret : registry->GetAutoTurrets())
         {
-            auto* turret = sNode ? sNode->GetComponent<AutoTurret>() : nullptr;
-            if (!turret || turret->GetFaction() != TurretFaction::Friendly)
+            Node* sNode = turret ? turret->GetNode() : nullptr;
+            if (!sNode || turret->GetFaction() != TurretFaction::Friendly)
                 continue;
             const bool canBuild = !turret->IsBuilt()
                 && progression_->IsUnlocked(Progression::BlueprintForTurret(progression_->GetSelectedTurret()))
@@ -573,16 +569,14 @@ InputState BotInputSource::SampleImpl(float timeStep)
             && ((w0 && w0->GetMaxAmmo() > 0 && w0->GetAmmo() * 2 < w0->GetMaxAmmo())
                 || (w1 && w1->GetMaxAmmo() > 0 && w1->GetAmmo() * 2 < w1->GetMaxAmmo())))
         || (w0 && w0->IsEmpty() && (!targetNode || nearestEnemyToBase > 25.0f));
-    if (needsWaveResupply)
+    if (needsWaveResupply && registry)
     {
-        ea::vector<Node*> stations;
-        scene_->GetChildrenWithComponent(stations, LoadoutStation::GetTypeStatic(), true);
         Node* bestStation = nullptr;
         float bestDist = M_LARGE_VALUE;
-        for (Node* sNode : stations)
+        for (LoadoutStation* st : registry->GetLoadoutStations())
         {
-            auto* st = sNode ? sNode->GetComponent<LoadoutStation>() : nullptr;
-            if (!st || st->IsLocked())
+            Node* sNode = st ? st->GetNode() : nullptr;
+            if (!sNode || st->IsLocked())
                 continue;
             const float d = (sNode->GetWorldPosition() - pos).Length();
             if (d < bestDist)

@@ -315,11 +315,8 @@ private:
         bool destroyedAnnounced_{false};
     };
     ea::vector<TransmissionNodeEntry> transmissionNodes_;
-    /// The level's gun emplacements, and the one the player is sitting in.
-    ea::vector<Turret*> turrets_;
-    ea::vector<AutoTurret*> autoTurrets_;
-    ea::vector<LaunchPad*> launchPads_;
-    Turret* mountedTurret_{};
+    /// The gun emplacement the player is currently sitting in, if any.
+    WeakPtr<Turret> mountedTurret_;
     /// Zoom state while mounted, and how long the mouse button has disagreed with it.
     bool turretZoomed_{};
     bool zoomToggled_{};
@@ -410,10 +407,6 @@ private:
     unsigned cachedProjectileCount_{};
     unsigned cachedPickupCount_{};
     ea::vector<Node*> perfScanNodes_;
-    ea::vector<Node*> outpostScanBuf_;
-    ea::vector<Node*> enemyScanBuf_;
-    ea::vector<WeakPtr<Node>> cachedWeaponDrops_;
-    float weaponDropScanTimer_{0.0f};
     ea::vector<EnemyMinimapDot> minimapEnemyDots_;
     bool perfLogged_{};
 };

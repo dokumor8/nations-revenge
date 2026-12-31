@@ -23,6 +23,7 @@
 #include "Core/MaterialLibrary.h"
 #include "Movement/PlayerController.h"
 #include "World/WorldQueries.h"
+#include "World/WorldRegistry.h"
 
 namespace Nr
 {
@@ -60,6 +61,15 @@ LaunchPad::LaunchPad(Context* context)
 void LaunchPad::RegisterObject(Context* context)
 {
     context->AddFactoryReflection<LaunchPad>("Component/Nr/LaunchPad");
+}
+
+void LaunchPad::OnSceneSet(Scene* previousScene, Scene* scene)
+{
+    LogicComponent::OnSceneSet(previousScene, scene);
+    if (auto* reg = WorldRegistry::Get(previousScene))
+        reg->UnregisterLaunchPad(this);
+    if (auto* reg = WorldRegistry::GetOrCreate(scene))
+        reg->RegisterLaunchPad(this);
 }
 
 float LaunchPad::SpeedMultiplierForTier(int tier)
@@ -252,11 +262,7 @@ void LaunchPad::FixedUpdate(float timeStep)
         return;
 
     if (!player_ || player_->GetScene() != scene)
-    {
-        ea::vector<Node*> players;
-        scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
-        player_ = players.empty() ? nullptr : players.front();
-    }
+        player_ = WorldRegistry::FindPlayerNode(scene);
 
     if (!player_)
         return;

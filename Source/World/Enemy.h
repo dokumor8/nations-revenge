@@ -132,6 +132,9 @@ public:
     int GetZone() const { return zone_; }
     void SetZone(int zone) { zone_ = zone; }
 
+protected:
+    void OnSceneSet(Scene* previousScene, Scene* scene) override;
+
 private:
     enum class Phase
     {
