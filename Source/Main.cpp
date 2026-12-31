@@ -13,9 +13,7 @@
 #include <Urho3D/IO/Log.h>
 
 #include "Game.h"
-#include "Test/Iter3SelfTest.h"
-#include "Test/Iter4SelfTest.h"
-#include "Test/Iter5SelfTest.h"
+#include "Test/SelfTest.h"
 
 using namespace Urho3D;
 
@@ -86,17 +84,17 @@ public:
         parser.add_flag("--no-fog", noFog_,
             "Disable distance fog (for full-map overview screenshots)");
         parser.add_flag("--self-test", selfTest_,
-            "Run deterministic Iteration 3, 4 & 5 headless self-tests and exit");
+            "Run deterministic headless self-tests and exit");
+        parser.add_option("--self-test-filter", selfTestFilter_,
+            "Optional domain/name filter for --self-test (progression, combat, world, ui)");
     }
 
     void Start() override
     {
         if (selfTest_)
         {
-            const int rc3 = Nr::RunIter3SelfTests(context_);
-            const int rc4 = Nr::RunIter4SelfTests(context_);
-            const int rc5 = Nr::RunIter5SelfTests(context_);
-            if (rc3 == 0 && rc4 == 0 && rc5 == 0)
+            const int rc = Nr::RunSelfTests(context_, ea::string(selfTestFilter_.c_str()));
+            if (rc == 0)
             {
                 if (auto* engine = GetSubsystem<Engine>())
                     engine->Exit();
@@ -212,6 +210,7 @@ private:
     bool bot_{};
     bool noFog_{};
     bool selfTest_{};
+    std::string selfTestFilter_;
 
     SharedPtr<Nr::Game> game_;
 };

@@ -109,8 +109,9 @@ pending cap is drawn behind the health fill).
 
 ```bash
 Script/check.sh Source/Movement/PlayerController.cpp   # fast syntax check of one file
-./build/bin/NationsRevenge --headless --self-test      # deterministic Iteration 3, 4 & 5 self-tests
-python3 Script/verify_iter5.py                         # full Iteration 5 verification suite
+Script/test.py                                         # fast suite: level sanity + C++ self-tests + movement metrics
+Script/test.py --filter combat                         # run one C++ self-test domain (progression, combat, world, ui)
+Script/test.py --full                                  # fast suite + 360s headless bot/perf stress test
 Script/snapshots.sh                                    # capture visual regression PNGs (needs display)
 ```
 
