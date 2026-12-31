@@ -96,6 +96,7 @@ void PlayerController::CreateCamera()
     cameraNode_ = node_->CreateChild("Camera");
     cameraNode_->SetPosition(Vector3(0.0f, Tuning::PlayerEyeHeight, 0.0f));
     cameraNode_->CreateComponent<Camera>();
+    UpdateCamera();
 }
 
 void PlayerController::HandlePhysicsPostUpdate(StringHash eventType, VariantMap& eventData)
@@ -181,6 +182,12 @@ void PlayerController::SetTestVelocity(const Vector3& velocity)
 {
     horizontalVelocity_ = Vector3(velocity.x_, 0.0f, velocity.z_);
     SetVerticalVelocity(velocity.y_);
+}
+
+void PlayerController::SetThirdPerson(bool enabled)
+{
+    thirdPerson_ = enabled;
+    UpdateCamera();
 }
 
 void PlayerController::SetLook(float yaw, float pitch)

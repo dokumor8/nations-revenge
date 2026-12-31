@@ -56,7 +56,7 @@ public:
     /// Apply suit module multipliers on top of the active armour stats.
     void SetSuitBonuses(float energyMult, float regenMult);
     /// Float the camera behind the character instead of in its eyes.
-    void SetThirdPerson(bool enabled) { thirdPerson_ = enabled; }
+    void SetThirdPerson(bool enabled);
     bool IsThirdPerson() const { return thirdPerson_; }
     /// Scale mouse look sensitivity while zoomed (on-foot optics or mounted turret zoom).
     void SetZoomed(bool zoomed) { zoomed_ = zoomed; }

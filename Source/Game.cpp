@@ -418,6 +418,7 @@ void Game::ReleaseLevel()
 
     floatingCameraNode_.Reset();
     bodyNode_.Reset();
+    thirdPerson_ = false;
     scene_.Reset();
 
     viewportCreated_ = false;
@@ -2849,10 +2850,14 @@ void Game::ToggleThirdPerson()
         CreateBody();
 
     if (bodyNode_)
-        bodyNode_->SetEnabled(thirdPerson_);
+        bodyNode_->SetEnabledRecursive(thirdPerson_);
 
     if (player_)
         player_->SetThirdPerson(thirdPerson_);
+
+    if (viewModel_)
+        viewModel_->SetVisible(!thirdPerson_ && !mountedTurret_ && !playerDown_
+            && !(menu_ && menu_->IsOpen()) && !IsOnFootZoomed());
 
     URHO3D_LOGINFO("Camera: {}", thirdPerson_ ? "third person" : "first person");
 }

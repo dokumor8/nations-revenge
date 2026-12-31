@@ -8,7 +8,10 @@
 #include <Urho3D/Core/Context.h>
 #include <Urho3D/Core/Object.h>
 #include <Urho3D/Graphics/Octree.h>
+#include <Urho3D/Graphics/StaticModel.h>
 #include <Urho3D/Graphics/Terrain.h>
+#include <Urho3D/Input/Input.h>
+#include <Urho3D/Input/InputEvents.h>
 #include <Urho3D/Math/MathDefs.h>
 #include <Urho3D/Math/Vector2.h>
 #include <Urho3D/Math/Vector3.h>
@@ -18,6 +21,7 @@
 #include <Urho3D/Physics/RigidBody.h>
 #include <Urho3D/Scene/Node.h>
 #include <Urho3D/Scene/Scene.h>
+#include <Urho3D/Scene/SceneEvents.h>
 #include <Urho3D/UI/BorderImage.h>
 
 #include "Audio/SoundManager.h"
@@ -30,6 +34,7 @@
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
 #include "Core/Tuning.h"
+#include "Game.h"
 #include "Input/InputSource.h"
 #include "Loadout/Loadout.h"
 #include "Movement/PlayerController.h"
@@ -723,6 +728,166 @@ void TestIter4ArmorClasses(Context* context, int& failures)
         failures);
 }
 
+class SceneNodeWatcher : public Object
+{
+    URHO3D_OBJECT(SceneNodeWatcher, Object);
+
+public:
+    explicit SceneNodeWatcher(Context* context)
+        : Object(context)
+    {
+        SubscribeToEvent(E_NODEADDED, URHO3D_HANDLER(SceneNodeWatcher, HandleNodeAdded));
+    }
+
+    Scene* GetScene() const { return scene_.Get(); }
+
+private:
+    void HandleNodeAdded(StringHash, VariantMap& eventData)
+    {
+        using namespace NodeAdded;
+        if (auto* s = static_cast<Scene*>(eventData[P_SCENE].GetPtr()))
+            scene_ = s;
+    }
+
+    WeakPtr<Scene> scene_;
+};
+
+void TestIter4ThirdPersonToggle(Context* context, int& failures)
+{
+    SceneNodeWatcher watcher(context);
+
+    GameOptions opts;
+    opts.level_ = "Levels/_dev_sandbox.json";
+    opts.headless_ = true;
+    opts.startInMenu_ = false;
+
+    SharedPtr<Game> game = MakeShared<Game>(context, opts);
+    game->Start();
+
+    Scene* scene = watcher.GetScene();
+    Node* playerNode = scene ? scene->GetChild("Player", false) : nullptr;
+    if (scene)
+        StepScene(scene, 0.05f);
+
+    Node* camNode = playerNode ? playerNode->GetChild("Camera", false) : nullptr;
+    const bool readyOk = scene != nullptr && playerNode != nullptr && camNode != nullptr;
+    Check(readyOk, "Iter4_ThirdPersonSetup",
+        "Game::Start() in active headless gameplay creates Scene, Player, and Camera",
+        failures);
+    if (!readyOk)
+        return;
+
+    auto isFirstPersonEye = [](const Vector3& pos)
+    {
+        return Abs(pos.x_) < 0.01f
+            && Abs(pos.z_) < 0.01f
+            && Abs(pos.y_ - Tuning::PlayerEyeHeight) < 0.01f;
+    };
+
+    auto verifyBodyState = [](Node* player, bool expectEnabled)
+    {
+        Node* body = player ? player->GetChild("Body", false) : nullptr;
+        if (!body)
+            return !expectEnabled;
+
+        ea::vector<Node*> nodes;
+        body->GetChildren(nodes, true);
+        nodes.push_back(body);
+
+        int trunkCount = 0;
+        int capCount = 0;
+        int staticModelCount = 0;
+
+        for (Node* n : nodes)
+        {
+            if (!n)
+                return false;
+            if (n->GetName() == "BodyTrunk")
+                ++trunkCount;
+            else if (n->GetName() == "BodyCap")
+                ++capCount;
+
+            if (expectEnabled)
+            {
+                if (!n->IsEnabled())
+                    return false;
+            }
+            else
+            {
+                if (n->IsEnabled())
+                    return false;
+            }
+
+            for (const SharedPtr<Component>& comp : n->GetComponents())
+            {
+                if (comp && comp->GetType() == StaticModel::GetTypeStatic())
+                {
+                    ++staticModelCount;
+                    if (expectEnabled)
+                    {
+                        if (!comp->IsEnabled() || !comp->IsEnabledEffective())
+                            return false;
+                    }
+                    else
+                    {
+                        if (comp->IsEnabledEffective())
+                            return false;
+                    }
+                }
+            }
+        }
+
+        return trunkCount == 1 && capCount == 2 && staticModelCount == 3;
+    };
+
+    auto pressZ = [&]()
+    {
+        VariantMap keyData;
+        keyData[KeyDown::P_KEY] = KEY_Z;
+        keyData[KeyDown::P_SCANCODE] = SCANCODE_Z;
+        keyData[KeyDown::P_BUTTONS] = 0;
+        keyData[KeyDown::P_QUALIFIERS] = 0;
+        keyData[KeyDown::P_REPEAT] = false;
+        watcher.SendEvent(E_KEYDOWN, keyData);
+        StepScene(scene, 1.0f / 60.0f);
+    };
+
+    // a) Initial 1st-person state: Body absent or fully disabled, camera at eye position.
+    const bool initOk = verifyBodyState(playerNode, false) && isFirstPersonEye(camNode->GetPosition());
+    Check(initOk, "Iter4_ThirdPersonInitialFirstPerson",
+        "Initially in 1st person: Body absent/disabled and Camera at 1st-person eye",
+        failures);
+
+    // b) Press Z once -> 3rd person: Body + Trunk + both Caps + StaticModels enabled, camera behind player.
+    pressZ();
+    const bool third1Ok = playerNode->GetChild("Body", false) != nullptr
+        && verifyBodyState(playerNode, true)
+        && camNode->GetPosition().z_ < -0.5f;
+    Check(third1Ok, "Iter4_ThirdPersonToggleOn",
+        "Pressing Z enables Body, BodyTrunk, both BodyCaps, all StaticModels, and moves Camera behind player",
+        failures);
+
+    // c) Press Z second time -> 1st person: Body + children + StaticModels disabled, camera restored to eye.
+    pressZ();
+    const bool first1Ok = playerNode->GetChild("Body", false) != nullptr
+        && verifyBodyState(playerNode, false)
+        && isFirstPersonEye(camNode->GetPosition());
+    Check(first1Ok, "Iter4_ThirdPersonToggleOff",
+        "Pressing Z again disables Body, all child nodes, all StaticModels (IsEnabledEffective false), and restores Camera",
+        failures);
+
+    // d) Press Z twice more (3rd -> 1st second cycle) to confirm repeated toggles stay clean.
+    pressZ();
+    const bool third2Ok = verifyBodyState(playerNode, true)
+        && camNode->GetPosition().z_ < -0.5f;
+    pressZ();
+    const bool first2Ok = verifyBodyState(playerNode, false)
+        && isFirstPersonEye(camNode->GetPosition());
+    Check(third2Ok && first2Ok, "Iter4_ThirdPersonRepeatedToggle",
+        "Second Z toggle cycle (3rd -> 1st) keeps Body, StaticModels, and Camera consistent",
+        failures);
+}
+
 } // namespace
 
 int RunIter4SelfTests(Context* context)
@@ -735,6 +900,7 @@ int RunIter4SelfTests(Context* context)
     TestIter4TransmissionStationsAndGrid(context, failures);
     TestIter4OutpostTurretsAndFactions(context, failures);
     TestIter4ArmorClasses(context, failures);
+    TestIter4ThirdPersonToggle(context, failures);
 
     if (failures == 0)
         std::printf("[self-test] ALL ITERATION 4 SUITES PASSED\n");
