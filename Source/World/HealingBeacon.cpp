@@ -24,7 +24,9 @@
 #include "Ui/DebugOverlay.h"
 #include "World/AutoTurret.h"
 #include "World/Progression.h"
+#include "World/SceneHelpers.h"
 #include "World/Structure.h"
+#include "World/WorldQueries.h"
 
 namespace Nr
 {
@@ -220,15 +222,7 @@ Node* HealingBeacon::Deploy(Scene* scene, const Vector3& pos, Progression& prog,
     }
 
     // Snap placement onto ground.
-    Vector3 place = pos;
-    if (auto* physics = scene->GetComponent<PhysicsWorld>())
-    {
-        PhysicsRaycastResult result;
-        physics->RaycastSingle(result, Ray(pos + Vector3(0.0f, 3.0f, 0.0f), Vector3::DOWN),
-            60.0f, Layer::World);
-        if (result.body_)
-            place.y_ = result.position_.y_;
-    }
+    const Vector3 place = SnapToGround(scene, pos, 3.0f, 60.0f);
 
     auto* cache = ctx->GetSubsystem<ResourceCache>();
     auto* materials = ctx->GetSubsystem<MaterialLibrary>();
@@ -242,14 +236,8 @@ Node* HealingBeacon::Deploy(Scene* scene, const Vector3& pos, Progression& prog,
     if (mesh)
     {
         model->SetModel(mesh);
-        if (Material* m0 = cache->GetResource<Material>("Materials/healing_beacon_body_Lit.xml"))
-            model->SetMaterial(0, m0);
-        else if (materials)
-            model->SetMaterial(0, materials->Get("heal"));
-        if (Material* m1 = cache->GetResource<Material>("Materials/healing_beacon_structure_Lit.xml"))
-            model->SetMaterial(1, m1);
-        if (Material* m2 = cache->GetResource<Material>("Materials/healing_beacon_accent_Lit.xml"))
-            model->SetMaterial(2, m2);
+        ApplyThreeSlotMaterials(model, cache, "healing_beacon",
+            materials ? materials->Get("heal") : nullptr);
     }
     else
     {

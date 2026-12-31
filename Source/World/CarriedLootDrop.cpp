@@ -21,6 +21,7 @@
 #include "Core/Tuning.h"
 #include "Movement/PlayerController.h"
 #include "World/Outpost.h"
+#include "World/WorldQueries.h"
 
 namespace Nr
 {
@@ -261,15 +262,7 @@ Node* SpawnCarriedLootDrop(Scene* scene, const Vector3& position,
     if (!ctx->IsReflected<CarriedLootDrop>())
         CarriedLootDrop::RegisterObject(ctx);
 
-    Vector3 place = position;
-    if (auto* physics = scene->GetComponent<PhysicsWorld>())
-    {
-        PhysicsRaycastResult result;
-        physics->RaycastSingle(result, Ray(position + Vector3(0.0f, GroundProbeUp, 0.0f), Vector3::DOWN),
-            GroundProbeDown, Layer::World);
-        if (result.body_)
-            place.y_ = result.position_.y_;
-    }
+    Vector3 place = SnapToGround(scene, position, GroundProbeUp, GroundProbeDown);
     place.y_ += DropHover;
 
     Node* node = scene->CreateChild("CarriedLootDrop");

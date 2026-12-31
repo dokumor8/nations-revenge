@@ -11,6 +11,7 @@
 #include <Urho3D/Engine/Engine.h>
 #include <Urho3D/Engine/EngineDefs.h>
 #include <Urho3D/IO/Log.h>
+#include <Urho3D/Math/Random.h>
 
 #include "Game.h"
 #include "Test/SelfTest.h"
@@ -87,10 +88,14 @@ public:
             "Run deterministic headless self-tests and exit");
         parser.add_option("--self-test-filter", selfTestFilter_,
             "Optional domain/name filter for --self-test (progression, combat, world, ui)");
+        parser.add_option("--seed", seed_,
+            "Optional deterministic RNG seed (0 uses default clock seed)");
     }
 
     void Start() override
     {
+        if (seed_ != 0)
+            SetRandomSeed(seed_);
         if (selfTest_)
         {
             const int rc = Nr::RunSelfTests(context_, ea::string(selfTestFilter_.c_str()));
@@ -211,6 +216,7 @@ private:
     bool noFog_{};
     bool selfTest_{};
     std::string selfTestFilter_;
+    unsigned seed_{0};
 
     SharedPtr<Nr::Game> game_;
 };

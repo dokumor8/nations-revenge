@@ -31,7 +31,9 @@
 #include "World/Enemy.h"
 #include "World/HealPack.h"
 #include "World/Progression.h"
+#include "World/SceneHelpers.h"
 #include "World/WeaponDrop.h"
+#include "World/WorldQueries.h"
 
 namespace Nr
 {
@@ -74,23 +76,7 @@ const char* BeaconMaterialName(RewardCategory category)
 void AddBunkerBox(Node* parent, const ea::string& name, const Vector3& localPos,
     const Vector3& size, Material* material, ResourceCache* cache)
 {
-    Node* box = parent->CreateChild(name);
-    box->SetPosition(localPos);
-
-    Node* visual = box->CreateChild("Visual");
-    visual->SetScale(size);
-    auto* model = visual->CreateComponent<StaticModel>();
-    model->SetModel(cache ? cache->GetResource<Model>("Models/Box.mdl") : nullptr);
-    if (material)
-        model->SetMaterial(material);
-
-    auto* body = box->CreateComponent<RigidBody>();
-    body->SetMass(0.0f);
-    body->SetCollisionLayerAndMask(Layer::World,
-        Layer::World | Layer::Player | Layer::Enemy | Layer::Projectile);
-
-    auto* shape = box->CreateComponent<CollisionShape>();
-    shape->SetBox(size);
+    AddStaticWorldBox(parent, name, localPos, size, material, cache);
 }
 
 void PlaceTether(Node* tether, const Vector3& from, const Vector3& to)
@@ -151,32 +137,12 @@ const char* Outpost::CategoryLabel(RewardCategory category)
 
 Vector3 Outpost::SnapToTerrain(const Vector3& pos) const
 {
-    Scene* scene = node_ ? node_->GetScene() : nullptr;
-    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
-    if (!physics)
-        return pos;
-
-    PhysicsRaycastResult result;
-    physics->RaycastSingle(result, Ray(Vector3(pos.x_, 500.0f, pos.z_), Vector3::DOWN),
-        1000.0f, Layer::World);
-    if (result.body_)
-        return Vector3(pos.x_, result.position_.y_, pos.z_);
-    return pos;
+    return SnapToGroundFromY(node_ ? node_->GetScene() : nullptr, pos.x_, pos.z_, 500.0f, 1000.0f, pos.y_);
 }
 
 Vector3 Outpost::SnapToFloorInside(const Vector3& pos, float maxProbeY) const
 {
-    Scene* scene = node_ ? node_->GetScene() : nullptr;
-    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
-    if (!physics)
-        return pos;
-
-    PhysicsRaycastResult result;
-    physics->RaycastSingle(result, Ray(Vector3(pos.x_, maxProbeY, pos.z_), Vector3::DOWN),
-        120.0f, Layer::World);
-    if (result.body_)
-        return Vector3(pos.x_, result.position_.y_, pos.z_);
-    return pos;
+    return SnapToGroundFromY(node_ ? node_->GetScene() : nullptr, pos.x_, pos.z_, maxProbeY, 120.0f, pos.y_);
 }
 
 void Outpost::Setup(const OutpostDesc& desc, Progression* progression, MaterialLibrary* materials,

@@ -24,6 +24,8 @@
 #include "Ui/DebugOverlay.h"
 #include "World/Enemy.h"
 #include "World/HealingBeacon.h"
+#include "World/SceneHelpers.h"
+#include "World/WorldQueries.h"
 
 namespace Nr
 {
@@ -73,62 +75,6 @@ const char* HeadStemForKind(TurretKind kind)
     case TurretKind::Rail: return "turret_rail";
     }
     return "turret_pulse";
-}
-
-void ApplyThreeSlotMaterials(StaticModel* model, ResourceCache* cache, const ea::string& stem,
-    Material* fallbackSlot0)
-{
-    if (!model || !cache)
-        return;
-
-    Material* m0 = cache->GetResource<Material>(Format("Materials/%s_body_Lit.xml", stem.c_str()));
-    Material* m1 = cache->GetResource<Material>(Format("Materials/%s_structure_Lit.xml", stem.c_str()));
-    Material* m2 = cache->GetResource<Material>(Format("Materials/%s_accent_Lit.xml", stem.c_str()));
-
-    if (m0 || fallbackSlot0)
-        model->SetMaterial(0, m0 ? m0 : fallbackSlot0);
-    if (m1)
-        model->SetMaterial(1, m1);
-    if (m2)
-        model->SetMaterial(2, m2);
-}
-
-void ApplyHostileMaterials(StaticModel* model, ResourceCache* cache, const ea::string& stem,
-    Material* hostileMat)
-{
-    if (!model)
-        return;
-
-    Material* structMat = cache
-        ? cache->GetResource<Material>(Format("Materials/%s_structure_Lit.xml", stem.c_str()))
-        : nullptr;
-
-    if (hostileMat)
-        model->SetMaterial(0, hostileMat);
-    if (model->GetNumGeometries() > 1 && structMat)
-        model->SetMaterial(1, structMat);
-    if (model->GetNumGeometries() > 2 && hostileMat)
-        model->SetMaterial(2, hostileMat);
-}
-
-Vector3 BallisticAimDirection(const Vector3& origin, const Vector3& target, float speed, float gravity)
-{
-    const Vector3 delta = target - origin;
-    if (delta.LengthSquared() < 1e-6f)
-        return Vector3::FORWARD;
-
-    const float horizontal = Vector2(delta.x_, delta.z_).Length();
-    if (horizontal < 0.1f || speed <= 0.0f || gravity <= 0.0f)
-        return delta.Normalized();
-
-    const float v2 = speed * speed;
-    const float root = v2 * v2 - gravity * (gravity * horizontal * horizontal + 2.0f * delta.y_ * v2);
-    if (root < 0.0f)
-        return delta.Normalized();
-
-    const float angle = atanf((v2 - sqrtf(root)) / (gravity * horizontal));
-    const Vector3 flat = Vector3(delta.x_, 0.0f, delta.z_) / horizontal;
-    return (flat * cosf(angle) + Vector3::UP * sinf(angle)).Normalized();
 }
 
 Vector3 SolveLeadPosition(const Vector3& muzzle, const Vector3& targetPos, const Vector3& targetVel,
@@ -221,7 +167,7 @@ void AutoTurret::BuildSocketBase(bool hostile)
     {
         baseModel->SetModel(baseMesh);
         if (hostile)
-            ApplyHostileMaterials(baseModel, cache, "turret_base", hostileMat);
+            ApplyHostileThreeSlotMaterials(baseModel, cache, "turret_base", hostileMat);
         else
             ApplyThreeSlotMaterials(baseModel, cache, "turret_base",
                 materials_ ? materials_->Get("turretSocket") : nullptr);
@@ -295,10 +241,8 @@ bool AutoTurret::InReach(const Vector3& eyePosition) const
 {
     if (!node_ || faction_ != TurretFaction::Friendly)
         return false;
-    const Vector3 anchor = node_->GetWorldPosition() + Vector3(0.0f, 1.0f, 0.0f);
-    const Vector3 delta = eyePosition - anchor;
-    const float horizontal = Vector2(delta.x_, delta.z_).Length();
-    return horizontal <= SocketReachHorizontal && Abs(delta.y_) <= SocketReachVertical;
+    return IsInCylinderReach(eyePosition, node_->GetWorldPosition() + Vector3(0.0f, 1.0f, 0.0f),
+        SocketReachHorizontal, SocketReachVertical);
 }
 
 bool AutoTurret::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const
@@ -306,15 +250,8 @@ bool AutoTurret::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirect
     if (!node_)
         return false;
 
-    const Vector3 center = node_->GetWorldPosition() + Vector3(0.0f, 0.9f, 0.0f);
-    const Vector3 toSocket = center - eyePosition;
-    const float distance = toSocket.Length();
-    if (distance < 0.05f)
-        return true;
-
-    const float cone = atan2f(SocketLookRadius, Max(distance, 0.5f)) +
-        SocketLookMarginDegrees * M_DEGTORAD;
-    return eyeDirection.Normalized().DotProduct(toSocket / distance) >= cosf(cone);
+    return IsInLookCone(eyePosition, eyeDirection, node_->GetWorldPosition() + Vector3(0.0f, 0.9f, 0.0f),
+        SocketLookRadius, SocketLookMarginDegrees);
 }
 
 ea::string AutoTurret::GetPromptText(const Progression& prog) const
@@ -472,7 +409,7 @@ void AutoTurret::BuildEnemyTurretHead()
     if (mesh)
     {
         model->SetModel(mesh);
-        ApplyHostileMaterials(model, cache, "turret_pulse", hostileMat);
+        ApplyHostileThreeSlotMaterials(model, cache, "turret_pulse", hostileMat);
     }
     else
     {
@@ -569,19 +506,9 @@ void AutoTurret::ClearTurretHead()
 
 bool AutoTurret::HasLineOfSight(const Vector3& from, const Vector3& to, float targetRadius) const
 {
-    Scene* scene = node_ ? node_->GetScene() : nullptr;
-    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
-    if (!physics)
+    if ((to - from).Length() <= 0.5f)
         return true;
-
-    const Vector3 delta = to - from;
-    const float dist = delta.Length();
-    if (dist <= 0.5f)
-        return true;
-
-    PhysicsRaycastResult result;
-    physics->RaycastSingle(result, Ray(from, delta / dist), Max(0.0f, dist - targetRadius), Layer::World);
-    return !result.body_;
+    return HasWorldLineOfSight(node_ ? node_->GetScene() : nullptr, from, to, targetRadius);
 }
 
 Node* AutoTurret::FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) const
@@ -833,7 +760,7 @@ void AutoTurret::FixedUpdate(float timeStep)
         Scene* scene = node_->GetScene();
         auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
         const float gravity = physics ? physics->GetGravity().Length() * activeWeaponDesc_.gravityScale_ : 0.0f;
-        aimDir = BallisticAimDirection(muzzle, leadPoint, activeWeaponDesc_.projectileSpeed_, gravity);
+        aimDir = SolveBallisticAim(muzzle, leadPoint, activeWeaponDesc_.projectileSpeed_, gravity);
         if (gravity > 0.0f && targetVelocity.LengthSquared() >= 1e-4f)
         {
             const float horizSpeed = activeWeaponDesc_.projectileSpeed_ * Vector2(aimDir.x_, aimDir.z_).Length();
@@ -844,7 +771,7 @@ void AutoTurret::FixedUpdate(float timeStep)
                     ? (activeWeaponDesc_.range_ / activeWeaponDesc_.projectileSpeed_) : 5.0f) * 1.5f;
                 const float flightTime = Clamp(horizDist / horizSpeed, 0.0f, maxLeadTime);
                 const Vector3 refinedLead = targetAimPoint + targetVelocity * flightTime;
-                aimDir = BallisticAimDirection(muzzle, refinedLead, activeWeaponDesc_.projectileSpeed_, gravity);
+                aimDir = SolveBallisticAim(muzzle, refinedLead, activeWeaponDesc_.projectileSpeed_, gravity);
             }
         }
     }

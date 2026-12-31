@@ -11,6 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 BINARY="$PROJECT_DIR/build/bin/NationsRevenge"
 RUN_SECONDS="${1:-360}"
+SEED="${2:-42}"
 
 if [[ ! -x "$BINARY" ]]; then
     echo "Not built yet. Run Script/build.sh first." >&2
@@ -18,4 +19,4 @@ if [[ ! -x "$BINARY" ]]; then
 fi
 
 cd "$PROJECT_DIR"
-exec "$BINARY" --headless --level Levels/defense_base.json --bot --fast-forward 20 --run-seconds "$RUN_SECONDS"
+exec "$BINARY" --headless --level Levels/defense_base.json --bot --fast-forward 20 --run-seconds "$RUN_SECONDS" --seed "$SEED"

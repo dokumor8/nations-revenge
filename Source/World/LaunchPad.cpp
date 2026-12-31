@@ -22,6 +22,7 @@
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
 #include "Movement/PlayerController.h"
+#include "World/WorldQueries.h"
 
 namespace Nr
 {
@@ -88,20 +89,7 @@ void LaunchPad::Setup(const LaunchPadDesc& desc, MaterialLibrary* materials)
     if (node_)
     {
         if (Scene* scene = node_->GetScene())
-        {
-            if (auto* physics = scene->GetComponent<PhysicsWorld>())
-            {
-                Vector3 pos = node_->GetWorldPosition();
-                PhysicsRaycastResult res;
-                physics->RaycastSingle(res, Ray(Vector3(pos.x_, pos.y_ + 6.0f, pos.z_), Vector3::DOWN),
-                    10.0f, Layer::World);
-                if (res.body_)
-                {
-                    pos.y_ = res.position_.y_;
-                    node_->SetWorldPosition(pos);
-                }
-            }
-        }
+            node_->SetWorldPosition(SnapToGround(scene, node_->GetWorldPosition(), 6.0f, 10.0f));
     }
 
     BuildVisuals();
@@ -303,10 +291,8 @@ bool LaunchPad::InReach(const Vector3& eyePosition) const
     if (!node_)
         return false;
 
-    const Vector3 anchor = node_->GetWorldPosition() + Vector3(0.0f, 0.5f, 0.0f);
-    const Vector3 delta = eyePosition - anchor;
-    const float horizontal = Vector2(delta.x_, delta.z_).Length();
-    return horizontal <= InteractReachHorizontal && Abs(delta.y_) <= InteractReachVertical;
+    return IsInCylinderReach(eyePosition, node_->GetWorldPosition() + Vector3(0.0f, 0.5f, 0.0f),
+        InteractReachHorizontal, InteractReachVertical);
 }
 
 bool LaunchPad::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const
@@ -314,14 +300,8 @@ bool LaunchPad::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirecti
     if (!node_)
         return false;
 
-    const Vector3 center = node_->GetWorldPosition() + Vector3(0.0f, 0.35f, 0.0f);
-    const Vector3 toPad = center - eyePosition;
-    const float distance = toPad.Length();
-    if (distance < 0.05f)
-        return true;
-
-    const float cone = atan2f(LookRadius, Max(distance, 0.5f)) + LookMarginDegrees * M_DEGTORAD;
-    return eyeDirection.Normalized().DotProduct(toPad / distance) >= cosf(cone);
+    return IsInLookCone(eyePosition, eyeDirection, node_->GetWorldPosition() + Vector3(0.0f, 0.35f, 0.0f),
+        LookRadius, LookMarginDegrees);
 }
 
 ea::string LaunchPad::GetPromptText(const Progression& prog) const

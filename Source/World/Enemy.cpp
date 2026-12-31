@@ -25,8 +25,10 @@
 #include "World/AutoTurret.h"
 #include "World/HealPack.h"
 #include "World/HealingBeacon.h"
+#include "World/SceneHelpers.h"
 #include "World/Structure.h"
 #include "World/WeaponDrop.h"
+#include "World/WorldQueries.h"
 
 namespace Nr
 {
@@ -91,28 +93,6 @@ void SetYawIfChanged(Node* node, const Vector3& dir)
 float HorizontalDistance(const Vector3& a, const Vector3& b)
 {
     return Vector3(b.x_ - a.x_, 0.0f, b.z_ - a.z_).Length();
-}
-
-/// The launch direction that lands a projectile of this speed on a target, at this gravity.
-///
-/// A grenade enemy that aims straight at a player forty metres away lands the shot at their feet
-/// every time, which reads as broken rather than as a lob. The low-angle solution is used; when the
-/// target is out of reach the shot is aimed straight and simply falls short, which looks right.
-Vector3 BallisticDirection(const Vector3& origin, const Vector3& target, float speed, float gravity)
-{
-    const Vector3 delta = target - origin;
-    const float horizontal = Vector3(delta.x_, 0.0f, delta.z_).Length();
-    if (horizontal < 0.1f || speed <= 0.0f || gravity <= 0.0f)
-        return delta.Normalized();
-
-    const float v2 = speed * speed;
-    const float root = v2 * v2 - gravity * (gravity * horizontal * horizontal + 2.0f * delta.y_ * v2);
-    if (root < 0.0f)
-        return delta.Normalized();
-
-    const float angle = atanf((v2 - sqrtf(root)) / (gravity * horizontal));
-    const Vector3 flat = Vector3(delta.x_, 0.0f, delta.z_) / horizontal;
-    return (flat * cosf(angle) + Vector3::UP * sinf(angle)).Normalized();
 }
 
 /// The player's copy of the gun a dead enemy leaves behind. A heavy's cannon has no player row and
@@ -465,43 +445,15 @@ Vector3 Enemy::PlayerAimPoint() const
 
 Vector3 Enemy::OnGround(const Vector3& position) const
 {
-    Scene* scene = node_->GetScene();
-    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
-    if (!physics)
-        return position;
-
-    PhysicsRaycastResult result;
-    const Vector3 origin(position.x_, position.y_ - currentHopOffset_ + GroundProbeUp, position.z_);
-    // Short probe first to limit Bullet BVH traversal on normal ground; fall back to full 400 m drop only on cliffs.
-    physics->RaycastSingle(result, Ray(origin, Vector3::DOWN), GroundProbeUp + 18.0f, Layer::World);
-    if (!result.body_)
-        physics->RaycastSingle(result, Ray(origin, Vector3::DOWN), GroundProbeDown, Layer::World);
-    if (result.body_)
-        return Vector3(position.x_, result.position_.y_, position.z_);
-
-    return position;
+    const Vector3 probePos(position.x_, position.y_ - currentHopOffset_, position.z_);
+    return SnapToGround(node_ ? node_->GetScene() : nullptr, probePos, GroundProbeUp,
+        GroundProbeDown, true);
 }
 
 bool Enemy::HasClearWorldLOSFrom(const Vector3& basePos, const Vector3& target, float targetMargin) const
 {
     const Vector3 eye = basePos + Vector3(0.0f, EyeHeight(), 0.0f);
-    const Vector3 toTarget = target - eye;
-    const float distance = toTarget.Length();
-    if (distance < 0.05f)
-        return true;
-
-    Scene* scene = node_ ? node_->GetScene() : nullptr;
-    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
-    if (!physics)
-        return true;
-
-    const float rayDist = Max(distance - targetMargin, 0.0f);
-    if (rayDist <= 1e-4f)
-        return true;
-
-    PhysicsRaycastResult result;
-    physics->RaycastSingle(result, Ray(eye, toTarget / distance), rayDist, Layer::World);
-    return result.body_ == nullptr;
+    return HasWorldLineOfSight(node_ ? node_->GetScene() : nullptr, eye, target, targetMargin);
 }
 
 bool Enemy::HasClearWorldLOS(const Vector3& target, float targetMargin) const
@@ -1102,7 +1054,7 @@ Vector3 Enemy::AimAt(const Vector3& target)
     Scene* scene = node_->GetScene();
     auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
     const float gravity = physics ? physics->GetGravity().Length() * gravityScale_ : 0.0f;
-    return BallisticDirection(eye, target, projectileSpeed_, gravity);
+    return SolveBallisticAim(eye, target, projectileSpeed_, gravity);
 }
 
 void Enemy::ShootAt(Node* target, const Vector3& aimPoint, bool friendlyTarget, bool isPlayer)
@@ -1864,15 +1816,8 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
 
     // Placed on the ground at the head of its route. The first walking step would snap it anyway,
     // but until then it would stand at y = 0, which on a 130 m map is often inside a hill.
-    Vector3 spawn = route.empty() ? Vector3::ZERO : route.front();
-    if (auto* physics = scene->GetComponent<PhysicsWorld>())
-    {
-        PhysicsRaycastResult result;
-        physics->RaycastSingle(result, Ray(spawn + Vector3(0.0f, 200.0f, 0.0f), Vector3::DOWN), 600.0f,
-            Layer::World);
-        if (result.body_)
-            spawn.y_ = result.position_.y_;
-    }
+    const Vector3 rawSpawn = route.empty() ? Vector3::ZERO : route.front();
+    const Vector3 spawn = SnapToGround(scene, rawSpawn, 200.0f, 600.0f);
     node->SetWorldPosition(spawn);
 
     const bool heavy = desc.kind_ == EnemyKind::Heavy;
@@ -1901,14 +1846,7 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
         staticModel->SetModel(m3Model);
         if (swarmer)
             staticModel->SetCastShadows(false);
-        if (slot0Material)
-            staticModel->SetMaterial(0, slot0Material);
-        else if (Material* m0 = cache->GetResource<Material>(Format("Materials/%s_body_Lit.xml", stem)))
-            staticModel->SetMaterial(0, m0);
-        if (Material* m1 = cache->GetResource<Material>(Format("Materials/%s_structure_Lit.xml", stem)))
-            staticModel->SetMaterial(1, m1);
-        if (Material* m2 = cache->GetResource<Material>(Format("Materials/%s_accent_Lit.xml", stem)))
-            staticModel->SetMaterial(2, m2);
+        ApplyThreeSlotMaterials(staticModel, cache, stem, slot0Material, true);
     }
     else if (swarmer)
     {

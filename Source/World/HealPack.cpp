@@ -15,6 +15,8 @@
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
 #include "Core/Tuning.h"
+#include "World/SceneHelpers.h"
+#include "World/WorldQueries.h"
 #include "Movement/PlayerController.h"
 
 namespace Nr
@@ -105,15 +107,7 @@ Node* SpawnHealPack(Scene* scene, const Vector3& position)
     if (!scene)
         return nullptr;
 
-    Vector3 place = position;
-    if (auto* physics = scene->GetComponent<PhysicsWorld>())
-    {
-        PhysicsRaycastResult result;
-        physics->RaycastSingle(result, Ray(position + Vector3(0.0f, GroundProbeUp, 0.0f), Vector3::DOWN),
-            GroundProbeDown, Layer::World);
-        if (result.body_)
-            place.y_ = result.position_.y_;
-    }
+    Vector3 place = SnapToGround(scene, position, GroundProbeUp, GroundProbeDown);
     place.y_ += PackHover;
 
     Node* node = scene->CreateChild("HealPack");
@@ -129,12 +123,7 @@ Node* SpawnHealPack(Scene* scene, const Vector3& position)
         visual->SetPosition(Vector3(0.0f, -0.35f, 0.0f));
         visual->SetScale(Vector3::ONE * 0.62f);
         model->SetModel(crateMesh);
-        if (materials)
-            model->SetMaterial(0, materials->Get("heal"));
-        if (Material* m1 = cache->GetResource<Material>("Materials/crate_structure_Lit.xml"))
-            model->SetMaterial(1, m1);
-        if (Material* m2 = cache->GetResource<Material>("Materials/crate_accent_Lit.xml"))
-            model->SetMaterial(2, m2);
+        ApplyThreeSlotMaterials(model, cache, "crate", materials ? materials->Get("heal") : nullptr, true);
     }
     else
     {

@@ -17,6 +17,7 @@
 #include "Core/MaterialLibrary.h"
 #include "Core/Tuning.h"
 #include "Ui/Minimap.h"
+#include "World/WorldQueries.h"
 
 namespace Nr
 {
@@ -90,9 +91,8 @@ void Turret::Setup(const TurretDesc& desc, MaterialLibrary& materials)
 
 bool Turret::InReach(const Vector3& eyePosition) const
 {
-    const Vector3 delta = eyePosition - GetEye();
-    const float horizontal = Vector2(delta.x_, delta.z_).Length();
-    return horizontal <= Tuning::TurretReachHorizontal && Abs(delta.y_) <= Tuning::TurretReachVertical;
+    return IsInCylinderReach(eyePosition, GetEye(), Tuning::TurretReachHorizontal,
+        Tuning::TurretReachVertical);
 }
 
 bool Turret::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const
@@ -102,14 +102,8 @@ bool Turret::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection)
 
     // Aimed at the turret's body (the head box, not the eye offset above it), with a cone that is
     // wide enough to forgive a few degrees of wobble when the player is standing close to it.
-    const Vector3 toTurret = node_->GetWorldPosition() + Vector3(0.0f, 0.8f, 0.0f) - eyePosition;
-    const float distance = toTurret.Length();
-    if (distance < 0.05f)
-        return true;
-
-    const float cone = atan2f(Tuning::TurretLookRadius, Max(distance, 0.5f)) +
-        Tuning::TurretLookMarginDegrees * M_DEGTORAD;
-    return eyeDirection.Normalized().DotProduct(toTurret / distance) >= cosf(cone);
+    return IsInLookCone(eyePosition, eyeDirection, node_->GetWorldPosition() + Vector3(0.0f, 0.8f, 0.0f),
+        Tuning::TurretLookRadius, Tuning::TurretLookMarginDegrees);
 }
 
 Vector3 Turret::GetEye() const

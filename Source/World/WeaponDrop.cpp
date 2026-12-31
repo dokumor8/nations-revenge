@@ -20,6 +20,8 @@
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
 #include "Core/Tuning.h"
+#include "World/SceneHelpers.h"
+#include "World/WorldQueries.h"
 
 namespace Nr
 {
@@ -85,9 +87,8 @@ bool WeaponDrop::InReach(const Vector3& eyePosition) const
     if (done_ || !node_ || !node_->IsEnabled() || ammo_ <= 0)
         return false;
 
-    const Vector3 delta = eyePosition - node_->GetWorldPosition();
-    const float horizontal = Vector2(delta.x_, delta.z_).Length();
-    return horizontal <= DropReachHorizontal && Abs(delta.y_) <= DropReachVertical;
+    return IsInCylinderReach(eyePosition, node_->GetWorldPosition(),
+        DropReachHorizontal, DropReachVertical);
 }
 
 bool WeaponDrop::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const
@@ -95,16 +96,8 @@ bool WeaponDrop::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirect
     if (done_ || !node_ || !node_->IsEnabled() || ammo_ <= 0)
         return false;
 
-    const Vector3 toBox = node_->GetWorldPosition() - eyePosition;
-    const float distance = toBox.Length();
-    if (distance < 0.05f)
-        return true;
-    if (eyeDirection.LengthSquared() < 1e-6f)
-        return false;
-
-    const float cone = atan2f(DropLookRadius, Max(distance, 0.5f)) +
-        DropLookMarginDegrees * M_DEGTORAD;
-    return eyeDirection.Normalized().DotProduct(toBox / distance) >= cosf(cone);
+    return IsInLookCone(eyePosition, eyeDirection, node_->GetWorldPosition(),
+        DropLookRadius, DropLookMarginDegrees);
 }
 
 ea::string WeaponDrop::GetPromptText(const WeaponHolder* holder) const
@@ -255,15 +248,7 @@ Node* SpawnWeaponDrop(Scene* scene, const Vector3& position, const WeaponDesc& w
     if (!scene || weapon.name_.empty() || ammo <= 0)
         return nullptr;
 
-    Vector3 place = position;
-    if (auto* physics = scene->GetComponent<PhysicsWorld>())
-    {
-        PhysicsRaycastResult result;
-        physics->RaycastSingle(result, Ray(position + Vector3(0.0f, GroundProbeUp, 0.0f), Vector3::DOWN),
-            GroundProbeDown, Layer::World);
-        if (result.body_)
-            place.y_ = result.position_.y_;
-    }
+    Vector3 place = SnapToGround(scene, position, GroundProbeUp, GroundProbeDown);
     place.y_ += BoxHover;
 
     Node* node = scene->CreateChild("WeaponDrop");
@@ -281,12 +266,7 @@ Node* SpawnWeaponDrop(Scene* scene, const Vector3& position, const WeaponDesc& w
         visual->SetPosition(Vector3(0.0f, -0.34f, 0.0f));
         visual->SetScale(Vector3::ONE * 0.72f);
         model->SetModel(crateMesh);
-        if (tint)
-            model->SetMaterial(0, tint);
-        if (Material* m1 = cache->GetResource<Material>("Materials/crate_structure_Lit.xml"))
-            model->SetMaterial(1, m1);
-        if (Material* m2 = cache->GetResource<Material>("Materials/crate_accent_Lit.xml"))
-            model->SetMaterial(2, m2);
+        ApplyThreeSlotMaterials(model, cache, "crate", tint, true);
     }
     else
     {
