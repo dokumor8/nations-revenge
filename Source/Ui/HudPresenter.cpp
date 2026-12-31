@@ -22,6 +22,7 @@
 #include "Ui/EnemyHealthBars.h"
 #include "Ui/HudMessages.h"
 #include "Ui/PlayerHud.h"
+#include "World/AutoTurret.h"
 #include "World/Enemy.h"
 #include "World/LevelDesc.h"
 #include "World/Outpost.h"
@@ -285,6 +286,7 @@ void HudPresenter::UpdateEnemyBars(const HudFrameInput& input)
 
     Enemy* aimed = nullptr;
     Structure* aimedStructure = nullptr;
+    AutoTurret* aimedTurret = nullptr;
     if (auto* physics = input.scene_->GetComponent<PhysicsWorld>())
     {
         PhysicsRaycastResult result;
@@ -296,21 +298,27 @@ void HudPresenter::UpdateEnemyBars(const HudFrameInput& input)
         for (int depth = 0; depth < 3 && cursor && !aimedStructure; ++depth, cursor = cursor->GetParent())
             aimedStructure = cursor->GetComponent<Structure>();
 
-        if (!aimedStructure && input.transmissionStations_ && !input.transmissionStations_->empty())
+        if (!aimedStructure)
         {
-            PhysicsRaycastResult txResult;
-            physics->RaycastSingle(txResult, Ray(input.eyePosition_, input.eyeDirection_), 300.0f,
+            PhysicsRaycastResult playerLayerResult;
+            physics->RaycastSingle(playerLayerResult, Ray(input.eyePosition_, input.eyeDirection_), 300.0f,
                 Layer::World | Layer::Player);
-            Node* txHit = txResult.body_ ? txResult.body_->GetNode() : nullptr;
-            if (txHit && (!input.player_ || txHit != input.player_->GetNode()))
+            Node* plHit = playerLayerResult.body_ ? playerLayerResult.body_->GetNode() : nullptr;
+            if (plHit && (!input.player_ || plHit != input.player_->GetNode()))
             {
-                Node* txCursor = txHit;
-                for (int depth = 0; depth < 3 && txCursor && !aimedStructure; ++depth, txCursor = txCursor->GetParent())
+                Node* plCursor = plHit;
+                for (int depth = 0; depth < 3 && plCursor && !aimedStructure && !aimedTurret;
+                     ++depth, plCursor = plCursor->GetParent())
                 {
-                    if (auto* st = txCursor->GetComponent<Structure>();
+                    if (auto* st = plCursor->GetComponent<Structure>();
                         st && st->GetRole() == StructureRole::TransmissionStation)
                     {
                         aimedStructure = st;
+                    }
+                    else if (auto* at = plCursor->GetComponent<AutoTurret>();
+                             at && at->GetFaction() == TurretFaction::Friendly && at->IsBuilt())
+                    {
+                        aimedTurret = at;
                     }
                 }
             }
@@ -351,6 +359,22 @@ void HudPresenter::UpdateEnemyBars(const HudFrameInput& input)
 
     if (auto* registry = WorldRegistry::Get(input.scene_))
     {
+        for (AutoTurret* turret : registry->GetAutoTurrets())
+        {
+            if (!turret || turret->GetFaction() != TurretFaction::Friendly || !turret->IsBuilt())
+                continue;
+            Health* hp = turret->GetHealth();
+            if (!hp || !hp->IsAlive() || !turret->GetNode())
+                continue;
+            if (turret != aimedTurret && turret->GetDamageFlash() <= 0.0f)
+                continue;
+
+            EnemyBarInput tBar;
+            tBar.anchor_ = turret->GetNode()->GetWorldPosition() + Vector3(0.0f, 2.4f, 0.0f);
+            tBar.fraction_ = hp->GetFraction();
+            bars.push_back(tBar);
+        }
+
         for (Enemy* enemy : registry->GetEnemies())
         {
             Node* node = enemy ? enemy->GetNode() : nullptr;

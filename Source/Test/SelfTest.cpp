@@ -53,6 +53,7 @@
 #include "World/HealPack.h"
 #include "World/HealingBeacon.h"
 #include "World/LaunchPad.h"
+#include "World/WaveDirector.h"
 #include "World/LevelDesc.h"
 #include "World/Outpost.h"
 #include "World/Progression.h"
@@ -457,15 +458,20 @@ void TestWeaponDropRefillAndSwap(Context* context, TestStats& stats)
 
     ea::string msg;
     const bool refilled = cgDrop && cgDrop->TryAutoRefill(player, msg);
-    const bool partialOk = refilled
+    const bool consumedOk = refilled
         && holder->GetWeapon(1)->GetAmmo() == CombatTuning::Chaingun().maxAmmo_
-        && cgDrop->GetAmmo() == 50
+        && cgDrop->GetAmmo() == 0
+        && !cgDropNode->IsEnabled()
         && holder->GetActiveSlot() == 0;
-    const bool fullSkipped = cgDrop && !cgDrop->TryAutoRefill(player, msg)
-        && !cgDrop->TryInteract(player, msg)
-        && cgDropNode->IsEnabled();
-    Check(partialOk && fullSkipped, "Progression_WeaponDropAutoRefill",
-        "Matching drop auto-refills up to max without swapping and preserves surplus when full", stats);
+
+    // A fresh matching drop while already at full ammo must be left untouched (no spam/waste).
+    Node* fullDropNode = SpawnWeaponDrop(scene, Vector3(0.0f, 0.0f, 1.0f), CombatTuning::Chaingun(), 150, false);
+    auto* fullDrop = fullDropNode ? fullDropNode->GetComponent<WeaponDrop>() : nullptr;
+    const bool fullSkipped = fullDrop && !fullDrop->TryAutoRefill(player, msg)
+        && !fullDrop->TryInteract(player, msg)
+        && fullDropNode->IsEnabled();
+    Check(consumedOk && fullSkipped, "Progression_WeaponDropAutoRefill",
+        "Matching drop auto-refills up to max, consumes the whole crate once, and skips when full", stats);
 
     Node* glDropNode = SpawnWeaponDrop(scene, Vector3(0.0f, 0.0f, 1.0f), CombatTuning::GrenadeLauncher(), 6, false);
     auto* glDrop = glDropNode ? glDropNode->GetComponent<WeaponDrop>() : nullptr;
@@ -1057,6 +1063,119 @@ void TestOutpostTwoLayerAndTurrets(Context* context, TestStats& stats)
         && turretsOff && rebuilt == 2,
         "World_OutpostControlPointAndTurretLifecycle",
         "Control point tug-of-war (+4/0/-8), 100% capture deactivation, and restore rebuild work", stats);
+
+    // 4. WaveDirector live enemy counter ignores guardOnly_ garrison enemies and counts wave attackers.
+    {
+        SharedPtr<Scene> wScene = CreateFlatScene(context);
+        Node* gen = CreateGenerator(wScene, "WaveGen", Vector3::ZERO, Vector3(4.0f, 4.0f, 4.0f), 1000.0f, nullptr);
+
+        EnemyDesc garrison;
+        garrison.kind_ = EnemyKind::Rookie;
+        garrison.guardOnly_ = true;
+        garrison.sightRange_ = 0.0f;
+        CreateEnemy(wScene, garrison, { Vector3(80.0f, 0.0f, 80.0f) }, gen, nullptr);
+        CreateEnemy(wScene, garrison, { Vector3(-80.0f, 0.0f, 80.0f) }, gen, nullptr);
+
+        EnemyDesc waveAttacker;
+        waveAttacker.kind_ = EnemyKind::Rookie;
+        waveAttacker.guardOnly_ = false;
+        waveAttacker.sightRange_ = 0.0f;
+        CreateEnemy(wScene, waveAttacker, { Vector3(0.0f, 0.0f, 40.0f) }, gen, nullptr);
+
+        WaveSchedule sched;
+        WaveDesc wd;
+        wd.at_ = 999.0f;
+        SmallWaveDesc sw;
+        sw.count_ = 1;
+        wd.smallWaves_.push_back(sw);
+        sched.waves_.push_back(wd);
+        EnemyPath path;
+        path.direction_ = "north";
+        path.spawnCentre_ = Vector3(0.0f, 0.0f, 60.0f);
+        path.spawnForward_ = Vector3(0.0f, 0.0f, -1.0f);
+        path.route_ = { Vector3(0.0f, 0.0f, 40.0f), Vector3::ZERO };
+
+        auto director = MakeShared<WaveDirector>(context);
+        director->Setup(wScene, gen, { path }, sched);
+        director->Update(0.2f);
+        Check(director->GetLiveEnemies() == 1, "World_WaveCountExcludesGarrisons",
+            "WaveDirector live enemy count excludes guardOnly outpost/stronghold garrisons", stats);
+    }
+
+    // 5. Friendly AutoTurret dismantle refunds 50% of invested credits and clears socket for rebuild.
+    {
+        SharedPtr<Scene> dScene = CreateFlatScene(context);
+        auto dProg = MakeShared<Progression>(context);
+        dProg->Reset();
+        dProg->Unlock(BlueprintId::TurretFlak);
+        dProg->AddBankedCredits(500); // 700 Cr total
+
+        TurretSocketDesc sDesc;
+        sDesc.name_ = "DismantleSocket";
+        Node* sNode = CreateAutoTurretSocket(dScene, sDesc, materials);
+        auto* turret = sNode ? sNode->GetComponent<AutoTurret>() : nullptr;
+        ea::string msg;
+        const bool built = turret && turret->TryInteract(*dProg, msg);   // Pulse T1 (-150 -> 550)
+        const bool upgraded = turret && turret->TryInteract(*dProg, msg); // Pulse T2 (-200 -> 350)
+        const int expectedRefund = (150 + 200) / 2; // 175
+        const bool dismantled = turret && turret->TryDismantle(*dProg, msg);
+        const bool clearedAndRefunded = dismantled && !turret->IsBuilt()
+            && dProg->GetBankedCredits() == (350 + expectedRefund);
+        dProg->SetSelectedTurret(TurretKind::Flak);
+        const bool rebuiltFlak = turret && turret->TryInteract(*dProg, msg)
+            && turret->IsBuilt() && turret->GetKind() == TurretKind::Flak;
+        Check(built && upgraded && clearedAndRefunded && rebuiltFlak, "World_AutoTurretDismantle",
+            "AutoTurret dismantle refunds 50% invested credits, clears socket, and allows rebuilding", stats);
+    }
+
+    // 6. Enemies (ranged and Swarmers) target and damage built friendly AutoTurrets even >160 m from Generator.
+    {
+        SharedPtr<Scene> aScene = CreateFlatScene(context, 800.0f);
+        Node* farGen = CreateGenerator(aScene, "FarGen", Vector3(0.0f, 2.5f, -250.0f),
+            Vector3(5.0f, 5.0f, 5.0f), 3400.0f, nullptr);
+        auto aProg = MakeShared<Progression>(context);
+        aProg->Reset();
+        aProg->AddBankedCredits(500);
+
+        TurretSocketDesc sDesc;
+        sDesc.name_ = "PerimeterSocket";
+        sDesc.position_ = Vector3(0.0f, 0.0f, 0.0f);
+        Node* sNode = CreateAutoTurretSocket(aScene, sDesc, materials);
+        auto* turret = sNode ? sNode->GetComponent<AutoTurret>() : nullptr;
+        ea::string msg;
+        turret->TryInteract(*aProg, msg);
+        const float initialHp = turret->GetHealth()->GetCurrent();
+
+        // Elite (Spinfusor) at 38 m engages and damages the turret.
+        EnemyDesc eliteDesc;
+        eliteDesc.kind_ = EnemyKind::Elite;
+        eliteDesc.weapon_ = EnemyWeapon::Spinfusor;
+        eliteDesc.health_ = 5000.0f;
+        eliteDesc.speed_ = 0.0f;
+        eliteDesc.strafeSpeed_ = 0.0f;
+        eliteDesc.sightRange_ = 80.0f;
+        Node* eliteNode = CreateEnemy(aScene, eliteDesc, { Vector3(0.0f, 0.0f, 38.0f) }, farGen, nullptr);
+        StepScene(aScene, 3.0f);
+        const float afterEliteHp = turret->GetHealth() ? turret->GetHealth()->GetCurrent() : 0.0f;
+        const bool eliteDamaged = afterEliteHp < initialHp - 20.0f;
+        if (eliteNode)
+            eliteNode->Remove();
+
+        // Swarmer starting 36 m away rushes into shotgun range (<=16 m) and damages the turret.
+        EnemyDesc swarmerDesc;
+        swarmerDesc.kind_ = EnemyKind::Swarmer;
+        swarmerDesc.weapon_ = EnemyWeapon::Shotgun;
+        swarmerDesc.health_ = 5000.0f;
+        swarmerDesc.speed_ = 8.0f;
+        swarmerDesc.sightRange_ = 60.0f;
+        Node* swarmerNode = CreateEnemy(aScene, swarmerDesc, { Vector3(0.0f, 0.0f, 36.0f) }, farGen, nullptr);
+        StepScene(aScene, 5.0f);
+        const float afterSwarmerHp = turret->GetHealth() ? turret->GetHealth()->GetCurrent() : 0.0f;
+        const float swarmerDist = swarmerNode ? swarmerNode->GetWorldPosition().Length() : 999.0f;
+        const bool swarmerRushedAndDamaged = swarmerDist < 18.0f && afterSwarmerHp < afterEliteHp - 1.5f;
+        Check(eliteDamaged && swarmerRushedAndDamaged, "World_EnemiesAttackFriendlyAutoTurret",
+            "Ranged enemies and Swarmers engage and damage built friendly AutoTurrets regardless of Generator distance", stats);
+    }
 }
 
 void TestLaunchPads(Context* context, TestStats& stats)

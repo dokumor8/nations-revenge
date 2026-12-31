@@ -299,30 +299,23 @@ Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
         return nullptr;
 
     const Vector3 eye = Eye();
-    const float effectiveSight = (desc_.kind_ == EnemyKind::Swarmer)
+    const float playerSight = (desc_.kind_ == EnemyKind::Swarmer)
         ? Min(desc_.sightRange_, SwarmerRange + 2.0f)
         : desc_.sightRange_;
-    float bestDistSq = effectiveSight * effectiveSight;
+    float bestDistSq = desc_.sightRange_ * desc_.sightRange_;
     Node* best = nullptr;
 
     if (player_ && playerHealth_ && playerHealth_->IsAlive())
     {
         const Vector3 pAim = PlayerAimPoint();
         const float dSq = (pAim - eye).LengthSquared();
-        if (dSq <= bestDistSq && CanSee(pAim, 0.6f))
+        if (dSq <= playerSight * playerSight && dSq <= bestDistSq && CanSee(pAim, 0.6f))
         {
             bestDistSq = dSq;
             best = player_.Get();
             outIsPlayer = true;
             outAimPoint = pAim;
         }
-    }
-
-    if (generator_ && node_)
-    {
-        const float genDistSq = (node_->GetWorldPosition() - generator_->GetWorldPosition()).LengthSquared();
-        if (genDistSq > BaseStructureQueryRadiusSq)
-            return best;
     }
 
     auto* registry = WorldRegistry::Get(scene);
@@ -341,7 +334,7 @@ Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
 
         const Vector3 tAim = headNode->GetWorldPosition() + Vector3(0.0f, 0.75f, 0.0f);
         const float dSq = (tAim - eye).LengthSquared();
-        if (dSq < bestDistSq && CanSee(tAim, 1.8f))
+        if (dSq < bestDistSq && CanSee(tAim, 2.1f))
         {
             bestDistSq = dSq;
             best = headNode;
@@ -425,7 +418,8 @@ void Enemy::ShootAt(Node* target, const Vector3& aimPoint, bool friendlyTarget, 
             node_->SetRotation(targetRot);
     }
 
-    const bool isStationaryObjective = (target == generator_) || (target->GetComponent<Structure>() != nullptr);
+    const bool isStationaryObjective = (target == generator_)
+        || (target->GetComponent<Structure>() != nullptr);
     Weapon* weapon = holder_->GetWeapon(0);
     if (isStationaryObjective)
     {
@@ -647,7 +641,7 @@ void Enemy::FixedUpdate(float timeStep)
         if (candidate->IsEnabled() && candidateHealth && candidateHealth->IsAlive())
         {
             const Vector3 aim = AimPointForNode(candidate, cachedIsPlayer_);
-            const float effectiveSight = (desc_.kind_ == EnemyKind::Swarmer)
+            const float effectiveSight = (desc_.kind_ == EnemyKind::Swarmer && cachedIsPlayer_)
                 ? Min(desc_.sightRange_, SwarmerRange + 2.0f)
                 : desc_.sightRange_;
             if ((aim - Eye()).LengthSquared() <= effectiveSight * effectiveSight)
@@ -958,6 +952,33 @@ void Enemy::FixedUpdateSwarmer(float timeStep, bool visible, Node* target,
             }
             return;
         }
+        else if (!targetIsPlayer)
+        {
+            // Rush friendly base turrets/beacons within sight range so Swarmers close into shotgun range.
+            HoldFire();
+            const Vector3 pos = node_->GetWorldPosition();
+            Vector3 toTarget = target->GetWorldPosition() - pos;
+            toTarget.y_ = 0.0f;
+            const float horiz = toTarget.Length();
+            if (horiz > SwarmerStandoff)
+            {
+                const float step = Min(desc_.speed_ * timeStep, horiz - SwarmerStandoff);
+                const Vector3 moveDir = SteerTowardObjective(pos, toTarget, horiz, step, false);
+                if (moveDir.LengthSquared() > 1e-4f)
+                {
+                    const Vector3 nextPos = pos + moveDir * step;
+                    Vector3 groundedPos = nextPos;
+                    if (groundSnapTimer_ <= 0.0f)
+                    {
+                        groundedPos = OnGround(nextPos);
+                        groundSnapTimer_ = 0.15f;
+                    }
+                    node_->SetWorldPosition(groundedPos);
+                    SetYawIfChanged(node_, moveDir);
+                    return;
+                }
+            }
+        }
     }
 
     if (!inside_)
@@ -1059,9 +1080,9 @@ void Enemy::FixedUpdateHeavy(float timeStep, bool tookDamage, bool visible, Node
         // Normal march: targets are scenery until the patience timer runs out or the tank is hurt.
         HoldFire();
         Walk(timeStep);
-        if (tookDamage)
+        if (tookDamage || (visible && target && !targetIsPlayer))
         {
-            // Super-aggro: damage skips the patience wait entirely.
+            // Super-aggro: damage or spotting a friendly base turret/beacon skips the patience wait.
             heavyPhase_ = HeavyPhase::Engaging;
             lostSightTimer_ = 0.0f;
         }

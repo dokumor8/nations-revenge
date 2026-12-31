@@ -45,7 +45,6 @@ constexpr float SwarmerGenMinStandoff = 9.5f;
 constexpr float SwarmerGenMaxStandoff = 13.0f;
 constexpr float ObjectiveLosMargin = 3.0f;
 constexpr float TargetScanInterval = 0.30f;
-constexpr float BaseStructureQueryRadiusSq = 160.0f * 160.0f;
 constexpr float RepositionHopHeight = 3.2f;
 constexpr float RepositionUpCheckDist = 5.0f;
 constexpr float HopDecayRate = 16.0f;
