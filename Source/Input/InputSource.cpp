@@ -86,6 +86,8 @@ InputState LocalInputSource::SampleImpl(float timeStep)
     state.repair_ = input->GetKeyDown(KEY_F);
     state.healBeacon_ = input->GetKeyDown(KEY_G);
     state.cycleTurret_ = input->GetKeyDown(KEY_T);
+    state.recall_ = input->GetKeyDown(KEY_B);
+    state.zoom_ = input->GetKeyDown(KEY_LSHIFT);
     return state;
 }
 

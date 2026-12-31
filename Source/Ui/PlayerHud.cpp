@@ -90,6 +90,11 @@ const Color CaptureLosingColor(1.0f, 0.34f, 0.22f, 0.98f);
 const Color CapturePausedColor(0.82f, 0.86f, 0.90f, 0.95f);
 const Color CapturePausedFillColor(0.55f, 0.72f, 0.86f, 0.85f);
 const Color RespawnColor(1.0f, 0.42f, 0.32f, 0.98f);
+const Color RecallCyanColor(0.32f, 0.90f, 1.0f, 0.98f);
+const Color ZoomBadgeColor(0.35f, 0.92f, 1.0f, 0.92f);
+const Color BaseHealthyColor(0.84f, 0.94f, 1.0f, 0.92f);
+const Color BaseWarnColor(1.0f, 0.78f, 0.28f, 0.96f);
+const Color BaseCritColor(1.0f, 0.36f, 0.26f, 0.98f);
 
 constexpr int CaptureBarWidth = 320;
 constexpr int CaptureBarHeight = 10;
@@ -141,8 +146,14 @@ PlayerHud::~PlayerHud()
         progRoot_->Remove();
     if (waveText_)
         waveText_->Remove();
+    if (baseStatusText_)
+        baseStatusText_->Remove();
+    if (zoomText_)
+        zoomText_->Remove();
     if (captureRoot_)
         captureRoot_->Remove();
+    if (recallRoot_)
+        recallRoot_->Remove();
     if (respawnText_)
         respawnText_->Remove();
     if (weaponRoot_)
@@ -247,7 +258,7 @@ void PlayerHud::Start()
     progRoot_ = ui->GetRoot()->CreateChild<UIElement>();
     progRoot_->SetAlignment(HA_LEFT, VA_BOTTOM);
     progRoot_->SetPosition(Inset, -(Inset + HudHeight + 10));
-    progRoot_->SetSize(520, 64);
+    progRoot_->SetSize(660, 64);
 
     abilitiesText_ = progRoot_->CreateChild<Text>();
     abilitiesText_->SetFont(font, 13);
@@ -285,6 +296,28 @@ void PlayerHud::Start()
     waveText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
     waveText_->SetVisible(false);
 
+    // Top-left base structure health strip (GEN + TX-SW + TX-SE) when Transmission Stations exist.
+    baseStatusText_ = ui->GetRoot()->CreateChild<Text>();
+    baseStatusText_->SetFont(font, 14);
+    baseStatusText_->SetAlignment(HA_LEFT, VA_TOP);
+    baseStatusText_->SetPosition(Inset, 14);
+    baseStatusText_->SetColor(BaseHealthyColor);
+    baseStatusText_->SetTextEffect(TE_SHADOW);
+    baseStatusText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
+    baseStatusText_->SetVisible(false);
+
+    // Subtle zoom optics badge directly below the crosshair.
+    zoomText_ = ui->GetRoot()->CreateChild<Text>();
+    zoomText_->SetFont(font, 13);
+    zoomText_->SetAlignment(HA_CENTER, VA_CENTER);
+    zoomText_->SetTextAlignment(HA_CENTER);
+    zoomText_->SetPosition(0, 32);
+    zoomText_->SetText("ZOOM 2.4x");
+    zoomText_->SetColor(ZoomBadgeColor);
+    zoomText_->SetTextEffect(TE_SHADOW);
+    zoomText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
+    zoomText_->SetVisible(false);
+
     // Outpost capture progress bar below crosshair (reuses the center-below-crosshair slot).
     captureRoot_ = ui->GetRoot()->CreateChild<UIElement>();
     captureRoot_->SetAlignment(HA_CENTER, VA_CENTER);
@@ -311,6 +344,33 @@ void PlayerHud::Start()
     captureFill_->SetPosition(0, 0);
     captureFill_->SetSize(0, CaptureBarHeight);
     captureFill_->SetColor(CaptureBlueColor);
+
+    // Recall channel bar below captureRoot_ at (0, 134) so it never overlaps captureRoot_ at (0, 86).
+    recallRoot_ = ui->GetRoot()->CreateChild<UIElement>();
+    recallRoot_->SetAlignment(HA_CENTER, VA_CENTER);
+    recallRoot_->SetPosition(0, 134);
+    recallRoot_->SetSize(CaptureBarWidth, 38);
+    recallRoot_->SetVisible(false);
+
+    recallText_ = recallRoot_->CreateChild<Text>();
+    recallText_->SetFont(font, 14);
+    recallText_->SetAlignment(HA_CENTER, VA_TOP);
+    recallText_->SetTextAlignment(HA_CENTER);
+    recallText_->SetPosition(0, 0);
+    recallText_->SetColor(RecallCyanColor);
+    recallText_->SetTextEffect(TE_SHADOW);
+    recallText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
+
+    recallTrack_ = recallRoot_->CreateChild<BorderImage>();
+    recallTrack_->SetAlignment(HA_LEFT, VA_BOTTOM);
+    recallTrack_->SetPosition(0, 0);
+    recallTrack_->SetSize(CaptureBarWidth, CaptureBarHeight);
+    recallTrack_->SetColor(TrackColor);
+
+    recallFill_ = recallTrack_->CreateChild<BorderImage>();
+    recallFill_->SetPosition(0, 0);
+    recallFill_->SetSize(0, CaptureBarHeight);
+    recallFill_->SetColor(RecallCyanColor);
 
     // Respawn banner below crosshair (only shown while playerDown_).
     respawnText_ = ui->GetRoot()->CreateChild<Text>();
@@ -368,8 +428,14 @@ void PlayerHud::SetVisible(bool visible)
     {
         if (waveText_)
             waveText_->SetVisible(false);
+        if (baseStatusText_)
+            baseStatusText_->SetVisible(false);
+        if (zoomText_)
+            zoomText_->SetVisible(false);
         if (captureRoot_)
             captureRoot_->SetVisible(false);
+        if (recallRoot_)
+            recallRoot_->SetVisible(false);
         if (respawnText_)
             respawnText_->SetVisible(false);
     }
@@ -486,14 +552,31 @@ void PlayerHud::RefreshProgression()
     {
         if (creditsText_)
         {
+            const int banked = progression_.bankedCredits_ > 0 || progression_.carriedCredits_ > 0
+                ? progression_.bankedCredits_
+                : progression_.credits_;
+            const int carried = progression_.carriedCredits_;
+            const int carriedBp = progression_.carriedBlueprints_;
             if (progression_.totalBlueprints_ > 0)
             {
-                creditsText_->SetText(FormatHudText("Credits: %d   |   Blueprints: %d/%d",
-                    progression_.credits_, progression_.unlockedBlueprints_, progression_.totalBlueprints_));
+                if (carriedBp > 0)
+                {
+                    creditsText_->SetText(FormatHudText(
+                        "Banked: %d Cr  |  Carried: %d Cr (+%d BP)  |  BP: %d/%d",
+                        banked, carried, carriedBp,
+                        progression_.unlockedBlueprints_, progression_.totalBlueprints_));
+                }
+                else
+                {
+                    creditsText_->SetText(FormatHudText(
+                        "Banked: %d Cr  |  Carried: %d Cr  |  BP: %d/%d",
+                        banked, carried,
+                        progression_.unlockedBlueprints_, progression_.totalBlueprints_));
+                }
             }
             else
             {
-                creditsText_->SetText(FormatHudText("Credits: %d", progression_.credits_));
+                creditsText_->SetText(FormatHudText("Banked: %d Cr  |  Carried: %d Cr", banked, carried));
             }
         }
 
@@ -509,8 +592,14 @@ void PlayerHud::RefreshProgression()
                 ? ea::string("Kit [T]: --")
                 : FormatHudText("Kit [T]: %s", progression_.turretKitName_.c_str());
 
-            abilitiesText_->SetText(FormatHudText("%s   |   %s",
-                kitStr.c_str(), beaconStr.c_str()));
+            const ea::string recallStr = progression_.recallActive_
+                ? FormatHudText("Recall [B]: %.1fs", Max(0.0f, progression_.recallRemaining_))
+                : (progression_.recallCooldown_ > 0.05f
+                    ? FormatHudText("Recall [B]: %.1fs", progression_.recallCooldown_)
+                    : ea::string("Recall [B]: READY"));
+
+            abilitiesText_->SetText(FormatHudText("%s   |   %s   |   %s",
+                kitStr.c_str(), beaconStr.c_str(), recallStr.c_str()));
         }
 
         if (spawnShieldText_)
@@ -560,6 +649,51 @@ void PlayerHud::RefreshProgression()
             }
         }
         waveText_->SetVisible(showWave);
+    }
+
+    if (baseStatusText_)
+    {
+        const bool showBase = visible_ && hasProgression_ && !progression_.transmissionStations_.empty();
+        baseStatusText_->SetVisible(showBase);
+        if (showBase)
+        {
+            ea::string line;
+            bool anyDown = false;
+            bool anyDamaged = false;
+            if (progression_.hasGenerator_)
+            {
+                const int genPct = Clamp(RoundToInt(progression_.generatorFraction_ * 100.0f), 0, 100);
+                line = FormatHudText("GEN %d%%", genPct);
+                if (genPct < 50)
+                    anyDown = true;
+                else if (genPct < 99)
+                    anyDamaged = true;
+            }
+            for (const HudProgressionState::TxStatus& tx : progression_.transmissionStations_)
+            {
+                if (!line.empty())
+                    line += " | ";
+                if (tx.alive_)
+                {
+                    const int pct = Clamp(RoundToInt(tx.fraction_ * 100.0f), 0, 100);
+                    line += FormatHudText("%s %d%%", tx.name_.c_str(), pct);
+                    if (pct < 99)
+                        anyDamaged = true;
+                }
+                else
+                {
+                    line += FormatHudText("%s LOST", tx.name_.c_str());
+                    anyDown = true;
+                }
+            }
+            baseStatusText_->SetText(line);
+            baseStatusText_->SetColor(anyDown ? BaseCritColor : (anyDamaged ? BaseWarnColor : BaseHealthyColor));
+        }
+    }
+
+    if (zoomText_)
+    {
+        zoomText_->SetVisible(visible_ && hasProgression_ && progression_.zoomed_ && !progression_.playerDown_);
     }
 
     if (captureRoot_)
@@ -614,6 +748,24 @@ void PlayerHud::RefreshProgression()
             {
                 captureText_->SetColor(textColor);
                 captureText_->SetText(statusText);
+            }
+        }
+    }
+
+    if (recallRoot_)
+    {
+        const bool showRecall = visible_ && hasProgression_ && progression_.recallActive_
+            && !progression_.playerDown_;
+        recallRoot_->SetVisible(showRecall);
+        if (showRecall)
+        {
+            if (recallText_)
+                recallText_->SetText(FormatHudText("RECALLING TO BASE... %.1fs",
+                    Max(0.0f, progression_.recallRemaining_)));
+            if (recallFill_)
+            {
+                const float frac = Clamp(progression_.recallProgress_, 0.0f, 1.0f);
+                recallFill_->SetSize(static_cast<int>(frac * CaptureBarWidth + 0.5f), CaptureBarHeight);
             }
         }
     }

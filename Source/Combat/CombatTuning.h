@@ -39,8 +39,8 @@ inline WeaponDesc Spinfusor()
     desc.name_ = "Spinfusor";
     desc.fireInterval_ = 0.85f;
     desc.maxAmmo_ = 24;
-    desc.damage_ = 90.0f;
-    desc.projectileSpeed_ = 80.0f;
+    desc.damage_ = 95.0f;
+    desc.projectileSpeed_ = 84.0f;
     desc.splashRadius_ = 5.0f;
     desc.knockback_ = 22.0f;
     // Self-damage is reduced: the disc is the movement tool, so a clean disc jump should cost a
@@ -68,11 +68,11 @@ inline WeaponDesc Chaingun()
     desc.name_ = "Chaingun";
     desc.fireInterval_ = 0.09f;
     desc.maxAmmo_ = 300;
-    desc.damage_ = 9.0f;
+    desc.damage_ = 10.0f;
     desc.projectileSpeed_ = 250.0f;
     desc.splashRadius_ = 0.0f;
-    desc.range_ = 300.0f;
-    desc.spreadDegrees_ = 1.2f;
+    desc.range_ = 240.0f;
+    desc.spreadDegrees_ = 3.4f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.5f;
     desc.projectileMaterial_ = "bullet";
@@ -88,11 +88,11 @@ inline WeaponDesc GrenadeLauncher()
 {
     WeaponDesc desc;
     desc.name_ = "Grenade Launcher";
-    desc.fireInterval_ = 0.8f;
-    desc.maxAmmo_ = 12;
-    desc.damage_ = 55.0f;
-    desc.projectileSpeed_ = 30.0f;
-    desc.splashRadius_ = 5.0f;
+    desc.fireInterval_ = 0.75f;
+    desc.maxAmmo_ = 16;
+    desc.damage_ = 80.0f;
+    desc.projectileSpeed_ = 34.0f;
+    desc.splashRadius_ = 6.0f;
     desc.knockback_ = 12.0f;
     desc.selfDamageScale_ = 0.4f;
     desc.range_ = 300.0f;
@@ -111,9 +111,9 @@ inline WeaponDesc LaserRifle()
 {
     WeaponDesc desc;
     desc.name_ = "Laser Rifle";
-    desc.fireInterval_ = 1.1f;
-    desc.maxAmmo_ = 12;
-    desc.damage_ = 75.0f;
+    desc.fireInterval_ = 1.0f;
+    desc.maxAmmo_ = 16;
+    desc.damage_ = 85.0f;
     desc.projectileSpeed_ = 0.0f;
     desc.splashRadius_ = 0.0f;
     desc.range_ = 600.0f;
@@ -140,7 +140,7 @@ inline WeaponDesc EnemyChaingun()
     desc.range_ = 260.0f;
     // Wide on purpose now that enemies lead their shots: at this cone a burst sent at a running
     // player mostly misses them, and hits a player who stands still.
-    desc.spreadDegrees_ = 5.0f;
+    desc.spreadDegrees_ = 6.2f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.6f;
     desc.projectileMaterial_ = "bullet";
@@ -155,7 +155,7 @@ inline WeaponDesc EnemyGrenadeLauncher()
     desc.name_ = "Enemy Grenade Launcher";
     desc.fireInterval_ = 2.0f;
     desc.maxAmmo_ = 0;
-    desc.damage_ = 45.0f;
+    desc.damage_ = 40.0f;
     desc.projectileSpeed_ = 30.0f;
     desc.splashRadius_ = 5.0f;
     desc.knockback_ = 10.0f;
@@ -174,9 +174,9 @@ inline WeaponDesc EnemySpinfusor()
 {
     WeaponDesc desc;
     desc.name_ = "Enemy Spinfusor";
-    desc.fireInterval_ = 1.6f;
+    desc.fireInterval_ = 1.7f;
     desc.maxAmmo_ = 0;
-    desc.damage_ = 45.0f;
+    desc.damage_ = 40.0f;
     desc.projectileSpeed_ = 65.0f;
     desc.splashRadius_ = 4.5f;
     desc.knockback_ = 12.0f;
@@ -199,7 +199,7 @@ inline WeaponDesc HeavyCannon()
     desc.name_ = "Heavy Cannon";
     desc.fireInterval_ = 1.6f;
     desc.maxAmmo_ = 0;
-    desc.damage_ = 35.0f;
+    desc.damage_ = 38.0f;
     desc.projectileSpeed_ = 45.0f;
     desc.splashRadius_ = 6.0f;
     desc.knockback_ = 18.0f;
@@ -247,8 +247,8 @@ inline WeaponDesc HeavySpinfusor()
     desc.name_ = "Heavy Spinfusor";
     desc.fireInterval_ = 1.00f;
     desc.maxAmmo_ = 18;
-    desc.damage_ = 135.0f;
-    desc.projectileSpeed_ = 88.0f;
+    desc.damage_ = 140.0f;
+    desc.projectileSpeed_ = 92.0f;
     desc.splashRadius_ = 6.2f;
     desc.knockback_ = 26.0f;
     desc.selfDamageScale_ = 0.30f;
@@ -273,8 +273,8 @@ inline WeaponDesc StormChaingun()
     desc.damage_ = 12.0f;
     desc.projectileSpeed_ = 280.0f;
     desc.splashRadius_ = 0.0f;
-    desc.range_ = 340.0f;
-    desc.spreadDegrees_ = 0.9f;
+    desc.range_ = 280.0f;
+    desc.spreadDegrees_ = 2.4f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.5f;
     desc.projectileMaterial_ = "bullet";
@@ -289,9 +289,9 @@ inline WeaponDesc RailLaser()
 {
     WeaponDesc desc;
     desc.name_ = "Rail Laser";
-    desc.fireInterval_ = 1.25f;
-    desc.maxAmmo_ = 10;
-    desc.damage_ = 130.0f;
+    desc.fireInterval_ = 1.15f;
+    desc.maxAmmo_ = 14;
+    desc.damage_ = 145.0f;
     desc.projectileSpeed_ = 0.0f;
     desc.splashRadius_ = 0.0f;
     desc.range_ = 750.0f;
@@ -315,7 +315,7 @@ inline WeaponDesc AutoTurretPulse()
     desc.projectileSpeed_ = 220.0f;
     desc.splashRadius_ = 0.0f;
     desc.range_ = 140.0f;
-    desc.spreadDegrees_ = 1.2f;
+    desc.spreadDegrees_ = 0.7f;
     desc.gravityScale_ = 0.0f;
     desc.lifetime_ = 1.2f;
     desc.projectileMaterial_ = "accent";
@@ -398,6 +398,26 @@ inline WeaponDesc SwarmerShotgun()
     desc.range_ = 16.0f;
     desc.spreadDegrees_ = 8.0f;
     desc.pelletCount_ = 4;
+    return desc;
+}
+
+/// Defensive enemy auto-turret guarding Tier 2-3 outposts: steady mid-range suppression fire
+/// with visible tracer bolts so attackers can dodge, flank, or snipe from outside 110 m.
+inline WeaponDesc EnemyOutpostTurret()
+{
+    WeaponDesc desc;
+    desc.name_ = "Enemy Outpost Turret";
+    desc.fireInterval_ = 0.32f;
+    desc.maxAmmo_ = 0;
+    desc.damage_ = 12.0f;
+    desc.projectileSpeed_ = 140.0f;
+    desc.splashRadius_ = 0.0f;
+    desc.range_ = 110.0f;
+    desc.spreadDegrees_ = 1.5f;
+    desc.gravityScale_ = 0.0f;
+    desc.lifetime_ = 1.2f;
+    desc.projectileMaterial_ = "goal";
+    desc.projectileRadius_ = 0.14f;
     return desc;
 }
 

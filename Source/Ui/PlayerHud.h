@@ -13,6 +13,7 @@
 #pragma once
 
 #include <EASTL/string.h>
+#include <EASTL/vector.h>
 
 #include <Urho3D/Container/Ptr.h>
 #include <Urho3D/Core/Object.h>
@@ -37,11 +38,30 @@ class WeaponHolder;
 struct HudProgressionState
 {
     int credits_{0};
+    int bankedCredits_{0};
+    int carriedCredits_{0};
+    int carriedBlueprints_{0};
     ea::string turretKitName_{"Pulse"};
     int unlockedBlueprints_{1};
     int totalBlueprints_{8};
     bool healingBeaconUnlocked_{false};
     float healingBeaconCooldown_{0.0f};
+
+    bool recallActive_{false};
+    float recallProgress_{0.0f};
+    float recallRemaining_{0.0f};
+    float recallCooldown_{0.0f};
+    bool zoomed_{false};
+
+    struct TxStatus
+    {
+        ea::string name_;
+        float fraction_{1.0f};
+        bool alive_{true};
+    };
+    bool hasGenerator_{false};
+    float generatorFraction_{1.0f};
+    ea::vector<TxStatus> transmissionStations_;
 
     bool captureVisible_{false};
     bool captureInZone_{false};
@@ -110,11 +130,18 @@ private:
     SharedPtr<Text> spawnShieldText_;
 
     SharedPtr<Text> waveText_;
+    SharedPtr<Text> baseStatusText_;
+    SharedPtr<Text> zoomText_;
 
     SharedPtr<UIElement> captureRoot_;
     SharedPtr<BorderImage> captureTrack_;
     SharedPtr<BorderImage> captureFill_;
     SharedPtr<Text> captureText_;
+
+    SharedPtr<UIElement> recallRoot_;
+    SharedPtr<BorderImage> recallTrack_;
+    SharedPtr<BorderImage> recallFill_;
+    SharedPtr<Text> recallText_;
 
     SharedPtr<Text> respawnText_;
 

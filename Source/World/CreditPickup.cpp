@@ -55,10 +55,11 @@ void CreditPickup::RegisterObject(Context* context)
     context->AddFactoryReflection<CreditPickup>("Component/Nr/CreditPickup");
 }
 
-void CreditPickup::SetPickup(int credits, Progression* progression)
+void CreditPickup::SetPickup(int credits, Progression* progression, int sourceOutpostIndex)
 {
     credits_ = Max(0, credits);
     progression_ = progression;
+    sourceOutpostIndex_ = sourceOutpostIndex;
 }
 
 void CreditPickup::Start()
@@ -138,12 +139,12 @@ void CreditPickup::Update(float timeStep)
         return;
 
     if (progression_)
-        progression_->AddCredits(credits_);
+        progression_->AddCarriedCredits(credits_, sourceOutpostIndex_);
 
     if (auto* sounds = GetSubsystem<SoundManager>())
         sounds->Play2D("blueprint_unlock", 0.50f, 1.35f);
 
-    URHO3D_LOGINFO("Collected +{} Cr", credits_);
+    URHO3D_LOGINFO("Collected +{} Cr (carried, outpost {})", credits_, sourceOutpostIndex_);
 
     using namespace CreditPickedUp;
     VariantMap& eventData = GetEventDataMap();
@@ -160,7 +161,8 @@ void CreditPickup::HandleEndFrame(StringHash eventType, VariantMap& eventData)
         node_->Remove();
 }
 
-Node* SpawnCreditPickup(Scene* scene, const Vector3& position, int credits, Progression* progression)
+Node* SpawnCreditPickup(Scene* scene, const Vector3& position, int credits, Progression* progression,
+    int sourceOutpostIndex)
 {
     if (!scene || credits <= 0)
         return nullptr;
@@ -213,7 +215,7 @@ Node* SpawnCreditPickup(Scene* scene, const Vector3& position, int credits, Prog
     }
 
     auto* pickup = node->CreateComponent<CreditPickup>();
-    pickup->SetPickup(credits, progression);
+    pickup->SetPickup(credits, progression, sourceOutpostIndex);
     return node;
 }
 

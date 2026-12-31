@@ -245,7 +245,7 @@ void DebugOverlay::Start()
     crosshair_->SetAlignment(HA_CENTER, VA_CENTER);
     crosshair_->SetPosition(0, 0);
     crosshair_->SetSize(CrosshairSize, CrosshairSize);
-    crosshair_->SetColor(Color::WHITE);
+    crosshair_->SetColor(zoomed_ ? Color(0.35f, 0.92f, 1.0f, 0.96f) : Color::WHITE);
     crosshair_->SetVisible(crosshairVisible_);
 
     // Matching 33x33 diagonal X hitmarker flashing white on hit or bright red on kill.
@@ -273,6 +273,15 @@ void DebugOverlay::SetCrosshairVisible(bool visible)
         crosshair_->SetVisible(visible);
     if (hitmarker_)
         hitmarker_->SetVisible(visible && hitmarkerTimer_ > 0.0f);
+}
+
+void DebugOverlay::SetZoomed(bool zoomed)
+{
+    if (zoomed_ == zoomed)
+        return;
+    zoomed_ = zoomed;
+    if (crosshair_)
+        crosshair_->SetColor(zoomed_ ? Color(0.35f, 0.92f, 1.0f, 0.96f) : Color::WHITE);
 }
 
 void DebugOverlay::TriggerHitmarker(bool killed)
@@ -336,8 +345,9 @@ void DebugOverlay::Refresh(const PlayerController& player, const ea::string& tit
     // movement code is trying to produce. When they diverge, something is being blocked.
     ea::string output;
     output += Format("%s\n", title.c_str());
-    output += Format("fps %.0f   %s   %s\n", fps, player.IsOnGround() ? "GROUND" : "AIR",
-        player.IsSkiing() ? "SKIING" : (player.IsThrusting() ? "THRUSTING" : ""));
+    output += Format("fps %.0f   %s   %s%s\n", fps, player.IsOnGround() ? "GROUND" : "AIR",
+        player.IsSkiing() ? "SKIING" : (player.IsThrusting() ? "THRUSTING" : ""),
+        zoomed_ ? "   [ZOOM 2.4x]" : "");
     // Horizontal and vertical are shown apart on purpose: total speed drops hard on landing because
     // the vertical part is absorbed by the ground, which is not lost momentum and should not read
     // as if it were.
@@ -404,7 +414,7 @@ void DebugOverlay::Refresh(const PlayerController& player, const ea::string& tit
             output += Format("repair ready (F)\n");
     }
 
-    output += Format("LMB fire   Q swap   E use   F repair   SPACE ski   RMB jet   Z camera   BACKSPACE respawn\n");
+    output += Format("LMB fire   Q swap   E use   F repair   V/Shift zoom   B recall   SPACE ski   RMB jet   Z cam\n");
 
     text_->SetText(output);
 }

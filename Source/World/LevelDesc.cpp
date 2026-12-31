@@ -91,6 +91,8 @@ TerrainDesc ReadTerrain(const JSONValue& entry)
     terrain.detailAmplitude_ = entry.Get("detailAmplitude").GetFloat(terrain.detailAmplitude_);
     terrain.detailOctaves_ = entry.Get("detailOctaves").GetInt(terrain.detailOctaves_);
     terrain.detailFrequency_ = entry.Get("detailFrequency").GetFloat(terrain.detailFrequency_);
+    terrain.waveAmplitude_ = entry.Get("waveAmplitude").GetFloat(terrain.waveAmplitude_);
+    terrain.waveWavelength_ = entry.Get("waveWavelength").GetFloat(terrain.waveWavelength_);
 
     const JSONValue& carve = entry.Get("carve");
     if (carve.IsObject())
@@ -841,6 +843,23 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
         hasGenerator_ = true;
     }
 
+    const JSONValue& transmissionStations = root.Get("transmissionStations");
+    if (transmissionStations.IsArray())
+    {
+        for (unsigned i = 0; i < transmissionStations.Size(); ++i)
+        {
+            const JSONValue& entry = transmissionStations[i];
+            if (!entry.IsObject())
+                continue;
+            TransmissionStationDesc tx;
+            tx.name_ = ReadString(entry.Get("name"), Format("TX-{}", i + 1));
+            tx.position_ = ReadVector3(entry.Get("position"), Vector3::ZERO);
+            tx.health_ = entry.Get("health").GetFloat(tx.health_);
+            tx.size_ = ReadVector3(entry.Get("size"), tx.size_);
+            transmissionStations_.push_back(tx);
+        }
+    }
+
     const JSONValue& waveDefaults = root.Get("waveDefaults");
     if (waveDefaults.IsObject())
     {
@@ -859,10 +878,11 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
             wave.at_ = entry.Get("at").GetFloat(wave.at_);
             wave.announce_ = entry.Get("announce").GetBool(wave.announce_);
 
-            // A wave's own weapon/type/stagger are defaults for its small waves; one can override.
+            // A wave's own weapon/type/stagger/target are defaults for its small waves; one can override.
             const ea::string weaponDefault = LowerAscii(ReadString(entry.Get("weapon"), "mixed"));
             const ea::string typeDefault = LowerAscii(ReadString(entry.Get("type"), ""));
             const float staggerDefault = entry.Get("stagger").GetFloat(-1.0f);
+            const ea::string targetDefault = LowerAscii(ReadString(entry.Get("target"), ""));
 
             const JSONValue& smallWaves = entry.Get("smallWaves");
             if (smallWaves.IsArray())
@@ -877,6 +897,7 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
                     desc.type_ = LowerAscii(ReadString(small.Get("type"), typeDefault));
                     desc.stagger_ = small.Get("stagger").GetFloat(staggerDefault);
                     desc.delay_ = small.Get("delay").GetFloat(0.0f);
+                    desc.target_ = LowerAscii(ReadString(small.Get("target"), targetDefault));
                     if (desc.count_ <= 0)
                         continue;
                     wave.smallWaves_.push_back(desc);
@@ -891,6 +912,7 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
                 desc.weapon_ = weaponDefault;
                 desc.type_ = typeDefault;
                 desc.stagger_ = staggerDefault;
+                desc.target_ = targetDefault;
                 if (desc.count_ > 0)
                     wave.smallWaves_.push_back(desc);
             }
@@ -943,6 +965,7 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
             outpost.innerHealth_ = entry.Get("innerHealth").GetFloat(outpost.innerHealth_);
             outpost.innerCredits_ = entry.Get("innerCredits").GetInt(outpost.innerCredits_);
             outpost.defenderCount_ = entry.Get("defenderCount").GetInt(outpost.defenderCount_);
+            outpost.turretCount_ = Max(0, entry.Get("turretCount").GetInt(outpost.turretCount_));
             outpost.hasOuter_ = entry.Get("hasOuter").GetBool(outpost.hasOuter_);
             outposts_.push_back(outpost);
         }

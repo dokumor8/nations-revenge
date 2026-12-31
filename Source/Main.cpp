@@ -14,6 +14,7 @@
 
 #include "Game.h"
 #include "Test/Iter3SelfTest.h"
+#include "Test/Iter4SelfTest.h"
 
 using namespace Urho3D;
 
@@ -82,22 +83,23 @@ public:
         parser.add_flag("--bot", bot_,
             "Drive the player with a simple defender bot (for automated combat/balance tests)");
         parser.add_flag("--self-test", selfTest_,
-            "Run deterministic Iteration 3 headless self-tests and exit");
+            "Run deterministic Iteration 3 & 4 headless self-tests and exit");
     }
 
     void Start() override
     {
         if (selfTest_)
         {
-            const int rc = Nr::RunIter3SelfTests(context_);
-            if (rc == 0)
+            const int rc3 = Nr::RunIter3SelfTests(context_);
+            const int rc4 = Nr::RunIter4SelfTests(context_);
+            if (rc3 == 0 && rc4 == 0)
             {
                 if (auto* engine = GetSubsystem<Engine>())
                     engine->Exit();
             }
             else
             {
-                ErrorExit("Iter3 self-tests failed");
+                ErrorExit("Self-tests failed");
             }
             return;
         }

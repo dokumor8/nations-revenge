@@ -173,6 +173,8 @@ inline constexpr float JumpCooldown = 0.30f;
 /// @{
 inline constexpr float MouseSensitivity = 0.11f;
 inline constexpr float MaxPitchDegrees = 89.0f;
+inline constexpr float PlayerZoomFov = 32.0f;
+inline constexpr float ZoomSensitivityScale = 0.42f;
 /// @}
 
 /// Game rules. ///
@@ -182,6 +184,10 @@ inline constexpr float MaxPitchDegrees = 89.0f;
 inline constexpr float RespawnSeconds = 5.0f;
 /// Invulnerability duration granted after respawning.
 inline constexpr float SpawnProtectionSeconds = 3.0f;
+/// Recall channel time (B), post-recall cooldown, and dropped carried-loot expiry (5 min).
+inline constexpr float RecallChannelSeconds = 2.8f;
+inline constexpr float RecallCooldownSeconds = 20.0f;
+inline constexpr float CarriedLootLifetime = 300.0f;
 
 /// Healing. ///
 

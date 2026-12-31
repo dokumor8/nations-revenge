@@ -9,9 +9,11 @@
 #include <Urho3D/Scene/Scene.h>
 
 #include "Audio/SoundManager.h"
+#include "Combat/Health.h"
 #include "Core/MaterialLibrary.h"
 #include "World/Enemy.h"
 #include "World/LevelDesc.h"
+#include "World/Structure.h"
 
 namespace Nr
 {
@@ -19,9 +21,9 @@ namespace Nr
 namespace
 {
 
-/// Heavy stats. A tank is a wall that walks: much more health, slower than a trooper, and with the
-/// same long sight range so it notices the player as soon as the line opens up.
-constexpr float HeavyHealth = 320.0f;
+/// Elite & Heavy stats: bumped to balance upgraded player Spinfusor/Laser/Grenade output.
+constexpr float EliteHealth = 100.0f;
+constexpr float HeavyHealth = 360.0f;
 constexpr float HeavySpeed = 2.6f;
 constexpr float HeavySightRange = 70.0f;
 /// How far an elite looks. A rookie notices the player at the default 70 m; an elite covers the
@@ -32,6 +34,19 @@ constexpr float SwarmerHealth = 20.0f;
 constexpr float SwarmerSpeed = 8.0f;
 constexpr float SwarmerSightRange = 48.0f;
 constexpr float SwarmerGuardRange = 16.0f;
+
+ea::string NormalizeTargetKey(const ea::string& raw)
+{
+    ea::string out = raw;
+    for (char& c : out)
+    {
+        if (c >= 'A' && c <= 'Z')
+            c = (char)(c - 'A' + 'a');
+        else if (c == '-')
+            c = '_';
+    }
+    return out;
+}
 
 }
 
@@ -53,6 +68,7 @@ void WaveDirector::Setup(Scene* scene, Node* generator, const ea::vector<EnemyPa
     wavesStarted_ = 0;
     elapsed_ = 0.0f;
     liveEnemies_ = 0;
+    liveCountTimer_ = 0.0f;
     diagnosticTimer_ = 5.0f;
     doomCountdown_ = doomDelayAfterLast_;
     doomWaveTriggered_ = false;
@@ -70,6 +86,7 @@ void WaveDirector::Setup(Scene* scene, Node* generator, const ea::vector<EnemyPa
             gs.count_ = small.count_;
             gs.stagger_ = small.stagger_ >= 0.0f ? small.stagger_ : schedule_.defaultStagger_;
             gs.nextSpawnAt_ = wave.at_ + small.delay_;
+            gs.target_ = NormalizeTargetKey(small.target_);
             state.smallWaves_.push_back(gs);
         }
         states_.push_back(state);
@@ -151,11 +168,11 @@ void WaveDirector::TriggerDoomWave()
     if (!paths_.empty())
     {
         for (int i = 0; i < 8; ++i)
-            SpawnOne(static_cast<unsigned>(i) % paths_.size(), "mixed", "", i);
+            SpawnOne(static_cast<unsigned>(i) % paths_.size(), "mixed", "", ea::string(), i);
         for (int i = 0; i < 4; ++i)
-            SpawnOne(static_cast<unsigned>(i) % paths_.size(), "spinfusor", "elite", i);
+            SpawnOne(static_cast<unsigned>(i) % paths_.size(), "spinfusor", "elite", ea::string(), i);
         for (int i = 0; i < 3; ++i)
-            SpawnOne(static_cast<unsigned>(i) % paths_.size(), "heavy", "heavy", i);
+            SpawnOne(static_cast<unsigned>(i) % paths_.size(), "heavy", "heavy", ea::string(), i);
     }
 
     if (onDoomWave)
@@ -205,6 +222,35 @@ unsigned WaveDirector::ResolvePath(unsigned ordinal, const ea::string& from) con
     }
 
     return ordinal % paths_.size();
+}
+
+Node* WaveDirector::FindTransmissionStation(const ea::string& target) const
+{
+    if (!scene_ || target.empty())
+        return nullptr;
+
+    const ea::string key = NormalizeTargetKey(target);
+    ea::vector<Node*> structures;
+    scene_->GetChildrenWithComponent(structures, Structure::GetTypeStatic(), true);
+
+    Node* sideFallback = nullptr;
+    const float genX = generator_ ? generator_->GetWorldPosition().x_ : 0.0f;
+
+    for (Node* sNode : structures)
+    {
+        auto* structure = sNode ? sNode->GetComponent<Structure>() : nullptr;
+        if (!structure || structure->GetRole() != StructureRole::TransmissionStation)
+            continue;
+
+        if (NormalizeTargetKey(sNode->GetName()) == key)
+            return sNode;
+
+        const float sx = sNode->GetWorldPosition().x_;
+        if ((key == "tx_sw" && sx < genX) || (key == "tx_se" && sx >= genX))
+            sideFallback = sNode;
+    }
+
+    return sideFallback;
 }
 
 float WaveDirector::GetTimeToNextWave() const
@@ -293,7 +339,7 @@ void WaveDirector::Update(float timeStep)
             const SmallWaveDesc& desc = wave.smallWaves_[g];
             while (group.spawned_ < group.count_ && elapsed_ >= group.nextSpawnAt_)
             {
-                SpawnOne(group.pathIndex_, desc.weapon_, desc.type_, group.spawned_);
+                SpawnOne(group.pathIndex_, desc.weapon_, desc.type_, group.target_, group.spawned_);
                 ++group.spawned_;
                 group.nextSpawnAt_ += group.stagger_;
             }
@@ -304,7 +350,12 @@ void WaveDirector::Update(float timeStep)
 
     allSpawned_ = allDone;
 
-    liveEnemies_ = CountLiveEnemies();
+    liveCountTimer_ -= timeStep;
+    if (liveCountTimer_ <= 0.0f || (allSpawned_ && liveEnemies_ <= 8))
+    {
+        liveEnemies_ = CountLiveEnemies();
+        liveCountTimer_ = 0.10f;
+    }
     if (allSpawned_ && doomEnabled_ && !doomWaveTriggered_)
     {
         doomCountdown_ -= timeStep;
@@ -330,7 +381,7 @@ void WaveDirector::Update(float timeStep)
 }
 
 void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const ea::string& type,
-    int ordinal)
+    const ea::string& target, int ordinal)
 {
     if (pathIndex >= paths_.size() || paths_[pathIndex].route_.empty())
         return;
@@ -342,6 +393,7 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
     {
         desc.kind_ = EnemyKind::Elite;
         desc.weapon_ = EnemyWeapon::Spinfusor;
+        desc.health_ = EliteHealth;
         // Elites see further than a rookie: they are the ones who pick a player off a wall or out of
         // the air from across the bowl, and their spinfusor has the reach for it.
         desc.sightRange_ = EliteSightRange;
@@ -385,11 +437,42 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
         spawn += path.spawnForward_ * (sinf(angle) * radius) + right * (cosf(angle) * radius);
     }
 
+    Node* objectiveNode = generator_.Get();
+    Node* fallbackNode = nullptr;
+
     ea::vector<Vector3> route;
-    route.reserve(path.route_.size() + 1);
-    route.push_back(spawn);
-    for (const Vector3& point : path.route_)
-        route.push_back(point);
+    if (target == "tx_sw" || target == "tx_se")
+    {
+        if (Node* txNode = FindTransmissionStation(target))
+        {
+            auto* txHealth = txNode->GetComponent<Health>();
+            if (!txHealth || txHealth->IsAlive())
+            {
+                objectiveNode = txNode;
+                fallbackNode = generator_.Get();
+
+                const ea::vector<Vector3>& outer = !path.outerRoute_.empty() ? path.outerRoute_ : path.route_;
+                route.reserve(outer.size() + 3);
+                route.push_back(spawn);
+                for (const Vector3& point : outer)
+                    route.push_back(point);
+
+                // Branch from outer gate road directly to the Transmission Station's perimeter,
+                // bypassing road.approach_ so attackers never enter the courtyard/Generator hall.
+                const Vector3 txPos = txNode->GetWorldPosition();
+                route.push_back(Vector3(txPos.x_, txPos.y_, txPos.z_ + 40.0f));
+                route.push_back(Vector3(txPos.x_, txPos.y_, txPos.z_ + 14.0f));
+            }
+        }
+    }
+
+    if (route.empty())
+    {
+        route.reserve(path.route_.size() + 1);
+        route.push_back(spawn);
+        for (const Vector3& point : path.route_)
+            route.push_back(point);
+    }
 
     // Rookies and swarmers are pale orange, elites and heavies darker.
     Material* body = nullptr;
@@ -397,7 +480,14 @@ void WaveDirector::SpawnOne(unsigned pathIndex, const ea::string& weapon, const 
         body = materials->Get(
             (desc.kind_ == EnemyKind::Rookie || desc.kind_ == EnemyKind::Swarmer) ? "enemyRookie" : "enemyElite");
 
-    CreateEnemy(scene_, desc, route, generator_, body);
+    if (Node* enemyNode = CreateEnemy(scene_, desc, route, objectiveNode, body))
+    {
+        if (fallbackNode)
+        {
+            if (auto* enemy = enemyNode->GetComponent<Enemy>())
+                enemy->SetFallbackGenerator(fallbackNode);
+        }
+    }
 }
 
 int WaveDirector::CountLiveEnemies() const
@@ -478,9 +568,11 @@ ea::vector<EnemyPath> BuildEnemyPaths(const LevelDesc& level, float spawnDistanc
 
             EnemyPath path;
             for (unsigned i = 0; i <= spawnIndex; ++i)
-                path.route_.push_back(Vector3(road.points_[i].x_, 0.0f, road.points_[i].y_));
-            // Walked inward: the gate first, then out into the courtyard.
-            ea::reverse(path.route_.begin(), path.route_.end());
+                path.outerRoute_.push_back(Vector3(road.points_[i].x_, 0.0f, road.points_[i].y_));
+            // Walked inward: outer road down to road.points_[0] just outside the gate.
+            ea::reverse(path.outerRoute_.begin(), path.outerRoute_.end());
+
+            path.route_ = path.outerRoute_;
             for (const Vector2& point : road.approach_)
                 path.route_.push_back(Vector3(point.x_, 0.0f, point.y_));
 

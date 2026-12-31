@@ -60,6 +60,8 @@ public:
     /// leave the player without a crosshair.
     void SetCrosshairVisible(bool visible);
     bool IsCrosshairVisible() const { return crosshairVisible_; }
+    void SetZoomed(bool zoomed);
+    bool IsZoomed() const { return zoomed_; }
 
     /// Flash the diagonal X hitmarker (white on hit, bright red on kill) for 0.18 s.
     void TriggerHitmarker(bool killed);
@@ -91,6 +93,7 @@ private:
     bool visible_{true};
     bool perfVisible_{false};
     bool crosshairVisible_{true};
+    bool zoomed_{false};
 };
 
 /// printf-style formatting into an ea::string. Cheaper to read than a pile of ToString calls.

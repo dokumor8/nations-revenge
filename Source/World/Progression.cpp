@@ -32,35 +32,78 @@ Progression::Progression(Context* context)
 
 void Progression::Reset()
 {
-    credits_ = StartingCredits;
-    unlocked_.fill(false);
-    unlocked_[static_cast<size_t>(BlueprintId::TurretPulse)] = true;
+    bankedCredits_ = StartingCredits;
+    carriedBuckets_.clear();
+    activated_.fill(false);
+    activated_[static_cast<size_t>(BlueprintId::TurretPulse)] = true;
+    carriedBlueprints_.clear();
     selectedTurret_ = TurretKind::Pulse;
+}
+
+int Progression::GetCarriedCredits() const
+{
+    int sum = 0;
+    for (const CreditBucket& bucket : carriedBuckets_)
+        sum += bucket.amount_;
+    return sum;
+}
+
+void Progression::AddBankedCredits(int amount)
+{
+    if (amount <= 0)
+        return;
+    bankedCredits_ += amount;
+}
+
+void Progression::AddCarriedCredits(int amount, int sourceOutpostIndex)
+{
+    if (amount <= 0)
+        return;
+
+    for (CreditBucket& bucket : carriedBuckets_)
+    {
+        if (bucket.sourceOutpostIndex_ == sourceOutpostIndex)
+        {
+            bucket.amount_ += amount;
+            return;
+        }
+    }
+    carriedBuckets_.push_back(CreditBucket{ sourceOutpostIndex, amount });
 }
 
 void Progression::AddCredits(int amount)
 {
-    if (amount <= 0)
-        return;
-    credits_ += amount;
+    AddCarriedCredits(amount, -1);
 }
 
 bool Progression::SpendCredits(int cost)
 {
-    if (cost < 0 || credits_ < cost)
+    if (cost < 0 || bankedCredits_ < cost)
         return false;
-    credits_ -= cost;
+    bankedCredits_ -= cost;
     return true;
 }
 
 bool Progression::Unlock(BlueprintId id)
 {
     const size_t idx = static_cast<size_t>(id);
-    if (idx >= unlocked_.size())
+    if (idx >= activated_.size())
         return false;
-    if (unlocked_[idx])
+
+    for (unsigned i = 0; i < carriedBlueprints_.size();)
+    {
+        if (carriedBlueprints_[i].id_ == id)
+        {
+            carriedBlueprints_[i] = carriedBlueprints_.back();
+            carriedBlueprints_.pop_back();
+            continue;
+        }
+        ++i;
+    }
+
+    if (activated_[idx])
         return false;
-    unlocked_[idx] = true;
+    activated_[idx] = true;
     URHO3D_LOGINFO("Progression: unlocked blueprint '{}'", GetBlueprintName(id));
     return true;
 }
@@ -68,13 +111,23 @@ bool Progression::Unlock(BlueprintId id)
 bool Progression::IsUnlocked(BlueprintId id) const
 {
     const size_t idx = static_cast<size_t>(id);
-    return idx < unlocked_.size() && unlocked_[idx];
+    return idx < activated_.size() && activated_[idx];
+}
+
+bool Progression::IsCarried(BlueprintId id) const
+{
+    for (const CarriedBlueprint& bp : carriedBlueprints_)
+    {
+        if (bp.id_ == id)
+            return true;
+    }
+    return false;
 }
 
 int Progression::GetUnlockedCount() const
 {
     int count = 0;
-    for (bool flag : unlocked_)
+    for (bool flag : activated_)
     {
         if (flag)
             ++count;
@@ -82,48 +135,57 @@ int Progression::GetUnlockedCount() const
     return count;
 }
 
-bool Progression::UnlockForOutpost(RewardCategory category, int tier, unsigned seed,
-    BlueprintId* outUnlocked, ea::string* outLabel)
+bool Progression::PickCandidateForOutpost(RewardCategory category, int tier, unsigned seed,
+    const ea::array<bool, Count>* excludedMask, BlueprintId& outChosen) const
 {
-    ea::vector<BlueprintId> pool;
+    const auto isEligible = [this, excludedMask](BlueprintId id) -> bool
+    {
+        const size_t idx = static_cast<size_t>(id);
+        if (idx >= Count || HasBlueprint(id))
+            return false;
+        if (excludedMask && (*excludedMask)[idx])
+            return false;
+        return true;
+    };
 
+    ea::vector<BlueprintId> pool;
     switch (category)
     {
     case RewardCategory::TurretBlueprint:
         if (tier <= 1)
         {
-            if (!IsUnlocked(BlueprintId::TurretFlak))
+            if (isEligible(BlueprintId::TurretFlak))
                 pool.push_back(BlueprintId::TurretFlak);
-            else if (!IsUnlocked(BlueprintId::TurretRail))
+            else if (isEligible(BlueprintId::TurretRail))
                 pool.push_back(BlueprintId::TurretRail);
         }
         else
         {
-            if (!IsUnlocked(BlueprintId::TurretFlak))
+            if (isEligible(BlueprintId::TurretFlak))
                 pool.push_back(BlueprintId::TurretFlak);
-            if (!IsUnlocked(BlueprintId::TurretRail))
+            if (isEligible(BlueprintId::TurretRail))
                 pool.push_back(BlueprintId::TurretRail);
         }
         break;
 
     case RewardCategory::SupportModule:
-        if (!IsUnlocked(BlueprintId::HealingBeacon))
+        if (isEligible(BlueprintId::HealingBeacon))
             pool.push_back(BlueprintId::HealingBeacon);
         break;
 
     case RewardCategory::WeaponsVault:
-        if (!IsUnlocked(BlueprintId::WeaponHeavySpinfusor))
+        if (isEligible(BlueprintId::WeaponHeavySpinfusor))
             pool.push_back(BlueprintId::WeaponHeavySpinfusor);
-        if (!IsUnlocked(BlueprintId::WeaponStormChaingun))
+        if (isEligible(BlueprintId::WeaponStormChaingun))
             pool.push_back(BlueprintId::WeaponStormChaingun);
-        if (!IsUnlocked(BlueprintId::WeaponRailLaser))
+        if (isEligible(BlueprintId::WeaponRailLaser))
             pool.push_back(BlueprintId::WeaponRailLaser);
         break;
 
     case RewardCategory::SuitLab:
-        if (!IsUnlocked(BlueprintId::SuitEnergyCore))
+        if (isEligible(BlueprintId::SuitEnergyCore))
             pool.push_back(BlueprintId::SuitEnergyCore);
-        if (!IsUnlocked(BlueprintId::SuitReinforcedPlating))
+        if (isEligible(BlueprintId::SuitReinforcedPlating))
             pool.push_back(BlueprintId::SuitReinforcedPlating);
         break;
     }
@@ -132,7 +194,17 @@ bool Progression::UnlockForOutpost(RewardCategory category, int tier, unsigned s
         return false;
 
     const unsigned mixed = seed != 0u ? MixSeed(seed) : static_cast<unsigned>(Rand());
-    const BlueprintId chosen = pool[mixed % pool.size()];
+    outChosen = pool[mixed % pool.size()];
+    return true;
+}
+
+bool Progression::UnlockForOutpost(RewardCategory category, int tier, unsigned seed,
+    BlueprintId* outUnlocked, ea::string* outLabel)
+{
+    BlueprintId chosen = BlueprintId::TurretPulse;
+    if (!PickCandidateForOutpost(category, tier, seed, nullptr, chosen))
+        return false;
+
     Unlock(chosen);
     if (outUnlocked)
         *outUnlocked = chosen;
@@ -141,11 +213,41 @@ bool Progression::UnlockForOutpost(RewardCategory category, int tier, unsigned s
     return true;
 }
 
+bool Progression::CarryBlueprint(BlueprintId id, int sourceOutpostIndex)
+{
+    const size_t idx = static_cast<size_t>(id);
+    if (idx >= Count || HasBlueprint(id))
+        return false;
+
+    carriedBlueprints_.push_back(CarriedBlueprint{ id, sourceOutpostIndex });
+    URHO3D_LOGINFO("Progression: carried blueprint '{}' (outpost {})", GetBlueprintName(id),
+        sourceOutpostIndex);
+    return true;
+}
+
+bool Progression::CarryBlueprintForOutpost(RewardCategory category, int tier, unsigned seed,
+    int sourceOutpostIndex, const ea::array<bool, Count>* excludedMask,
+    BlueprintId* outId, ea::string* outLabel)
+{
+    BlueprintId chosen = BlueprintId::TurretPulse;
+    if (!PickCandidateForOutpost(category, tier, seed, excludedMask, chosen))
+        return false;
+
+    if (!CarryBlueprint(chosen, sourceOutpostIndex))
+        return false;
+
+    if (outId)
+        *outId = chosen;
+    if (outLabel)
+        *outLabel = GetBlueprintName(chosen);
+    return true;
+}
+
 bool Progression::UnlockNextLocked(BlueprintId* outUnlocked, ea::string* outLabel)
 {
-    for (size_t i = 0; i < unlocked_.size(); ++i)
+    for (size_t i = 0; i < activated_.size(); ++i)
     {
-        if (!unlocked_[i])
+        if (!activated_[i])
         {
             const auto id = static_cast<BlueprintId>(i);
             Unlock(id);
@@ -157,6 +259,50 @@ bool Progression::UnlockNextLocked(BlueprintId* outUnlocked, ea::string* outLabe
         }
     }
     return false;
+}
+
+void Progression::BankCarried(int* outCredits, ea::vector<BlueprintId>* outBlueprints)
+{
+    const int creditsBanked = GetCarriedCredits();
+    if (creditsBanked > 0)
+        bankedCredits_ += creditsBanked;
+    carriedBuckets_.clear();
+
+    if (outCredits)
+        *outCredits = creditsBanked;
+
+    if (outBlueprints)
+        outBlueprints->clear();
+
+    ea::vector<CarriedBlueprint> pending = ea::move(carriedBlueprints_);
+    carriedBlueprints_.clear();
+    for (const CarriedBlueprint& bp : pending)
+    {
+        if (Unlock(bp.id_) && outBlueprints)
+            outBlueprints->push_back(bp.id_);
+    }
+}
+
+void Progression::TakeCarriedLoot(ea::vector<CreditBucket>& outBuckets,
+    ea::vector<CarriedBlueprint>& outBlueprints)
+{
+    outBuckets = ea::move(carriedBuckets_);
+    carriedBuckets_.clear();
+    outBlueprints = ea::move(carriedBlueprints_);
+    carriedBlueprints_.clear();
+}
+
+void Progression::RestoreCarriedLoot(const ea::vector<CreditBucket>& buckets,
+    const ea::vector<CarriedBlueprint>& blueprints)
+{
+    for (const CreditBucket& bucket : buckets)
+        AddCarriedCredits(bucket.amount_, bucket.sourceOutpostIndex_);
+
+    for (const CarriedBlueprint& bp : blueprints)
+    {
+        if (!HasBlueprint(bp.id_))
+            CarryBlueprint(bp.id_, bp.sourceOutpostIndex_);
+    }
 }
 
 bool Progression::IsWeaponUnlocked(const ea::string& weaponName) const

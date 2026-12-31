@@ -39,8 +39,10 @@ public:
     explicit CreditPickup(Context* context);
     static void RegisterObject(Context* context);
 
-    void SetPickup(int credits, Progression* progression);
+    void SetPickup(int credits, Progression* progression, int sourceOutpostIndex = -1);
     int GetCredits() const { return credits_; }
+    void SetSourceOutpostIndex(int idx) { sourceOutpostIndex_ = idx; }
+    int GetSourceOutpostIndex() const { return sourceOutpostIndex_; }
 
     void Start() override;
     void Update(float timeStep) override;
@@ -49,6 +51,7 @@ private:
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
 
     int credits_{};
+    int sourceOutpostIndex_{-1};
     WeakPtr<Progression> progression_;
     WeakPtr<Node> player_;
     Vector3 prevPlayerPos_{Vector3::ZERO};
@@ -58,6 +61,7 @@ private:
 };
 
 /// Spawn a bright gold spinning CreditPickup on the ground at `position`.
-Node* SpawnCreditPickup(Scene* scene, const Vector3& position, int credits, Progression* progression);
+Node* SpawnCreditPickup(Scene* scene, const Vector3& position, int credits, Progression* progression,
+    int sourceOutpostIndex = -1);
 
 }

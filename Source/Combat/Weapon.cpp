@@ -616,7 +616,11 @@ bool ProjectileWeapon::TryFire(const WeaponContext& context)
     if (desc_.maxAmmo_ > 0 && ammo_ <= 0)
         return false;
 
-    Node* node = SpawnProjectile(context, desc_, context.hitMask_);
+    WeaponContext spreadContext = context;
+    if (desc_.spreadDegrees_ > 0.0f)
+        spreadContext.direction_ = ApplySpread(context.direction_, desc_.spreadDegrees_);
+
+    Node* node = SpawnProjectile(spreadContext, desc_, context.hitMask_);
     if (!node)
         return false;
 

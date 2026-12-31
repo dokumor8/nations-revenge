@@ -73,8 +73,8 @@ void RepairPack::HealNearby(float timeStep)
         Health* health = structure->GetHealth();
         if (health && health->IsAlive())
         {
-            // Full health across the full duration, so a pack started at any level ends at 100%.
-            health->Heal(health->GetMax() * timeStep / Duration);
+            // Full health across the full duration, scaled by armour repair perk (e.g. Engineer 1.5x).
+            health->Heal(health->GetMax() * timeStep * repairMultiplier_ / Duration);
         }
     }
 
@@ -86,7 +86,7 @@ void RepairPack::HealNearby(float timeStep)
             continue;
 
         auto* turret = candidate->GetComponent<AutoTurret>();
-        if (!turret || !turret->IsBuilt())
+        if (!turret || turret->GetFaction() != TurretFaction::Friendly || !turret->IsBuilt())
             continue;
 
         ++structuresInRange_;
@@ -94,7 +94,7 @@ void RepairPack::HealNearby(float timeStep)
         if (Health* health = turret->GetHealth())
         {
             if (health->IsAlive())
-                health->Heal(health->GetMax() * timeStep / Duration);
+                health->Heal(health->GetMax() * timeStep * repairMultiplier_ / Duration);
         }
     }
 
@@ -114,7 +114,7 @@ void RepairPack::HealNearby(float timeStep)
         if (Health* health = beacon->GetHealth())
         {
             if (health->IsAlive())
-                health->Heal(health->GetMax() * timeStep / Duration);
+                health->Heal(health->GetMax() * timeStep * repairMultiplier_ / Duration);
         }
     }
 }

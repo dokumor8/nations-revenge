@@ -1,9 +1,13 @@
 //
-// Physical Home Base perimeter auto-turret socket.
+// Physical Home Base perimeter auto-turret socket & Enemy Outpost defensive auto-turret.
 //
-// Starts as an empty armored pad (Models/turret_base.mdl). The player interacts with [E] to
-// build an unlocked turret kit (Pulse / Flak / Rail) using Credits, or upgrade an existing turret
-// from Tier 1 -> Tier 2 -> Tier 3. Built turrets autonomously acquire and fire at nearby enemies.
+// Friendly sockets start as an empty armored pad (Models/turret_base.mdl). The player interacts
+// with [E] to build an unlocked turret kit (Pulse / Flak / Rail) using banked Credits, or upgrade
+// an existing turret from Tier 1 -> Tier 2 -> Tier 3. Built friendly turrets target nearby enemies
+// and are rate-scaled by the Home Base Transmission Station grid multiplier.
+//
+// Enemy Outpost turrets spawn pre-built on Tier 2-3 Outpost approaches on Layer::Enemy with
+// hostile tinting, targeting alive Players and friendly HealingBeacons within 110 m.
 //
 #pragma once
 
@@ -31,6 +35,12 @@ using namespace Urho3D;
 class Health;
 class MaterialLibrary;
 
+enum class TurretFaction
+{
+    Friendly = 0,
+    Enemy
+};
+
 class AutoTurret : public LogicComponent
 {
     URHO3D_OBJECT(AutoTurret, LogicComponent);
@@ -40,6 +50,13 @@ public:
     static void RegisterObject(Context* context);
 
     void Setup(const TurretSocketDesc& desc, MaterialLibrary* materials);
+    void SetupEnemyTurret(const TurretSocketDesc& desc, int tier, MaterialLibrary* materials);
+
+    TurretFaction GetFaction() const { return faction_; }
+
+    /// Transmission Station grid multiplier applied to friendly AutoTurret fire rates (1.0 / 0.75 / 0.50).
+    static void SetGridRateMultiplier(float mult);
+    static float GetGridRateMultiplier();
 
     bool InReach(const Vector3& eyePosition) const;
     bool IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirection) const;
@@ -53,15 +70,19 @@ public:
     Health* GetHealth() const { return health_; }
     const ea::string& GetSocketName() const { return socketName_; }
 
+    void ClearTurretHead();
+
     void FixedUpdate(float timeStep) override;
 
 private:
+    void BuildSocketBase(bool hostile);
     void BuildTurretHead(TurretKind kind);
+    void BuildEnemyTurretHead();
     void ApplyTierStats();
-    void ClearTurretHead();
     Node* FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) const;
     bool HasLineOfSight(const Vector3& from, const Vector3& to, float targetRadius) const;
 
+    TurretFaction faction_{TurretFaction::Friendly};
     ea::string socketName_;
     float restYaw_{0.0f};
     float currentYaw_{0.0f};
@@ -77,7 +98,11 @@ private:
     WeakPtr<Health> health_;
 };
 
-/// Create a physical auto-turret socket in the scene from a TurretSocketDesc.
+/// Create a physical friendly auto-turret socket in the scene from a TurretSocketDesc.
 Node* CreateAutoTurretSocket(Scene* scene, const TurretSocketDesc& desc, MaterialLibrary* materials);
+
+/// Create a pre-built hostile enemy auto-turret in the scene guarding an Outpost.
+Node* CreateEnemyAutoTurret(Scene* scene, const TurretSocketDesc& desc, int tier,
+    MaterialLibrary* materials);
 
 }

@@ -80,7 +80,7 @@ struct WeaponDesc
     /// Maximum range, in metres. Ignored for splash weapons that inherit a lifetime.
     float range_{400.0f};
 
-    /// Hitscan only: cone half-angle in degrees. 0 is perfectly accurate.
+    /// Cone half-angle in degrees (applied to hitscan rays and projectiles). 0 is perfectly accurate.
     float spreadDegrees_{0.0f};
     /// Hitscan only: number of rays/pellets fired per trigger pull.
     int pelletCount_{1};

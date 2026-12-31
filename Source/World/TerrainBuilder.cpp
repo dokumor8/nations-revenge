@@ -729,6 +729,26 @@ Node* BuildTerrain(Context* context, Scene* scene, const TerrainDesc& desc, Mate
                     const float floorUnit = Clamp((floorHeight - desc.position_.y_) / desc.amplitude_, 0.0f, 1.0f);
                     unit = Lerp(unit, floorUnit, wLow);
                 }
+
+                if (desc.waveAmplitude_ > 0.0f)
+                {
+                    const float padClear = 1.0f - Smoothstep(0.0f, 0.10f, wPad);
+                    const float roadBedClear = 1.0f - Smoothstep(0.55f, 0.88f, wRoad);
+                    const float waveMask = padClear * roadBedClear;
+                    if (waveMask > 0.0f)
+                    {
+                        const float k1 = 2.0f * M_PI / Max(desc.waveWavelength_, 8.0f);
+                        const float k2 = k1 * 1.37f;
+                        const float k3 = k1 * 0.79f;
+                        const float phase = (float)(desc.seed_ % 997u) * 0.01f;
+                        const float p1 = (worldX * 0.866f + worldZ * 0.500f) * k1 + phase;
+                        const float p2 = (worldX * -0.342f + worldZ * 0.940f) * k2 + phase * 1.7f;
+                        const float p3 = (worldX * 0.574f - worldZ * 0.819f) * k3 + phase * 2.3f;
+                        const float waveSample = 0.50f * sinf(p1) + 0.30f * sinf(p2) + 0.20f * sinf(p3);
+                        const float waveUnit = (desc.waveAmplitude_ * waveSample * waveMask) / desc.amplitude_;
+                        unit = Clamp(unit + waveUnit, 0.0f, 1.0f);
+                    }
+                }
             }
 
             if (desc.site_)

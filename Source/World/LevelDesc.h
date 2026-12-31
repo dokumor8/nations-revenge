@@ -88,6 +88,15 @@ struct GeneratorDesc
     float health_{400.0f};
 };
 
+/// An outer Transmission Station forming a base defense triangle with the central Generator.
+struct TransmissionStationDesc
+{
+    ea::string name_;
+    Vector3 position_;
+    float health_{6000.0f};
+    Vector3 size_{8.0f, 16.0f, 8.0f};
+};
+
 /// One small wave: a group of enemies that comes in from one approach together. A wave is made of
 /// several small waves arriving at once, from one road each.
 struct SmallWaveDesc
@@ -104,6 +113,8 @@ struct SmallWaveDesc
     float stagger_{-1.0f};
     /// Seconds after the start of the wave before this group's first enemy appears.
     float delay_{};
+    /// Optional objective target: ""/"generator" (default), "tx_sw", or "tx_se".
+    ea::string target_;
 };
 
 /// One wave — a big wave: everything that arrives together. The breather is the gap to the next
@@ -261,6 +272,10 @@ struct TerrainDesc
     int detailOctaves_{3};
     float detailFrequency_{14.0f};
 
+    /// Smooth ocean-wave micro-undulation outside flat pads and roadbeds (0 disables).
+    float waveAmplitude_{0.0f};
+    float waveWavelength_{46.0f};
+
     /// Peak-to-trough height in metres: the lowest sample sits at position_.y_ and the highest
     /// amplitude above it. The generated field is rescaled to use the whole range.
     float amplitude_{70.0f};
@@ -327,6 +342,7 @@ struct OutpostDesc
     float innerHealth_{600.0f};
     int innerCredits_{350};
     int defenderCount_{3};
+    int turretCount_{0};
     bool hasOuter_{true};
 };
 
@@ -383,6 +399,8 @@ struct LevelDesc
     /// The critical structure. One per level is enough for now.
     GeneratorDesc generator_;
     bool hasGenerator_{};
+    /// Outer Transmission Stations forming a base defense triangle with the central Generator.
+    ea::vector<TransmissionStationDesc> transmissionStations_;
     /// The wave schedule.
     WaveSchedule waves_;
     /// Gun emplacements: where they are, and which way they face before anyone climbs in.

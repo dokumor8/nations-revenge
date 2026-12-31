@@ -120,7 +120,7 @@ void HealingBeacon::PulseHeal()
     for (Node* turretNode : turrets)
     {
         auto* turret = turretNode ? turretNode->GetComponent<AutoTurret>() : nullptr;
-        if (!turret || !turret->IsBuilt())
+        if (!turret || turret->GetFaction() != TurretFaction::Friendly || !turret->IsBuilt())
             continue;
         if ((turretNode->GetWorldPosition() - origin).LengthSquared() > radiusSq)
             continue;

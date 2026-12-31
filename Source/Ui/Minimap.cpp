@@ -242,6 +242,18 @@ void Minimap::Start(Scene* scene, const Vector3& centre, float viewSize)
     addLabel("E", MapWidth - 16.0f, MapHeight * 0.5f - 8.0f, edge);
     addLabel("W", 5.0f, MapHeight * 0.5f - 8.0f, edge);
 
+    if (font)
+    {
+        radarLimitLabel_ = frame_->CreateChild<Text>();
+        radarLimitLabel_->SetFont(font, 10);
+        radarLimitLabel_->SetText("RADAR 250m");
+        radarLimitLabel_->SetColor(Color(1.0f, 0.42f, 0.28f, 0.95f));
+        radarLimitLabel_->SetPosition(6, 4);
+        radarLimitLabel_->SetTextEffect(TE_SHADOW);
+        radarLimitLabel_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.9f));
+        radarLimitLabel_->SetVisible(radarLimited_);
+    }
+
     RebuildMarkerWidgets();
 
     URHO3D_LOGINFO("Minimap ready ({}x{}) at ({:.0f},{:.0f}) over {:.0f} m",
@@ -322,11 +334,23 @@ void Minimap::RebuildMarkerWidgets()
 
 void Minimap::UpdateMarker(const Vector3& worldPosition, float yaw)
 {
+    lastPlayerPos_ = worldPosition;
+    hasPlayerPos_ = true;
+
     if (!markerNode_)
         return;
 
     markerNode_->SetPosition(Vector3(worldPosition.x_, MarkerHeight, worldPosition.z_));
     markerNode_->SetRotation(Quaternion(yaw + ArrowYawOffset, Vector3::UP));
+}
+
+void Minimap::SetRadarLimited(bool limited, const Vector3& baseOrigin, float radius)
+{
+    radarLimited_ = limited;
+    radarBaseOrigin_ = baseOrigin;
+    radarRadius_ = Max(radius, 1.0f);
+    if (radarLimitLabel_)
+        radarLimitLabel_->SetVisible(radarLimited_);
 }
 
 void Minimap::UpdateEnemies(const ea::vector<EnemyMinimapDot>& enemies)
@@ -344,8 +368,27 @@ void Minimap::UpdateEnemies(const ea::vector<EnemyMinimapDot>& enemies)
         return;
     }
 
-    const unsigned count = Min(static_cast<unsigned>(enemies.size()), MaxEnemyDots);
-    while (enemyDotWidgets_.size() < count)
+    const float radiusSq = radarRadius_ * radarRadius_;
+    const auto inRadarRange = [this, radiusSq](const Vector3& pos) -> bool
+    {
+        if (!radarLimited_)
+            return true;
+        const float dxBase = pos.x_ - radarBaseOrigin_.x_;
+        const float dzBase = pos.z_ - radarBaseOrigin_.z_;
+        if (dxBase * dxBase + dzBase * dzBase <= radiusSq)
+            return true;
+        if (hasPlayerPos_)
+        {
+            const float dxP = pos.x_ - lastPlayerPos_.x_;
+            const float dzP = pos.z_ - lastPlayerPos_.z_;
+            if (dxP * dxP + dzP * dzP <= radiusSq)
+                return true;
+        }
+        return false;
+    };
+
+    const unsigned maxCount = Min(static_cast<unsigned>(enemies.size()), MaxEnemyDots);
+    while (enemyDotWidgets_.size() < maxCount)
     {
         BorderImage* dot = frame_->CreateChild<BorderImage>();
         if (enemyDotTexture_)
@@ -367,10 +410,14 @@ void Minimap::UpdateEnemies(const ea::vector<EnemyMinimapDot>& enemies)
     const Color normalDotColor(1.00f, 0.36f, 0.14f, 0.95f);
     const Color swarmerDotColor(1.00f, 0.52f, 0.22f, 0.90f);
 
-    for (unsigned i = 0; i < count; ++i)
+    unsigned widgetIdx = 0;
+    for (unsigned i = 0; i < enemies.size() && widgetIdx < MaxEnemyDots; ++i)
     {
         const EnemyMinimapDot& info = enemies[i];
-        BorderImage* dot = enemyDotWidgets_[i];
+        if (!inRadarRange(info.pos_))
+            continue;
+
+        BorderImage* dot = enemyDotWidgets_[widgetIdx++];
         if (!dot)
             continue;
 
@@ -386,7 +433,7 @@ void Minimap::UpdateEnemies(const ea::vector<EnemyMinimapDot>& enemies)
         dot->SetVisible(true);
     }
 
-    for (unsigned i = count; i < enemyDotWidgets_.size(); ++i)
+    for (unsigned i = widgetIdx; i < enemyDotWidgets_.size(); ++i)
     {
         if (enemyDotWidgets_[i])
             enemyDotWidgets_[i]->SetVisible(false);

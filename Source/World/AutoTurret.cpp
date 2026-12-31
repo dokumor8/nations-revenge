@@ -19,8 +19,11 @@
 #include "Combat/Health.h"
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
+#include "Core/Tuning.h"
+#include "Movement/PlayerController.h"
 #include "Ui/DebugOverlay.h"
 #include "World/Enemy.h"
+#include "World/HealingBeacon.h"
 
 namespace Nr
 {
@@ -35,16 +38,19 @@ constexpr float SocketLookMarginDegrees = 8.0f;
 constexpr float SocketMountHeight = 0.55f;
 constexpr float MuzzleHeight = 0.72f;
 constexpr float MuzzleForwardOffset = 1.55f;
+constexpr float EnemyTurretHealth = 320.0f;
+
+float g_gridRateMultiplier = 1.0f;
 
 float BaseHealthForKind(TurretKind kind)
 {
     switch (kind)
     {
-    case TurretKind::Pulse: return 400.0f;
-    case TurretKind::Flak: return 550.0f;
-    case TurretKind::Rail: return 450.0f;
+    case TurretKind::Pulse: return 520.0f;
+    case TurretKind::Flak: return 680.0f;
+    case TurretKind::Rail: return 580.0f;
     }
-    return 400.0f;
+    return 520.0f;
 }
 
 WeaponDesc BaseWeaponForKind(TurretKind kind)
@@ -85,6 +91,24 @@ void ApplyThreeSlotMaterials(StaticModel* model, ResourceCache* cache, const ea:
         model->SetMaterial(1, m1);
     if (m2)
         model->SetMaterial(2, m2);
+}
+
+void ApplyHostileMaterials(StaticModel* model, ResourceCache* cache, const ea::string& stem,
+    Material* hostileMat)
+{
+    if (!model)
+        return;
+
+    Material* structMat = cache
+        ? cache->GetResource<Material>(Format("Materials/%s_structure_Lit.xml", stem.c_str()))
+        : nullptr;
+
+    if (hostileMat)
+        model->SetMaterial(0, hostileMat);
+    if (model->GetNumGeometries() > 1 && structMat)
+        model->SetMaterial(1, structMat);
+    if (model->GetNumGeometries() > 2 && hostileMat)
+        model->SetMaterial(2, hostileMat);
 }
 
 Vector3 BallisticAimDirection(const Vector3& origin, const Vector3& target, float speed, float gravity)
@@ -164,18 +188,29 @@ void AutoTurret::RegisterObject(Context* context)
     context->AddFactoryReflection<AutoTurret>("Component/Nr/AutoTurret");
 }
 
-void AutoTurret::Setup(const TurretSocketDesc& desc, MaterialLibrary* materials)
+void AutoTurret::SetGridRateMultiplier(float mult)
 {
-    socketName_ = desc.name_.empty() ? "TurretSocket" : desc.name_;
-    restYaw_ = desc.yaw_;
-    currentYaw_ = desc.yaw_;
-    materials_ = materials;
-    tier_ = 0;
+    g_gridRateMultiplier = Clamp(mult, 0.1f, 2.0f);
+}
 
+float AutoTurret::GetGridRateMultiplier()
+{
+    return g_gridRateMultiplier;
+}
+
+void AutoTurret::BuildSocketBase(bool hostile)
+{
     if (!node_)
         return;
 
     auto* cache = GetSubsystem<ResourceCache>();
+    Material* hostileMat = nullptr;
+    if (hostile && materials_)
+    {
+        hostileMat = materials_->Get("outpostCore");
+        if (!hostileMat)
+            hostileMat = materials_->Get("goal");
+    }
 
     // Socket base visual (Models/turret_base.mdl: 2.8 x 0.55 x 2.8 m, pivot at Y=0).
     Node* baseVisual = node_->CreateChild("SocketVisual");
@@ -185,20 +220,25 @@ void AutoTurret::Setup(const TurretSocketDesc& desc, MaterialLibrary* materials)
     if (baseMesh)
     {
         baseModel->SetModel(baseMesh);
-        ApplyThreeSlotMaterials(baseModel, cache, "turret_base",
-            materials ? materials->Get("turretSocket") : nullptr);
+        if (hostile)
+            ApplyHostileMaterials(baseModel, cache, "turret_base", hostileMat);
+        else
+            ApplyThreeSlotMaterials(baseModel, cache, "turret_base",
+                materials_ ? materials_->Get("turretSocket") : nullptr);
     }
     else
     {
         baseVisual->SetPosition(Vector3(0.0f, SocketMountHeight * 0.5f, 0.0f));
         baseVisual->SetScale(Vector3(2.8f, SocketMountHeight, 2.8f));
         baseModel->SetModel(cache ? cache->GetResource<Model>("Models/Box.mdl") : nullptr);
-        if (materials)
-            baseModel->SetMaterial(materials->Get("turretSocket"));
+        if (hostile && hostileMat)
+            baseModel->SetMaterial(hostileMat);
+        else if (materials_)
+            baseModel->SetMaterial(materials_->Get("turretSocket"));
     }
 
-    // Socket collision on Layer::World (sibling of swivel head, with no Health ancestor so player
-    // shots hitting the concrete/steel socket pad cannot damage the turret).
+    // Socket collision on Layer::World (sibling of swivel head, with no Health ancestor so shots
+    // hitting the concrete/steel socket pad cannot damage the turret).
     Node* baseCol = node_->CreateChild("SocketCollision");
     baseCol->SetRotation(Quaternion(restYaw_, Vector3::UP));
     auto* body = baseCol->CreateComponent<RigidBody>();
@@ -209,6 +249,39 @@ void AutoTurret::Setup(const TurretSocketDesc& desc, MaterialLibrary* materials)
     shape->SetBox(Vector3(2.8f, SocketMountHeight, 2.8f), Vector3(0.0f, SocketMountHeight * 0.5f, 0.0f));
 }
 
+void AutoTurret::Setup(const TurretSocketDesc& desc, MaterialLibrary* materials)
+{
+    faction_ = TurretFaction::Friendly;
+    socketName_ = desc.name_.empty() ? "TurretSocket" : desc.name_;
+    restYaw_ = desc.yaw_;
+    currentYaw_ = desc.yaw_;
+    materials_ = materials;
+    tier_ = 0;
+
+    BuildSocketBase(false);
+}
+
+void AutoTurret::SetupEnemyTurret(const TurretSocketDesc& desc, int tier, MaterialLibrary* materials)
+{
+    faction_ = TurretFaction::Enemy;
+    socketName_ = desc.name_.empty() ? "EnemyOutpostTurret" : desc.name_;
+    restYaw_ = desc.yaw_;
+    currentYaw_ = desc.yaw_;
+    materials_ = materials;
+    tier_ = Clamp(tier, 1, 3);
+    kind_ = TurretKind::Pulse;
+
+    if (!node_)
+        return;
+
+    if (!node_->GetChild("SocketVisual", false))
+        BuildSocketBase(true);
+
+    ClearTurretHead();
+    tier_ = Clamp(tier, 1, 3);
+    BuildEnemyTurretHead();
+}
+
 bool AutoTurret::IsBuilt() const
 {
     return tier_ > 0 && health_ && health_->IsAlive();
@@ -216,7 +289,7 @@ bool AutoTurret::IsBuilt() const
 
 bool AutoTurret::InReach(const Vector3& eyePosition) const
 {
-    if (!node_)
+    if (!node_ || faction_ != TurretFaction::Friendly)
         return false;
     const Vector3 anchor = node_->GetWorldPosition() + Vector3(0.0f, 1.0f, 0.0f);
     const Vector3 delta = eyePosition - anchor;
@@ -242,6 +315,9 @@ bool AutoTurret::IsLookedAt(const Vector3& eyePosition, const Vector3& eyeDirect
 
 ea::string AutoTurret::GetPromptText(const Progression& prog) const
 {
+    if (faction_ != TurretFaction::Friendly)
+        return ea::string();
+
     if (!IsBuilt())
     {
         const TurretKind selected = prog.GetSelectedTurret();
@@ -265,6 +341,9 @@ ea::string AutoTurret::GetPromptText(const Progression& prog) const
 
 bool AutoTurret::TryInteract(Progression& prog, ea::string& outMsg)
 {
+    if (faction_ != TurretFaction::Friendly)
+        return false;
+
     if (!IsBuilt())
     {
         const TurretKind selected = prog.GetSelectedTurret();
@@ -366,6 +445,59 @@ void AutoTurret::BuildTurretHead(TurretKind kind)
     baseWeaponDesc_ = BaseWeaponForKind(kind);
 }
 
+void AutoTurret::BuildEnemyTurretHead()
+{
+    if (!node_)
+        return;
+
+    auto* cache = GetSubsystem<ResourceCache>();
+    currentYaw_ = restYaw_;
+
+    Material* hostileMat = materials_ ? materials_->Get("outpostCore") : nullptr;
+    if (!hostileMat && materials_)
+        hostileMat = materials_->Get("goal");
+
+    Node* head = node_->CreateChild("TurretHead");
+    head->SetPosition(Vector3(0.0f, SocketMountHeight, 0.0f));
+    head->SetRotation(Quaternion(currentYaw_, Vector3::UP));
+    swivelNode_ = head;
+
+    Node* visual = head->CreateChild("Visual");
+    auto* model = visual->CreateComponent<StaticModel>();
+    Model* mesh = cache ? cache->GetResource<Model>("Models/turret_pulse.mdl") : nullptr;
+    if (mesh)
+    {
+        model->SetModel(mesh);
+        ApplyHostileMaterials(model, cache, "turret_pulse", hostileMat);
+    }
+    else
+    {
+        visual->SetPosition(Vector3(0.0f, 0.65f, 0.0f));
+        visual->SetScale(Vector3(1.4f, 1.1f, 1.6f));
+        model->SetModel(cache ? cache->GetResource<Model>("Models/Box.mdl") : nullptr);
+        if (hostileMat)
+            model->SetMaterial(hostileMat);
+    }
+
+    // Enemy outpost turret head sits on Layer::Enemy so player shots damage/destroy it while
+    // enemy shots pass through.
+    auto* body = head->CreateComponent<RigidBody>();
+    body->SetKinematic(true);
+    body->SetCollisionLayerAndMask(Layer::Enemy,
+        Layer::World | Layer::Player | Layer::Projectile);
+
+    auto* shape = head->CreateComponent<CollisionShape>();
+    shape->SetBox(Vector3(1.5f, 1.4f, 1.6f), Vector3(0.0f, 0.7f, 0.0f));
+
+    auto* hp = head->CreateComponent<Health>();
+    hp->SetMax(EnemyTurretHealth, true);
+    health_ = hp;
+
+    baseWeaponDesc_ = CombatTuning::EnemyOutpostTurret();
+    activeWeaponDesc_ = baseWeaponDesc_;
+    weapon_ = MakeShared<ProjectileWeapon>(context_, activeWeaponDesc_);
+}
+
 void AutoTurret::ApplyTierStats()
 {
     if (tier_ <= 0)
@@ -456,6 +588,57 @@ Node* AutoTurret::FindTarget(Vector3& outAimPoint, Vector3& outTargetVelocity) c
     float bestDistSq = maxRange * maxRange;
     Node* bestTarget = nullptr;
 
+    if (faction_ == TurretFaction::Enemy)
+    {
+        ea::vector<Node*> players;
+        scene->GetChildrenWithComponent(players, PlayerController::GetTypeStatic(), true);
+        for (Node* pNode : players)
+        {
+            auto* pc = pNode ? pNode->GetComponent<PlayerController>() : nullptr;
+            auto* hp = pNode ? pNode->GetComponent<Health>() : nullptr;
+            if (!pc || (hp && !hp->IsAlive()))
+                continue;
+
+            const Vector3 aimPoint = pNode->GetWorldPosition() +
+                Vector3(0.0f, Tuning::PlayerHeight * 0.55f, 0.0f);
+            const float distSq = (aimPoint - muzzleOrigin).LengthSquared();
+            if (distSq > bestDistSq)
+                continue;
+
+            if (!HasLineOfSight(muzzleOrigin, aimPoint, 0.5f))
+                continue;
+
+            bestDistSq = distSq;
+            bestTarget = pNode;
+            outAimPoint = aimPoint;
+            outTargetVelocity = pc->GetMeasuredVelocity();
+        }
+
+        ea::vector<Node*> beacons;
+        scene->GetChildrenWithComponent(beacons, HealingBeacon::GetTypeStatic(), true);
+        for (Node* bNode : beacons)
+        {
+            auto* beacon = bNode ? bNode->GetComponent<HealingBeacon>() : nullptr;
+            if (!beacon || !beacon->IsAlive())
+                continue;
+
+            const Vector3 aimPoint = bNode->GetWorldPosition() + Vector3(0.0f, 1.2f, 0.0f);
+            const float distSq = (aimPoint - muzzleOrigin).LengthSquared();
+            if (distSq > bestDistSq)
+                continue;
+
+            if (!HasLineOfSight(muzzleOrigin, aimPoint, 0.8f))
+                continue;
+
+            bestDistSq = distSq;
+            bestTarget = bNode;
+            outAimPoint = aimPoint;
+            outTargetVelocity = Vector3::ZERO;
+        }
+
+        return bestTarget;
+    }
+
     ea::vector<Node*> enemies;
     scene->GetChildrenWithComponent(enemies, Enemy::GetTypeStatic(), true);
 
@@ -490,13 +673,16 @@ void AutoTurret::FixedUpdate(float timeStep)
 
     if (!health_ || !health_->IsAlive() || !swivelNode_)
     {
-        URHO3D_LOGINFO("AutoTurret '{}': destroyed — socket cleared for rebuild", socketName_.c_str());
+        URHO3D_LOGINFO("AutoTurret '{}': destroyed — head cleared", socketName_.c_str());
         ClearTurretHead();
         return;
     }
 
     if (weapon_)
-        weapon_->Update(timeStep);
+    {
+        const float rateMult = (faction_ == TurretFaction::Friendly) ? g_gridRateMultiplier : 1.0f;
+        weapon_->Update(timeStep * rateMult);
+    }
 
     Vector3 targetAimPoint;
     Vector3 targetVelocity;
@@ -564,7 +750,9 @@ void AutoTurret::FixedUpdate(float timeStep)
         WeaponContext ctx;
         ctx.origin_ = muzzle;
         ctx.direction_ = aimDir;
-        ctx.hitMask_ = Layer::World | Layer::Enemy;
+        ctx.hitMask_ = (faction_ == TurretFaction::Enemy)
+            ? (Layer::World | Layer::Player)
+            : (Layer::World | Layer::Enemy);
         ctx.owner_ = swivelNode_;
         // Weapon::TryFire handles projectile/hitscan, BeamEffect for Rail, and SoundManager::Play3D.
         weapon_->TryFire(ctx);
@@ -586,6 +774,26 @@ Node* CreateAutoTurretSocket(Scene* scene, const TurretSocketDesc& desc, Materia
     auto* turret = node->CreateComponent<AutoTurret>();
     if (turret)
         turret->Setup(desc, materials);
+
+    return node;
+}
+
+Node* CreateEnemyAutoTurret(Scene* scene, const TurretSocketDesc& desc, int tier,
+    MaterialLibrary* materials)
+{
+    if (!scene)
+        return nullptr;
+
+    Context* ctx = scene->GetContext();
+    if (!ctx->IsReflected<AutoTurret>())
+        AutoTurret::RegisterObject(ctx);
+
+    Node* node = scene->CreateChild(desc.name_.empty() ? "EnemyTurret" : desc.name_);
+    node->SetWorldPosition(desc.position_);
+
+    auto* turret = node->CreateComponent<AutoTurret>();
+    if (turret)
+        turret->SetupEnemyTurret(desc, tier, materials);
 
     return node;
 }

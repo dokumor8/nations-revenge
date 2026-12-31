@@ -41,6 +41,7 @@
 #include "Ui/PlayerHud.h"
 #include "Ui/WeaponViewModel.h"
 #include "World/AutoTurret.h"
+#include "World/CarriedLootDrop.h"
 #include "World/CreditPickup.h"
 #include "World/Enemy.h"
 #include "World/HealPack.h"
@@ -64,13 +65,19 @@ template <typename T>
 struct HasRecallMember<T, std::void_t<decltype(std::declval<T>().recall_)>> : std::true_type {};
 
 template <typename T, typename = void>
+struct HasZoomMember : std::false_type {};
+template <typename T>
+struct HasZoomMember<T, std::void_t<decltype(std::declval<T>().zoom_)>> : std::true_type {};
+
+template <typename T, typename = void>
 struct HasRecallActiveMember : std::false_type {};
 template <typename T>
 struct HasRecallActiveMember<T, std::void_t<decltype(std::declval<T>().recallActive_)>> : std::true_type {};
 
-static_assert(!HasRecallMember<InputState>::value, "InputState must not contain recall_");
-static_assert(!HasRecallActiveMember<HudProgressionState>::value,
-    "HudProgressionState must not contain recallActive_");
+static_assert(HasRecallMember<InputState>::value, "InputState must contain recall_");
+static_assert(HasZoomMember<InputState>::value, "InputState must contain zoom_");
+static_assert(HasRecallActiveMember<HudProgressionState>::value,
+    "HudProgressionState must contain recallActive_");
 
 template <class T>
 void EnsureRegistered(Context* context)
@@ -96,6 +103,7 @@ void EnsureGameEnvironment(Context* context)
     EnsureRegistered<AutoTurret>(context);
     EnsureRegistered<HealingBeacon>(context);
     EnsureRegistered<CreditPickup>(context);
+    EnsureRegistered<CarriedLootDrop>(context);
     EnsureRegistered<Outpost>(context);
 
     if (!context->GetSubsystem<MaterialLibrary>())
@@ -199,19 +207,202 @@ bool Check(bool cond, const char* name, const char* detail, int& failures)
     return false;
 }
 
-void TestReq1NoRecall(Context* context, int& failures)
+void TestReq1RecallCarriedLootAndRestore(Context* context, int& failures)
 {
-    // Compile-time assertions above already guarantee InputState::recall_ and
-    // HudProgressionState::recallActive_ do not exist.
     auto localInput = MakeShared<LocalInputSource>(context);
     const InputState sampled = localInput->Sample(1.0f / 60.0f);
-    const bool cleanApi = sizeof(InputState) > 0
-        && sizeof(HudProgressionState) > 0
-        && Tuning::SpawnProtectionSeconds > 0.0f
-        && !sampled.fire_ && !sampled.use_ && !sampled.ski_ && !sampled.jetpack_;
+    const bool tuningOk = Abs(Tuning::RecallChannelSeconds - 2.8f) < 1e-4f
+        && Abs(Tuning::RecallCooldownSeconds - 20.0f) < 1e-4f
+        && Abs(Tuning::CarriedLootLifetime - 300.0f) < 1e-4f
+        && !sampled.recall_ && !sampled.zoom_ && !sampled.fire_;
+    Check(tuningOk, "Req1a_RecallInputAndTuning",
+        "InputState has recall_/zoom_, HudProgressionState has recallActive_, and Recall constants match spec",
+        failures);
 
-    Check(cleanApi, "Req1_NoRecall",
-        "InputState/HudProgressionState omit recall fields and LocalInputSource samples cleanly",
+    // 1. Carried vs Banked split in Progression.
+    auto progression = MakeShared<Progression>(context);
+    progression->Reset(); // 200 banked Cr, 0 carried
+    progression->AddCarriedCredits(150, 0);
+    const bool carriedBpAdded = progression->CarryBlueprint(BlueprintId::TurretFlak, 0);
+
+    const bool splitBeforeBank = carriedBpAdded
+        && progression->GetBankedCredits() == Progression::StartingCredits
+        && progression->GetCredits() == Progression::StartingCredits
+        && progression->GetCarriedCredits() == 150
+        && progression->GetTotalCredits() == Progression::StartingCredits + 150
+        && progression->GetCarriedBlueprintCount() == 1
+        && progression->IsCarried(BlueprintId::TurretFlak)
+        && progression->HasBlueprint(BlueprintId::TurretFlak)
+        && !progression->IsUnlocked(BlueprintId::TurretFlak)
+        && !progression->SpendCredits(250);
+    Check(splitBeforeBank, "Req1b_CarriedCannotBeSpentOrActivated",
+        "Carried credits and blueprints are unspendable/inactive until banked at Home Base",
+        failures);
+
+    int bankedCredits = 0;
+    ea::vector<BlueprintId> bankedBps;
+    progression->BankCarried(&bankedCredits, &bankedBps);
+    const bool afterBankOk = bankedCredits == 150
+        && bankedBps.size() == 1 && bankedBps[0] == BlueprintId::TurretFlak
+        && progression->GetBankedCredits() == Progression::StartingCredits + 150
+        && progression->GetCarriedCredits() == 0
+        && progression->GetCarriedBlueprintCount() == 0
+        && progression->IsUnlocked(BlueprintId::TurretFlak)
+        && progression->SpendCredits(250)
+        && progression->GetBankedCredits() == Progression::StartingCredits + 150 - 250;
+    Check(afterBankOk, "Req1c_BankCarriedActivatesAndFunds",
+        "BankCarried moves carried credits to banked and activates carried blueprints",
+        failures);
+
+    // 2. TakeCarriedLoot + SpawnCarriedLootDrop + swept-segment skim recovery.
+    SharedPtr<Scene> scene = CreateFlatTestScene(context);
+    auto* materials = context->GetSubsystem<MaterialLibrary>();
+    progression->Reset();
+    progression->AddCarriedCredits(120, 0);
+    progression->CarryBlueprint(BlueprintId::WeaponHeavySpinfusor, 0);
+
+    Node* player = CreateTestPlayer(scene, Vector3(0.0f, 0.0f, -30.0f));
+    auto* pc = player->GetComponent<PlayerController>();
+
+    ea::vector<CreditBucket> droppedBuckets;
+    ea::vector<CarriedBlueprint> droppedBps;
+    progression->TakeCarriedLoot(droppedBuckets, droppedBps);
+    const bool takenEmpty = !progression->HasCarriedLoot()
+        && progression->GetCarriedCredits() == 0
+        && progression->GetCarriedBlueprintCount() == 0;
+
+    Node* dropNode = SpawnCarriedLootDrop(scene, Vector3(0.0f, 0.0f, 0.0f),
+        droppedBuckets, droppedBps, progression.Get());
+    auto* dropComp = dropNode ? dropNode->GetComponent<CarriedLootDrop>() : nullptr;
+    StepScene(scene, 1.0f / 60.0f);
+
+    // Swept skim across drop (<= 25 m single step, passing through origin).
+    pc->WarpTo(Vector3(0.0f, 0.0f, -8.0f), 0.0f);
+    StepScene(scene, 1.0f / 60.0f);
+    pc->WarpTo(Vector3(0.0f, 0.0f, 8.0f), 0.0f);
+    StepScene(scene, 1.0f / 60.0f);
+
+    const bool skimRecovered = takenEmpty
+        && dropComp && dropComp->IsDone()
+        && progression->GetCarriedCredits() == 120
+        && progression->GetCarriedBlueprintCount() == 1
+        && progression->IsCarried(BlueprintId::WeaponHeavySpinfusor)
+        && !progression->IsUnlocked(BlueprintId::WeaponHeavySpinfusor);
+    Check(skimRecovered, "Req1d_CarriedLootDropSkimRecovery",
+        "TakeCarriedLoot + SpawnCarriedLootDrop recovers carried loot via swept-segment skim",
+        failures);
+
+    // 3. 300.0s expiry triggers Outpost::RestoreFromExpiry() and spawns defenders BELOW VaultRoof.
+    SharedPtr<Scene> restoreScene = CreateFlatTestScene(context);
+    auto restoreProg = MakeShared<Progression>(context);
+    restoreProg->Reset();
+    Node* restorePlayer = CreateTestPlayer(restoreScene, Vector3(0.0f, 0.0f, -120.0f));
+    restorePlayer->GetComponent<Health>()->SetInvulnerable(true);
+
+    OutpostDesc opDesc;
+    opDesc.name_ = "RestoreTestOutpost";
+    opDesc.tier_ = 2;
+    opDesc.category_ = RewardCategory::WeaponsVault;
+    opDesc.center_ = Vector3(0.0f, 0.0f, 60.0f);
+    opDesc.outerPos_ = Vector3(0.0f, 0.0f, 20.0f);
+    opDesc.outerHealth_ = 120.0f;
+    opDesc.outerCredits_ = 90;
+    opDesc.innerPos_ = Vector3(0.0f, 0.0f, 60.0f);
+    opDesc.innerCredits_ = 300;
+    opDesc.defenderCount_ = 3;
+    opDesc.hasOuter_ = true;
+
+    Node* opNode = CreateOutpost(restoreScene, opDesc, restoreProg.Get(), materials, 0);
+    auto* outpost = opNode->GetComponent<Outpost>();
+    StepScene(restoreScene, 0.05f);
+
+    // Destroy outer relay.
+    if (Node* outerChild = opNode->GetChild("OutpostOuter", false))
+    {
+        if (auto* hp = outerChild->GetComponent<Health>())
+            hp->ApplyDamage(500.0f);
+    }
+    StepScene(restoreScene, 0.05f);
+
+    // Clear defenders and capture inner point to 100%.
+    auto* rpc = restorePlayer->GetComponent<PlayerController>();
+    rpc->WarpTo(Vector3(0.0f, 0.0f, 64.0f), 0.0f);
+    for (int i = 0; i < 27 * 60 && !outpost->IsInnerCleared(); ++i)
+    {
+        if (i % 20 == 0)
+        {
+            ea::vector<Node*> enemies;
+            restoreScene->GetChildrenWithComponent(enemies, Enemy::GetTypeStatic(), true);
+            for (Node* e : enemies)
+            {
+                if (auto* hp = e ? e->GetComponent<Health>() : nullptr)
+                {
+                    if (hp->IsAlive())
+                        hp->ApplyDamage(10000.0f);
+                }
+            }
+        }
+        restoreScene->Update(1.0f / 60.0f);
+    }
+    // Clear any remaining live defenders and move player out of the capture zone.
+    {
+        ea::vector<Node*> enemies;
+        restoreScene->GetChildrenWithComponent(enemies, Enemy::GetTypeStatic(), true);
+        for (Node* e : enemies)
+        {
+            if (auto* hp = e ? e->GetComponent<Health>() : nullptr)
+            {
+                if (hp->IsAlive())
+                    hp->ApplyDamage(10000.0f);
+            }
+        }
+        StepScene(restoreScene, 0.05f);
+    }
+    rpc->WarpTo(Vector3(0.0f, 0.0f, -120.0f), 0.0f);
+
+    const bool capturedBeforeExpiry = outpost->IsOuterCleared()
+        && outpost->IsInnerCleared()
+        && outpost->GetCaptureProgress() >= 99.9f
+        && restoreProg->HasCarriedLoot();
+
+    // Drop carried loot (tagged with outpostIndex 0) and let 300.0 s elapse.
+    ea::vector<CreditBucket> expBuckets;
+    ea::vector<CarriedBlueprint> expBps;
+    restoreProg->TakeCarriedLoot(expBuckets, expBps);
+    Node* expDropNode = SpawnCarriedLootDrop(restoreScene, Vector3(0.0f, 0.0f, -60.0f),
+        expBuckets, expBps, restoreProg.Get());
+    auto* expDrop = expDropNode ? expDropNode->GetComponent<CarriedLootDrop>() : nullptr;
+
+    // Step 301 seconds in 1.0 s increments so age_ passes Tuning::CarriedLootLifetime (300.0 s).
+    for (int s = 0; s < 301; ++s)
+        restoreScene->Update(1.0f);
+
+    ea::vector<Node*> restoredEnemies;
+    restoreScene->GetChildrenWithComponent(restoredEnemies, Enemy::GetTypeStatic(), true);
+    int liveInsideBunker = 0;
+    bool anyOnRoof = false;
+    const float bunkerFloorY = outpost->GetInnerPosition().y_;
+    for (Node* eNode : restoredEnemies)
+    {
+        auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
+        if (!enemy || !enemy->IsAlive())
+            continue;
+        const float ey = eNode->GetWorldPosition().y_;
+        if (ey >= bunkerFloorY + 6.5f)
+            anyOnRoof = true;
+        else if (ey >= bunkerFloorY - 1.0f && ey <= bunkerFloorY + 2.5f)
+            ++liveInsideBunker;
+    }
+
+    const bool restoredOk = capturedBeforeExpiry
+        && expDrop && expDrop->IsDone()
+        && !outpost->IsInnerCleared()
+        && !outpost->IsOuterCleared()
+        && Abs(outpost->GetCaptureProgress()) < 1e-3f
+        && liveInsideBunker >= opDesc.defenderCount_
+        && !anyOnRoof;
+    Check(restoredOk, "Req1e_ExpiryRestoresOutpostBelowRoof",
+        "300s CarriedLootDrop expiry restores Outpost (outer/inner/0% progress) with defenders inside bunker below VaultRoof",
         failures);
 }
 
@@ -419,24 +610,32 @@ void TestReq4OutpostOuterSkimAndZoom(Context* context, int& failures)
     }
     const bool brokenAndDropped = outpost->IsOuterCleared()
         && droppedSum == 90
-        && progression->GetCredits() == Progression::StartingCredits;
+        && progression->GetBankedCredits() == Progression::StartingCredits
+        && progression->GetCarriedCredits() == 0;
     Check(brokenAndDropped, "Req4_DestroyDropsCreditPickups",
         "Destroying outer box spawns CreditPickups totaling 90 Cr without auto-awarding", failures);
 
     // 3. Teleport guard: > 25 m jump across origin must NOT falsely collect pickups at z = 0.
     pc->WarpTo(Vector3(0.0f, 0.0f, 50.0f), 0.0f);
     StepScene(scene, 1.0f / 60.0f);
-    Check(progression->GetCredits() == Progression::StartingCredits, "Req4_TeleportGuard",
+    Check(progression->GetCarriedCredits() == 0
+        && progression->GetBankedCredits() == Progression::StartingCredits,
+        "Req4_TeleportGuard",
         "100m teleport jump across pickups does not falsely collect Credits", failures);
 
-    // 4. High-speed skim (> 50 m/s simulated step, <= 25 m) DOES collect CreditPickups.
+    // 4. High-speed skim (> 50 m/s simulated step, <= 25 m) DOES collect CreditPickups as carried.
     pc->WarpTo(Vector3(0.0f, 0.0f, -8.0f), 0.0f);
     StepScene(scene, 1.0f / 60.0f);
     // Single-frame step across (-8 -> +8 = 16 m in 1/60s = 960 m/s, <= 25 m guard).
     pc->WarpTo(Vector3(0.0f, 0.0f, 8.0f), 0.0f);
     StepScene(scene, 1.0f / 60.0f);
-    Check(progression->GetCredits() == Progression::StartingCredits + 90, "Req4_HighSpeedSkimPickup",
-        "High-speed swept skim (> 50 m/s) collects dropped CreditPickups (+90 Cr)", failures);
+    const bool skimCarried = progression->GetCarriedCredits() == 90
+        && progression->GetBankedCredits() == Progression::StartingCredits;
+    progression->BankCarried();
+    Check(skimCarried && progression->GetBankedCredits() == Progression::StartingCredits + 90,
+        "Req4_HighSpeedSkimPickup",
+        "High-speed swept skim (> 50 m/s) collects dropped CreditPickups into carried (+90 Cr) and BankCarried banks them",
+        failures);
 }
 
 void TestReq5OutpostControlPoint(Context* context, int& failures)
@@ -626,15 +825,21 @@ void TestReq5OutpostControlPoint(Context* context, int& failures)
             ++postCapLive;
     }
 
-    const bool capOk = outpost->IsInnerCleared()
+    const bool carriedBeforeBank = outpost->IsInnerCleared()
         && outpost->GetCaptureProgress() >= 99.9f
         && blueMarker
         && labelFmtClean
-        && progression->GetCredits() >= creditsBeforeCap + desc.innerCredits_
-        && progression->GetUnlockedCount() > blueprintsBeforeCap
+        && progression->GetCarriedCredits() >= desc.innerCredits_
+        && progression->GetCarriedBlueprintCount() > 0
+        && progression->GetBankedCredits() == creditsBeforeCap
+        && progression->GetUnlockedCount() == blueprintsBeforeCap
         && postCapLive == 0;
+    progression->BankCarried();
+    const bool capOk = carriedBeforeBank
+        && progression->GetBankedCredits() >= creditsBeforeCap + desc.innerCredits_
+        && progression->GetUnlockedCount() > blueprintsBeforeCap;
     Check(capOk, "Req5_CaptureCompletionAndRewards",
-        "100% capture turns marker blue, awards credits & blueprint, formats labels cleanly, and stops spawns",
+        "100% capture turns marker blue, grants carried credits & blueprint, banks at base, and stops spawns",
         failures);
 }
 
@@ -848,7 +1053,7 @@ int RunIter3SelfTests(Context* context)
     EnsureGameEnvironment(context);
 
     int failures = 0;
-    TestReq1NoRecall(context, failures);
+    TestReq1RecallCarriedLootAndRestore(context, failures);
     TestReq2WeaponDropAutoRefill(context, failures);
     TestReq3GeneratorAndCollision(context, failures);
     TestReq4OutpostOuterSkimAndZoom(context, failures);

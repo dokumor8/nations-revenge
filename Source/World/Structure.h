@@ -1,10 +1,10 @@
 //
 // A damageable, repairable building.
 //
-// The generator is the first one: the thing the mission is about. Turrets will be more of the same
-// shape, which is why this is a component and not a generator-specific class. Health lives on the
-// same node, so anything that can damage a target can damage a structure; what this adds is the
-// reaction (it darkens as it takes hits) and the identity (the critical one ends the mission).
+// The generator is the first one: the thing the mission is about. Transmission Stations and the
+// Enemy Stronghold Core share this component; Health lives on the same node, so anything that can
+// damage a target can damage a structure; what this adds is the reaction (it darkens as it takes
+// hits) and the identity (role, friendliness, critical lose-condition flag).
 //
 #pragma once
 
@@ -27,6 +27,14 @@ using namespace Urho3D;
 class MaterialLibrary;
 class Health;
 
+enum class StructureRole
+{
+    Generic = 0,
+    Generator,
+    TransmissionStation,
+    StrongholdCore
+};
+
 class Structure : public LogicComponent
 {
     URHO3D_OBJECT(Structure, LogicComponent);
@@ -45,10 +53,13 @@ public:
     void SetCritical(bool critical) { critical_ = critical; }
     bool IsCritical() const { return critical_; }
 
-    /// Friendly structures (Home Base generator) are healed by RepairPack and HealingBeacon;
-    /// hostile structures (Enemy Stronghold Core) are not.
+    /// Friendly structures (Home Base generator & Transmission Stations) are healed by RepairPack
+    /// and HealingBeacon; hostile structures (Enemy Stronghold Core) are not.
     void SetFriendly(bool friendly) { friendly_ = friendly; }
     bool IsFriendly() const { return friendly_; }
+
+    void SetRole(StructureRole role) { role_ = role; }
+    StructureRole GetRole() const { return role_; }
 
     Health* GetHealth() const;
     bool IsDestroyed() const { return destroyed_; }
@@ -58,6 +69,8 @@ public:
     float GetDamageFlash() const { return damageFlash_; }
     /// Vertical offset above node world position for floating overhead health bars.
     float GetBarHeightOffset() const;
+    /// World aim point for enemies targeting this structure (centre of collision bounds).
+    Vector3 GetAimPosition() const;
 
 private:
     void Paint(Material* material);
@@ -71,6 +84,7 @@ private:
     bool destroyed_{};
     bool critical_{};
     bool friendly_{true};
+    StructureRole role_{StructureRole::Generic};
 };
 
 /// Build a generator: a box with hit points and the critical flag. Position is the centre, as a
@@ -78,10 +92,14 @@ private:
 Node* CreateGenerator(Scene* scene, const ea::string& name, const Vector3& position,
     const Vector3& size, float health, Material* material);
 
+/// Build an outer Transmission Station spire on Layer::Player (no player friendly-fire; enemies can
+/// target and destroy it; RepairPack & HealingBeacon heal it).
+Node* CreateTransmissionStation(Scene* scene, const ea::string& name, const Vector3& position,
+    float health, MaterialLibrary* materials);
+
 /// Build the Enemy Stronghold Core (North Stronghold B): uses Models/outpost_vault_core.mdl
 /// with multi-material slot 0 tinted, Layer::Enemy, and SetCritical(false) / SetFriendly(false).
 Node* CreateStrongholdCore(Scene* scene, const ea::string& name, const Vector3& position,
     float health, MaterialLibrary* materials);
 
 }
-

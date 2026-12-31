@@ -165,8 +165,16 @@ private:
     /// Build the level's gun emplacements, perimeter auto-turret sockets, outposts, and stronghold.
     void CreateTurrets();
     void CreateAutoTurretSockets();
+    void CreateTransmissionStations();
     void CreateOutposts();
     void CreateStronghold();
+    void UpdateTransmissionGrid(const ea::string& justDestroyedName = ea::string());
+    /// True when `position` is inside the Home Base banking compound (or within 20 m of spawn on dev maps).
+    bool IsInBankingZone(const Vector3& position) const;
+    void CheckAutoBank();
+    /// Drop carried loot on the ground if outside the banking zone; returns true if a drop spawned.
+    bool DropCarriedLootAt(const Vector3& position);
+    bool IsOnFootZoomed() const;
     /// Show exactly one of the two HUDs: the player's bars (release) or the tuning readout (debug).
     void ApplyHudMode();
 
@@ -179,8 +187,8 @@ private:
     /// Unified E interaction and prompt arbitration across LoadoutStation, Turret, AutoTurret,
     /// and WeaponDrop.
     void UpdateInteractions(float timeStep);
-    /// Field abilities: T (cycle turret kit), G (deploy Healing Beacon).
-    void UpdateAbilities(float timeStep);
+    /// Field abilities: T (cycle turret kit), G (deploy Healing Beacon), B (Recall channel).
+    void UpdateAbilities(float timeStep, bool tookDamage);
     /// Speed-based FOV kick (78 deg resting -> 92 deg at 56+ m/s).
     void UpdateFovKick(float timeStep);
     /// Reapply passive suit module bonuses (energy/regen/max HP) after loadout change or unlock.
@@ -221,6 +229,7 @@ private:
     void HandleHealthDestroyed(StringHash eventType, VariantMap& eventData);
     void HandleTargetHit(StringHash eventType, VariantMap& eventData);
     void HandleCreditPickedUp(StringHash eventType, VariantMap& eventData);
+    void HandleCarriedLootEvent(StringHash eventType, VariantMap& eventData);
     void HandleEndFrame(StringHash eventType, VariantMap& eventData);
 
     void ResetPerfStats();
@@ -294,20 +303,31 @@ private:
     WeakPtr<Enemy> boss_;
     bool strongholdCoreDead_{};
     bool bossDead_{};
+    /// Outer Transmission Stations forming the base defense triangle with the Generator.
+    struct TransmissionNodeEntry
+    {
+        WeakPtr<Structure> structure_;
+        bool destroyedAnnounced_{false};
+    };
+    ea::vector<TransmissionNodeEntry> transmissionNodes_;
     /// The level's gun emplacements, and the one the player is sitting in.
     ea::vector<Turret*> turrets_;
     ea::vector<AutoTurret*> autoTurrets_;
     Turret* mountedTurret_{};
     /// Zoom state while mounted, and how long the mouse button has disagreed with it.
     bool turretZoomed_{};
+    bool zoomToggled_{};
     float zoomHold_{};
     /// Seconds of play so far, for the --run-seconds bound.
     float runTime_{};
     /// True while the player is down and waiting out the respawn timer.
     bool playerDown_{};
     float respawnTimer_{};
-    /// Deployable Healing Beacon state.
+    /// Deployable Healing Beacon and Base Recall channel state.
     float healBeaconCooldown_{};
+    bool recallActive_{};
+    float recallTimer_{};
+    float recallCooldown_{};
     /// Bot run telemetry counters.
     int botPlayerDeaths_{};
     int botEnemyKills_{};
@@ -339,6 +359,7 @@ private:
     bool previousUse_{};
     bool previousCycleTurret_{};
     bool previousHealBeacon_{};
+    bool previousRecall_{};
     /// True while the menu owns the mouse and the input source, so the switch happens exactly once.
     bool menuOwnsInput_{};
     /// True while the pause screen is up: the scene stops updating, so nothing in the world moves.

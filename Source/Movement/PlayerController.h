@@ -58,6 +58,9 @@ public:
     /// Float the camera behind the character instead of in its eyes.
     void SetThirdPerson(bool enabled) { thirdPerson_ = enabled; }
     bool IsThirdPerson() const { return thirdPerson_; }
+    /// Scale mouse look sensitivity while zoomed (on-foot optics or mounted turret zoom).
+    void SetZoomed(bool zoomed) { zoomed_ = zoomed; }
+    bool IsZoomed() const { return zoomed_; }
 
     /// Hold the character still while something else owns it (a manned turret). The look is still
     /// read, so the same mouse deltas steer whatever is in charge, but no movement is applied and
@@ -200,6 +203,7 @@ private:
     float groundDistance_{};
     bool skiHeld_{};
     bool thirdPerson_{};
+    bool zoomed_{};
     /// How far down the character is moved this step to close a gap to the surface, in metres.
     float gapCloseThisStep_{};
     /// The direction the player asked to move last step. The ground probe falls back to it when the

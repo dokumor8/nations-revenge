@@ -1,9 +1,6 @@
 #include "World/Enemy.h"
 
 #include <Urho3D/Core/CoreEvents.h>
-
-#include "World/HealPack.h"
-#include "World/WeaponDrop.h"
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Model.h>
 #include <Urho3D/Graphics/StaticModel.h>
@@ -26,7 +23,10 @@
 #include "Movement/PlayerController.h"
 #include "Ui/DebugOverlay.h"
 #include "World/AutoTurret.h"
+#include "World/HealPack.h"
 #include "World/HealingBeacon.h"
+#include "World/Structure.h"
+#include "World/WeaponDrop.h"
 
 namespace Nr
 {
@@ -60,6 +60,9 @@ constexpr float SwarmerRange = 16.0f;
 constexpr float SwarmerStandoff = 2.5f;
 constexpr float TargetScanInterval = 0.20f;
 constexpr float BaseStructureQueryRadiusSq = 160.0f * 160.0f;
+constexpr float RepositionHopHeight = 3.2f;
+constexpr float RepositionUpCheckDist = 5.0f;
+constexpr float HopDecayRate = 16.0f;
 
 /// The launch direction that lands a projectile of this speed on a target, at this gravity.
 ///
@@ -103,6 +106,26 @@ bool DroppedWeaponFor(EnemyWeapon weapon, WeaponDesc& out)
     }
 }
 
+Vector3 ObjectiveAimPoint(Node* objective)
+{
+    if (!objective)
+        return Vector3::ZERO;
+    if (auto* structure = objective->GetComponent<Structure>())
+        return structure->GetAimPosition();
+    return objective->GetWorldPosition();
+}
+
+bool IsObjectivePlayerLayer(Node* objective)
+{
+    if (!objective)
+        return false;
+    if (auto* body = objective->GetComponent<RigidBody>())
+        return (body->GetCollisionLayer() & Layer::Player) != 0;
+    if (auto* structure = objective->GetComponent<Structure>())
+        return structure->GetRole() == StructureRole::TransmissionStation;
+    return false;
+}
+
 }
 
 Enemy::Enemy(Context* context)
@@ -128,6 +151,10 @@ void Enemy::Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node*
     inside_ = false;
     phase_ = Phase::Walking;
     phaseTimer_ = 0.0f;
+    repositionDuration_ = 0.0f;
+    hopActive_ = false;
+    currentHopOffset_ = 0.0f;
+    failedMoveChecks_ = 0;
     repositionDir_ = Vector3::ZERO;
     strafeOffset_ = 0.0f;
     strafeSign_ = 1.0f;
@@ -169,6 +196,9 @@ void Enemy::SwitchToDoomMarch(const ea::vector<Vector3>& path, Node* generator)
     if (generator)
         generator_ = generator;
     phase_ = Phase::Walking;
+    hopActive_ = false;
+    currentHopOffset_ = 0.0f;
+    failedMoveChecks_ = 0;
     heavyPhase_ = HeavyPhase::Engaging;
     patienceTimer_ = 0.0f;
 }
@@ -337,7 +367,7 @@ void Enemy::EnforceGeneratorSeparation()
     else if (edge == 2) pos.z_ = minZ;
     else pos.z_ = maxZ;
 
-    node_->SetWorldPosition(OnGround(pos));
+    node_->SetWorldPosition(OnGround(pos) + Vector3(0.0f, currentHopOffset_, 0.0f));
 }
 
 Vector3 Enemy::PlayerAimPoint() const
@@ -353,7 +383,7 @@ Vector3 Enemy::OnGround(const Vector3& position) const
         return position;
 
     PhysicsRaycastResult result;
-    const Vector3 origin = position + Vector3(0.0f, GroundProbeUp, 0.0f);
+    const Vector3 origin(position.x_, position.y_ - currentHopOffset_ + GroundProbeUp, position.z_);
     physics->RaycastSingle(result, Ray(origin, Vector3::DOWN), GroundProbeDown, Layer::World);
     if (result.body_)
         return Vector3(position.x_, result.position_.y_, position.z_);
@@ -446,7 +476,8 @@ Node* Enemy::FindFriendlyTarget(bool& outIsPlayer, Vector3& outAimPoint) const
     for (Node* tNode : turrets)
     {
         auto* turret = tNode ? tNode->GetComponent<AutoTurret>() : nullptr;
-        if (!turret || !turret->IsBuilt() || !turret->GetHealth())
+        if (!turret || turret->GetFaction() != TurretFaction::Friendly
+            || !turret->IsBuilt() || !turret->GetHealth())
             continue;
 
         Node* headNode = turret->GetHealth()->GetNode();
@@ -501,7 +532,8 @@ void Enemy::Walk(float timeStep)
                 if (dist > desc_.waypointRadius_ * 2.0f)
                 {
                     const Vector3 direction = toPost / dist;
-                    node_->SetWorldPosition(OnGround(position + direction * (desc_.speed_ * timeStep)));
+                    node_->SetWorldPosition(OnGround(position + direction * (desc_.speed_ * timeStep))
+                        + Vector3(0.0f, currentHopOffset_, 0.0f));
                     node_->SetRotation(Quaternion(atan2f(direction.x_, direction.z_) / M_DEGTORAD, Vector3::UP));
                     EnforceGeneratorSeparation();
                 }
@@ -517,7 +549,7 @@ void Enemy::Walk(float timeStep)
 
     const Vector3 position = node_->GetWorldPosition();
 
-    // Stop outside the Home Base Generator standoff box rather than walking into its centre.
+    // Stop outside the Home Base objective standoff box rather than walking into its centre.
     if (!desc_.guardOnly_ && waypoint_ == route_.size() - 1)
     {
         Vector3 genMin, genMax;
@@ -565,7 +597,7 @@ void Enemy::Walk(float timeStep)
         }
     }
 
-    node_->SetWorldPosition(OnGround(nextPos));
+    node_->SetWorldPosition(OnGround(nextPos) + Vector3(0.0f, currentHopOffset_, 0.0f));
     node_->SetRotation(Quaternion(atan2f(direction.x_, direction.z_) / M_DEGTORAD, Vector3::UP));
     EnforceGeneratorSeparation();
 }
@@ -593,8 +625,8 @@ bool Enemy::IsMoveClear(const Vector3& dir, float dist) const
     const Vector3 probe = pos + dir * Min(dist, 2.0f);
     PhysicsRaycastResult groundHit;
     physics->RaycastSingle(groundHit, Ray(probe + Vector3(0.0f, GroundProbeUp, 0.0f), Vector3::DOWN),
-        GroundProbeUp + 6.0f, Layer::World);
-    if (!groundHit.body_ || Abs(groundHit.position_.y_ - pos.y_) > 2.5f)
+        GroundProbeUp + 6.0f + currentHopOffset_, Layer::World);
+    if (!groundHit.body_ || Abs(groundHit.position_.y_ - (pos.y_ - currentHopOffset_)) > 2.5f)
         return false;
 
     return true;
@@ -683,7 +715,8 @@ void Enemy::Strafe(float timeStep)
         }
     }
 
-    node_->SetWorldPosition(OnGround(pos + side * (desc_.strafeSpeed_ * timeStep)));
+    node_->SetWorldPosition(OnGround(pos + side * (desc_.strafeSpeed_ * timeStep))
+        + Vector3(0.0f, currentHopOffset_, 0.0f));
     EnforceGeneratorSeparation();
 }
 
@@ -708,7 +741,7 @@ void Enemy::ShootAt(Node* target, const Vector3& aimPoint, bool friendlyTarget, 
 
     const Vector3 targetPoint = isPlayer ? AimPointFor(aimPoint) : aimPoint;
 
-    if (friendlyTarget)
+    if (friendlyTarget && target != generator_)
     {
         Vector3 genMin, genMax;
         if (GetGeneratorBounds(genMin, genMax))
@@ -734,8 +767,8 @@ void Enemy::ShootAt(Node* target, const Vector3& aimPoint, bool friendlyTarget, 
 
     const Vector3 direction = AimAt(targetPoint);
 
-    // Friendly targets (player, AutoTurret heads, HealingBeacons) live on Layer::Player;
-    // the Home Base generator lives on Layer::Enemy.
+    // Friendly targets (player, AutoTurret heads, HealingBeacons, TransmissionStations) live on
+    // Layer::Player; the Home Base generator lives on Layer::Enemy.
     holder_->SetHitMask(friendlyTarget ? (Layer::World | Layer::Player) : (Layer::World | Layer::Enemy));
     holder_->SetAim(Eye(), direction);
     holder_->SetTriggerHeld(true);
@@ -812,6 +845,39 @@ void Enemy::FixedUpdate(float timeStep)
         return;
     }
 
+    // If primary objective (e.g. a Transmission Station) has been destroyed, retarget to the
+    // central Generator via an East/West gate-routed fallback path so units never wedge against
+    // the solid South courtyard wall.
+    if (generator_)
+    {
+        auto* objHealth = generator_->GetComponent<Health>();
+        if (objHealth && !objHealth->IsAlive() && fallbackGenerator_ && fallbackGenerator_ != generator_)
+        {
+            generator_ = fallbackGenerator_;
+            inside_ = false;
+            phase_ = Phase::Walking;
+            hopActive_ = false;
+            HoldFire();
+
+            const Vector3 fbPos = fallbackGenerator_->GetWorldPosition();
+            route_.clear();
+            if (Abs(fbPos.z_ + 870.0f) < 35.0f)
+            {
+                const float gateSign = (node_->GetWorldPosition().x_ < 0.0f) ? -1.0f : 1.0f;
+                route_.push_back(Vector3(gateSign * 110.0f, 1.0f, -880.0f));
+                route_.push_back(Vector3(gateSign * 45.0f, 1.0f, -880.0f));
+                route_.push_back(Vector3(0.0f, 1.0f, -870.0f));
+            }
+            else
+            {
+                route_.push_back(fbPos);
+            }
+            waypoint_ = 0;
+            if (desc_.kind_ == EnemyKind::Heavy || desc_.kind_ == EnemyKind::Boss)
+                heavyPhase_ = HeavyPhase::Ignoring;
+        }
+    }
+
     // Health has no damaged event, so damage is noticed by watching the bar drop between fixed
     // steps. A dead enemy is caught by IsAlive() above, so any drop here is real.
     bool tookDamage = false;
@@ -876,21 +942,35 @@ void Enemy::FixedUpdate(float timeStep)
 
     const bool visible = friendlyTarget != nullptr;
 
+    // Smoothly decay residual hop offset whenever not actively in a parabolic Repositioning hop.
+    const bool decayingResidualHop = (phase_ != Phase::Repositioning && currentHopOffset_ > 0.0f);
+    if (decayingResidualHop)
+        currentHopOffset_ = Max(0.0f, currentHopOffset_ - HopDecayRate * timeStep);
+
     if (desc_.kind_ == EnemyKind::Swarmer)
     {
         FixedUpdateSwarmer(timeStep, visible, friendlyTarget, targetAimPoint, targetIsPlayer);
     }
     else if (inside_)
     {
-        // At the generator: shoot it, and turn on nearby friendly targets while hurt or close enough.
+        // At the objective: shoot it, and turn on nearby friendly targets while hurt or close enough.
         const bool inTheWay = visible && (alert_ > 0.0f || !targetIsPlayer ||
             (friendlyTarget->GetWorldPosition() - node_->GetWorldPosition()).Length() <= desc_.guardRange_);
         if (inTheWay)
             ShootAt(friendlyTarget, targetAimPoint, true, targetIsPlayer);
         else if (generator_)
-            ShootAt(generator_, generator_->GetWorldPosition(), false, false);
+        {
+            Health* objHealth = generator_->GetComponent<Health>();
+            if (!objHealth || objHealth->IsAlive())
+                ShootAt(generator_, ObjectiveAimPoint(generator_), IsObjectivePlayerLayer(generator_), false);
+            else
+                HoldFire();
+        }
         else
             HoldFire();
+
+        if (decayingResidualHop)
+            node_->SetWorldPosition(OnGround(node_->GetWorldPosition()) + Vector3(0.0f, currentHopOffset_, 0.0f));
     }
     else if (desc_.kind_ == EnemyKind::Heavy || desc_.kind_ == EnemyKind::Boss)
     {
@@ -909,6 +989,8 @@ void Enemy::FixedUpdate(float timeStep)
             }
             else
                 Walk(timeStep);
+            if (decayingResidualHop)
+                node_->SetWorldPosition(OnGround(node_->GetWorldPosition()) + Vector3(0.0f, currentHopOffset_, 0.0f));
             break;
 
         case Phase::Firing:
@@ -917,17 +999,45 @@ void Enemy::FixedUpdate(float timeStep)
                 // Lost the line of fire: back to the march rather than shooting at the wall.
                 phase_ = Phase::Walking;
                 HoldFire();
+                if (decayingResidualHop)
+                    node_->SetWorldPosition(OnGround(node_->GetWorldPosition()) + Vector3(0.0f, currentHopOffset_, 0.0f));
                 break;
             }
             ShootAt(friendlyTarget, targetAimPoint, true, targetIsPlayer);
             Strafe(timeStep);
+            if (decayingResidualHop && desc_.strafeSpeed_ <= 0.0f)
+                node_->SetWorldPosition(OnGround(node_->GetWorldPosition()) + Vector3(0.0f, currentHopOffset_, 0.0f));
             phaseTimer_ -= timeStep;
             if (phaseTimer_ <= 0.0f)
             {
                 phase_ = Phase::Repositioning;
-                phaseTimer_ = Random(1.5f, 2.5f);
+                repositionDuration_ = Random(1.5f, 2.5f);
+                phaseTimer_ = repositionDuration_;
+                failedMoveChecks_ = 0;
+                hopActive_ = false;
                 HoldFire();
                 ChooseRepositionDirection(targetAimPoint);
+
+                // Bounded parabolic jetpack hop for open-field Rookies and Elites when headroom is clear.
+                if (!desc_.guardOnly_
+                    && (desc_.kind_ == EnemyKind::Rookie || desc_.kind_ == EnemyKind::Elite))
+                {
+                    Scene* scene = node_->GetScene();
+                    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
+                    if (!physics)
+                    {
+                        hopActive_ = true;
+                    }
+                    else
+                    {
+                        PhysicsRaycastResult upHit;
+                        physics->RaycastSingle(upHit,
+                            Ray(node_->GetWorldPosition() + Vector3(0.0f, 0.5f, 0.0f), Vector3::UP),
+                            RepositionUpCheckDist, Layer::World);
+                        if (!upHit.body_)
+                            hopActive_ = true;
+                    }
+                }
             }
             break;
 
@@ -935,10 +1045,22 @@ void Enemy::FixedUpdate(float timeStep)
             // Active tactical relocation at full speed, uninterrupted by chip damage.
             HoldFire();
             phaseTimer_ -= timeStep;
+            if (hopActive_ && repositionDuration_ > 0.05f && phaseTimer_ > 0.0f)
+            {
+                const float progress = Clamp(1.0f - (phaseTimer_ / repositionDuration_), 0.0f, 1.0f);
+                currentHopOffset_ = RepositionHopHeight * 4.0f * progress * (1.0f - progress);
+            }
+            else
+            {
+                currentHopOffset_ = Max(0.0f, currentHopOffset_ - HopDecayRate * timeStep);
+            }
+
             if (phaseTimer_ <= 0.0f)
             {
+                hopActive_ = false;
                 phase_ = visible ? Phase::Firing : Phase::Walking;
                 phaseTimer_ = Random(3.5f, 5.0f);
+                node_->SetWorldPosition(OnGround(node_->GetWorldPosition()) + Vector3(0.0f, currentHopOffset_, 0.0f));
                 break;
             }
             {
@@ -951,10 +1073,23 @@ void Enemy::FixedUpdate(float timeStep)
                 }
                 if (IsMoveClear(repositionDir_, stepDist + 0.4f))
                 {
+                    failedMoveChecks_ = 0;
                     const Vector3 nextPos = node_->GetWorldPosition() + repositionDir_ * stepDist;
-                    node_->SetWorldPosition(OnGround(nextPos));
+                    node_->SetWorldPosition(OnGround(nextPos) + Vector3(0.0f, currentHopOffset_, 0.0f));
                     node_->SetRotation(Quaternion(atan2f(repositionDir_.x_, repositionDir_.z_) / M_DEGTORAD,
                         Vector3::UP));
+                }
+                else
+                {
+                    ++failedMoveChecks_;
+                    if (failedMoveChecks_ >= 2)
+                    {
+                        hopActive_ = false;
+                        phase_ = visible ? Phase::Firing : Phase::Walking;
+                        phaseTimer_ = Random(2.0f, 3.5f);
+                    }
+                    node_->SetWorldPosition(OnGround(node_->GetWorldPosition())
+                        + Vector3(0.0f, currentHopOffset_, 0.0f));
                 }
             }
             break;
@@ -1028,7 +1163,11 @@ void Enemy::FixedUpdateSwarmer(float timeStep, bool visible, Node* target,
         }
         else
         {
-            ShootAt(generator_, generator_->GetWorldPosition(), false, false);
+            Health* objHealth = generator_->GetComponent<Health>();
+            if (!objHealth || objHealth->IsAlive())
+                ShootAt(generator_, ObjectiveAimPoint(generator_), IsObjectivePlayerLayer(generator_), false);
+            else
+                HoldFire();
         }
     }
     else
@@ -1266,4 +1405,3 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
 }
 
 }
-

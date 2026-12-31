@@ -103,8 +103,11 @@ public:
     void FixedUpdate(float timeStep) override;
 
     /// The route is world points: start at the front, walk to the last point, then work on the
-    /// generator.
+    /// primary objective (`generator`, e.g. Generator or Transmission Station).
     void Setup(const EnemyDesc& desc, const ea::vector<Vector3>& route, Node* generator);
+
+    /// Fallback objective (central Generator) when primary objective is a Transmission Station that falls.
+    void SetFallbackGenerator(Node* fallback) { fallbackGenerator_ = fallback; }
 
     /// Switch a garrison Boss (or enemy) onto a Doom Wave march route toward Home Base A.
     void SwitchToDoomMarch(const ea::vector<Vector3>& path, Node* generator = nullptr);
@@ -113,7 +116,7 @@ public:
     static int GetKillCredits(EnemyKind kind);
 
     Health* GetHealth() const;
-    /// True once the enemy has walked its whole route and is shooting the generator.
+    /// True once the enemy has walked its whole route and is shooting the objective.
     bool HasArrived() const { return inside_; }
     bool IsAlive() const;
     float GetHealthFraction() const;
@@ -168,7 +171,7 @@ private:
     float GetBodyRadius() const;
     /// Point the weapon at a world point and decide whether to fire. Returns the direction used.
     Vector3 AimAt(const Vector3& target);
-    /// At a friendly target (player, turret, healing beacon) or at the generator.
+    /// At a friendly target (player, turret, healing beacon, transmission station) or at the generator.
     void ShootAt(Node* target, const Vector3& aimPoint, bool friendlyTarget, bool isPlayer);
     void HoldFire();
     bool CanSee(const Vector3& target, float targetMargin = 0.6f) const;
@@ -188,6 +191,10 @@ private:
     bool inside_{};
     Phase phase_{Phase::Walking};
     float phaseTimer_{};
+    float repositionDuration_{};
+    bool hopActive_{};
+    float currentHopOffset_{};
+    int failedMoveChecks_{};
     Vector3 repositionDir_{Vector3::ZERO};
     /// Sideways shuffle: current offset from the firing spot and which way it is going.
     float strafeOffset_{};
@@ -221,6 +228,7 @@ private:
     /// The player's hit points, to notice when they are down: a dead player is not a target.
     WeakPtr<Health> playerHealth_;
     WeakPtr<Node> generator_;
+    WeakPtr<Node> fallbackGenerator_;
     /// Tracked frame-to-frame world velocity so auto-turrets can lead moving enemies.
     Vector3 velocity_{Vector3::ZERO};
     Vector3 prevPosition_{Vector3::ZERO};
@@ -235,4 +243,3 @@ Node* CreateEnemy(Scene* scene, const EnemyDesc& desc, const ea::vector<Vector3>
     Node* generator, Material* material);
 
 }
-

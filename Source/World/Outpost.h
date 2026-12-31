@@ -5,8 +5,8 @@
 //   WeaponDrop on the pad.
 // - Inner Layer ("Control Point"): 3-walled + roofed vault bunker sunk ~10 m into hillside,
 //   housing an indestructible Tribes-style tug-of-war capture beacon (orange -> blue) with pooled
-//   3D tether beams, 10 s doorway reinforcement spawns (with alive cap), and blueprint/credit
-//   rewards upon reaching 100%.
+//   3D tether beams, 10 s doorway reinforcement spawns (with alive cap), enemy outpost turrets on
+//   Tier 2-3, and carried blueprint/credit rewards upon reaching 100%.
 //
 #pragma once
 
@@ -49,7 +49,14 @@ public:
     explicit Outpost(Context* context);
     static void RegisterObject(Context* context);
 
-    void Setup(const OutpostDesc& desc, Progression* progression, MaterialLibrary* materials);
+    void Setup(const OutpostDesc& desc, Progression* progression, MaterialLibrary* materials,
+        int outpostIndex = -1);
+
+    void SetOutpostIndex(int index) { outpostIndex_ = index; }
+    int GetOutpostIndex() const { return outpostIndex_; }
+
+    /// Reset this outpost to enemy-controlled state after its dropped carried loot expired (5 min).
+    void RestoreFromExpiry();
 
     void Start() override;
     void Update(float timeStep) override;
@@ -75,8 +82,10 @@ public:
 
 private:
     Vector3 SnapToTerrain(const Vector3& pos) const;
+    Vector3 SnapToFloorInside(const Vector3& pos, float maxProbeY) const;
     void BuildOuterLayer();
     void BuildInnerLayer();
+    void BuildEnemyTurrets();
     void BuildTethers();
     void BuildSkyBeacon();
     void SpawnDefenders(const Vector3& anchor, int count);
@@ -85,6 +94,7 @@ private:
     void CompleteInnerLayer();
 
     OutpostDesc desc_;
+    int outpostIndex_{-1};
     Vector3 outerSnappedPos_;
     Vector3 innerSnappedPos_;
     bool outerCleared_{false};
@@ -112,18 +122,19 @@ private:
     WeakPtr<Node> blueTether_;
     ea::vector<WeakPtr<Node>> orangeTethers_;
     ea::vector<WeakPtr<Node>> defenders_;
+    ea::vector<WeakPtr<Node>> enemyTurrets_;
     ea::vector<Node*> enemyScanBuf_;
     ea::vector<Node*> enemiesInZoneBuf_;
 };
 
 /// Spawn an Outpost node at the level's OutpostDesc position.
 Node* CreateOutpost(Scene* scene, const OutpostDesc& desc, Progression* progression,
-    MaterialLibrary* materials);
+    MaterialLibrary* materials, int outpostIndex = -1);
 
 /// Spawn the crimson Sky Beacon above the Enemy Main Stronghold B.
 Node* CreateStrongholdBeacon(Scene* scene, const Vector3& position, MaterialLibrary* materials);
 
-/// Build minimap waypoint markers for all Outposts in the scene (plus Stronghold B / Home Base A).
+/// Build minimap waypoint markers for all Outposts in the scene (plus Stronghold B / Home Base A / Loot).
 ea::vector<MinimapMarker> CollectOutpostMinimapMarkers(Scene* scene, const LevelDesc& level,
     bool strongholdCleared = false);
 

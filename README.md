@@ -39,8 +39,12 @@ A named `--level` skips the menu; `--menu` forces it back on.
 | right mouse | jetpack (hold; small hop when pressed with zero fuel on ground); zoom while mounted on a turret |
 | left mouse | fire |
 | `Q` | swap weapon |
-| `E` | use a loadout station, build/upgrade an auto-turret, climb into / out of a gun emplacement, or swap to a new dropped weapon (carried weapons auto-refill when walked over) |
-| `F` | repair pack |
+| `V` / `LEFT SHIFT` | on-foot zoom optics (`V` toggles, `LEFT SHIFT` holds; `2.4x` zoom + scaled aim sensitivity) |
+| `B` | Base Recall (2.8 s channel interrupted by damage; teleports to Home Base, drops carried loot at origin for 5:00) |
+| `E` | use a loadout station, build/upgrade an auto-turret socket, climb into / out of a gun emplacement, or swap to a new dropped weapon (carried weapons auto-refill when walked over) |
+| `F` | repair pack (heals nearby Generator, Transmission Stations, Auto-Turrets, and Healing Beacons; 1.5x faster on Engineer) |
+| `G` | deploy Healing Beacon (when unlocked from Support Outpost) |
+| `T` | cycle unlocked Auto-Turret kit (`Pulse` / `Flak` / `Rail`) |
 | `Z` | third-person camera |
 | `TAB` | minimap |
 | `F1` | swap the HUD: player bars ↔ tuning readout |
@@ -80,18 +84,31 @@ bound it with `timeout`).
 
 A level's waves are a script: the `waves` list in `Data/Levels/*.json` is a list of big waves (an
 `at` time, `announce`, and a `smallWaves` list), each small wave naming its road (`from`), `count`,
-`type` (`rookie`, `elite` or `heavy`) and `weapon` — the gap between big waves is the breather (see
-`planning/design.md`).
+`type` (`rookie`, `elite`, `heavy`, or `swarmer`), `weapon`, and optional `target` (`generator`,
+`tx_sw`, or `tx_se`) — the gap between big waves is the breather (see `../planning/design.md`).
 
-The HUD has two modes: the player HUD (default — health and fuel bottom left, the two weapon slots
-with ammo bottom right) and the tuning readout; `F1` swaps them and `--hud debug` starts on the
-readout. Healing is gradual: stations and dropped heal packs hand out healing cap that turns into
-health at `Tuning::HealingPerSecond` (the pending cap is drawn behind the health fill).
+In `defense_base.json`, Home Base forms a defense triangle around the central **Generator** (critical
+lose condition) and two outer **Transmission Stations** (`TX-SW`, `TX-SE`) powering base Auto-Turret
+fire rates and long-range minimap radar. Five elevated flank **Outposts** (with defensive enemy
+turrets on Tier 2–3) award **Carried** Credits and Blueprints/Modules that must be skied back inside
+the Home Base courtyard to bank and activate; channeling Recall (`B`) or dying in the field drops
+carried loot at the origin with a 5-minute retrieval window before source outposts restore. Loadout
+stations offer three armor classes (**Pathfinder**, **Assault**, **Engineer**) and blueprint-gated
+weapon upgrades.
+
+The HUD has two modes: the player HUD (default — health and fuel bars bottom left, Banked vs Carried
+Credits/Blueprints, base structure triangle status, and weapon slots bottom right) and the tuning
+readout; `F1` swaps them and `--hud debug` starts on the readout. Healing is gradual: stations and
+dropped heal packs hand out healing cap that turns into health at `Tuning::HealingPerSecond` (the
+pending cap is drawn behind the health fill).
 
 ## Checks
 
 ```bash
 Script/check.sh Source/Movement/PlayerController.cpp   # fast syntax check of one file
+./build/bin/NationsRevenge --headless --self-test      # deterministic Iteration 3 & 4 self-tests
+python3 Script/verify_iter4.py                         # full Iteration 4 verification suite
+Script/snapshots.sh                                    # capture visual regression PNGs (needs display)
 ```
 
 Useful when you want to know a file compiles without touching the shared build directory. It borrows
@@ -110,7 +127,7 @@ Source/
     Loadout/            armour, presets, stations and their menu
     World/              level files, terrain, structures, enemies, waves
     Ui/                 debug overlay, HUD messages, menu, minimap
-    Test/               manoeuvres and the metrics harness
+    Test/               manoeuvres, metrics harness, and headless self-tests
 Data/Levels/            level files (JSON)
 tools/assetcook/        headless .glb -> .mdl converter (asset pipeline)
 tools/blender/          headless asset generators

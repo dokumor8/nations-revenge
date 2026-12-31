@@ -140,6 +140,22 @@ InputState BotInputSource::SampleImpl(float timeStep)
     auto* physics = scene_->GetComponent<PhysicsWorld>();
     const Vector3 guardPoint = generator_ ? generator_->GetNode()->GetWorldPosition() : baseCenter_;
 
+    // Collect alive outer Transmission Stations so the bot defends and repairs the full triangle.
+    ea::vector<Structure*> aliveTxStations;
+    {
+        ea::vector<Node*> structNodes;
+        scene_->GetChildrenWithComponent(structNodes, Structure::GetTypeStatic(), true);
+        for (Node* sNode : structNodes)
+        {
+            auto* st = sNode ? sNode->GetComponent<Structure>() : nullptr;
+            if (st && st->GetRole() == StructureRole::TransmissionStation
+                && st->GetHealth() && st->GetHealth()->IsAlive())
+            {
+                aliveTxStations.push_back(st);
+            }
+        }
+    }
+
     // Route around Home Base A walls/doorways when moving from respawn room or hall to exterior.
     auto routeTarget = [&](const Vector3& target) -> Vector3
     {
@@ -199,6 +215,61 @@ InputState BotInputSource::SampleImpl(float timeStep)
                 {
                     bestD = d;
                     best = gates[i];
+                }
+            }
+            return best;
+        }
+
+        // Outside Courtyard -> enter via nearest open gate corridor (never through solid South wall).
+        if ((Abs(rel.x_) > 101.0f || Abs(rel.z_) > 91.0f)
+            && Abs(tgtRel.x_) < 98.0f && Abs(tgtRel.z_) < 88.0f)
+        {
+            if (Abs(rel.x_) < 8.0f && rel.z_ > 0.0f)
+                return baseCenter_ + Vector3(0.0f, 0.0f, 84.0f);
+            if (Abs(rel.z_) < 8.0f)
+                return baseCenter_ + Vector3(rel.x_ >= 0.0f ? 88.0f : -88.0f, 0.0f, 0.0f);
+
+            const Vector3 gates[3] = {
+                baseCenter_ + Vector3(0.0f, 0.0f, 102.0f),
+                baseCenter_ + Vector3(106.0f, 0.0f, 0.0f),
+                baseCenter_ + Vector3(-106.0f, 0.0f, 0.0f),
+            };
+            Vector3 best = gates[0];
+            float bestD = (pos - gates[0]).LengthSquared();
+            for (int i = 1; i < 3; ++i)
+            {
+                const float d = (pos - gates[i]).LengthSquared();
+                if (d < bestD)
+                {
+                    bestD = d;
+                    best = gates[i];
+                }
+            }
+            return best;
+        }
+
+        // Outside Generator Hall -> enter via nearest open hall doorway (North/East/West).
+        if ((Abs(rel.x_) > 22.5f || Abs(rel.z_) > 18.5f)
+            && Abs(tgtRel.x_) < 21.5f && Abs(tgtRel.z_) < 17.5f)
+        {
+            const bool inDoorCorridor = (Abs(rel.x_) < 5.5f && rel.z_ > 0.0f) || (Abs(rel.z_) < 5.5f);
+            if (inDoorCorridor)
+                return target;
+
+            const Vector3 doors[3] = {
+                baseCenter_ + Vector3(0.0f, 0.0f, 24.0f),
+                baseCenter_ + Vector3(28.0f, 0.0f, 0.0f),
+                baseCenter_ + Vector3(-28.0f, 0.0f, 0.0f),
+            };
+            Vector3 best = doors[0];
+            float bestD = (pos - doors[0]).LengthSquared();
+            for (int i = 1; i < 3; ++i)
+            {
+                const float d = (pos - doors[i]).LengthSquared();
+                if (d < bestD)
+                {
+                    bestD = d;
+                    best = doors[i];
                 }
             }
             return best;
@@ -277,20 +348,76 @@ InputState BotInputSource::SampleImpl(float timeStep)
         return (rawTarget - pos).Length();
     };
 
-    // 1. Trigger RepairPack when generator is hurt and pack is ready (do not stall combat while active).
-    if (generator_ && generator_->GetFraction() < 0.80f && repair_ && repair_->IsReady())
+    // Collect alive enemy nodes once so repair-run self-defense and target selection share the scan.
+    ea::vector<Node*> enemyNodes;
+    scene_->GetChildrenWithComponent(enemyNodes, Enemy::GetTypeStatic(), true);
+
+    // 1. Trigger RepairPack when generator (< 0.90) or an alive Transmission Station (< 0.50) is hurt
+    //    and pack is ready (fight nearby threats while moving back to repair).
+    if (repair_ && repair_->IsReady())
     {
-        const Vector3 genPos = generator_->GetNode()->GetWorldPosition();
-        const float distToGen = (genPos - pos).Length();
-        if (distToGen <= RepairPack::Radius * 0.85f)
+        Structure* repairTarget = nullptr;
+        if (generator_ && generator_->GetFraction() < 0.90f)
         {
-            state.repair_ = true;
+            repairTarget = generator_;
         }
         else
         {
-            moveToward(genPos, RepairPack::Radius * 0.65f);
-            aimAt(genPos + Vector3(0.0f, 1.5f, 0.0f));
-            return state;
+            float lowestFrac = 0.50f;
+            for (Structure* tx : aliveTxStations)
+            {
+                const float frac = tx->GetFraction();
+                if (frac < lowestFrac)
+                {
+                    lowestFrac = frac;
+                    repairTarget = tx;
+                }
+            }
+        }
+
+        if (repairTarget && repairTarget->GetNode())
+        {
+            const Vector3 repairPos = repairTarget->GetNode()->GetWorldPosition();
+            const float distToRepair = (repairPos - pos).Length();
+            if (distToRepair <= RepairPack::Radius * 0.85f)
+            {
+                state.repair_ = true;
+            }
+            else
+            {
+                moveToward(repairPos, RepairPack::Radius * 0.65f);
+                Node* closeThreat = nullptr;
+                Vector3 closeAim;
+                float closeDist = 45.0f;
+                for (Node* eNode : enemyNodes)
+                {
+                    auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
+                    if (!enemy || !enemy->IsAlive())
+                        continue;
+                    const float d = (eNode->GetWorldPosition() - pos).Length();
+                    if (d >= closeDist)
+                        continue;
+                    const Vector3 eAim = eNode->GetWorldPosition()
+                        + Vector3(0.0f, enemy->GetHeight() * 0.55f, 0.0f);
+                    if (HasLineOfSight(physics, generator_, eye, eAim))
+                    {
+                        closeDist = d;
+                        closeThreat = eNode;
+                        closeAim = eAim;
+                    }
+                }
+                if (closeThreat)
+                {
+                    const float err = aimAt(closeAim);
+                    if (err < 8.0f)
+                        state.fire_ = true;
+                }
+                else
+                {
+                    aimAt(repairTarget->GetAimPosition());
+                }
+                return state;
+            }
         }
     }
 
@@ -298,8 +425,8 @@ InputState BotInputSource::SampleImpl(float timeStep)
     const Weapon* w0 = holder_ ? holder_->GetWeapon(0) : nullptr;
     const Weapon* w1 = holder_ ? holder_->GetWeapon(1) : nullptr;
     const bool allDry = (!w0 || w0->IsEmpty()) && (!w1 || w1->IsEmpty());
-    const bool needsHeal = health_ && health_->GetFraction() < 0.45f
-        && (health_->GetCurrent() + health_->GetHealingPool()) < health_->GetMax() * 0.75f;
+    const bool needsHeal = health_ && health_->GetFraction() < 0.58f
+        && (health_->GetCurrent() + health_->GetHealingPool()) < health_->GetMax() * 0.80f;
     if (allDry || needsHeal)
     {
         ea::vector<Node*> stations;
@@ -345,10 +472,7 @@ InputState BotInputSource::SampleImpl(float timeStep)
         }
     }
 
-    // 4. Find the most dangerous alive enemy (closest to the generator, breaking ties by distance).
-    ea::vector<Node*> enemyNodes;
-    scene_->GetChildrenWithComponent(enemyNodes, Enemy::GetTypeStatic(), true);
-
+    // 4. Find the most dangerous alive enemy (closest to Generator or alive Transmission Stations).
     Node* targetNode = nullptr;
     float bestScore = M_LARGE_VALUE;
     float nearestEnemyToBase = M_LARGE_VALUE;
@@ -357,13 +481,19 @@ InputState BotInputSource::SampleImpl(float timeStep)
         auto* enemy = eNode ? eNode->GetComponent<Enemy>() : nullptr;
         if (!enemy || !enemy->IsAlive())
             continue;
-        const float toGen = (eNode->GetWorldPosition() - guardPoint).Length();
+        float toBaseObj = (eNode->GetWorldPosition() - guardPoint).Length();
+        for (Structure* tx : aliveTxStations)
+        {
+            const float txBias = (tx->GetFraction() < 0.45f) ? 15.0f : 80.0f;
+            toBaseObj = Min(toBaseObj,
+                (eNode->GetWorldPosition() - tx->GetNode()->GetWorldPosition()).Length() + txBias);
+        }
         const float toMe = (eNode->GetWorldPosition() - pos).Length();
-        nearestEnemyToBase = Min(nearestEnemyToBase, toGen);
-        // Prioritize wave attackers / threats near Home Base rather than distant Outpost garrisons.
-        if (toGen > 420.0f && toMe > 180.0f)
+        nearestEnemyToBase = Min(nearestEnemyToBase, toBaseObj);
+        // Prioritize wave attackers / threats near Home Base assets rather than distant Outpost garrisons.
+        if (toBaseObj > 420.0f && toMe > 180.0f)
             continue;
-        const float score = toGen * 0.7f + toMe * 0.3f;
+        const float score = toBaseObj * 0.7f + toMe * 0.3f;
         if (score < bestScore)
         {
             bestScore = score;
@@ -371,9 +501,18 @@ InputState BotInputSource::SampleImpl(float timeStep)
         }
     }
 
-    // 4b. When no enemy is close to the base and we have Credits, build/upgrade an AutoTurret socket.
-    if (progression_ && (!targetNode || nearestEnemyToBase > 140.0f))
+    // 4b. When no enemy is close to the base and we have Credits, auto-bank carried Credits
+    //     and build/upgrade an AutoTurret socket.
+    if (progression_ && (!targetNode || nearestEnemyToBase > 40.0f))
     {
+        if (progression_->GetCarriedCredits() >= 150
+            && (Abs(pos.x_ - baseCenter_.x_) > 85.0f || Abs(pos.z_ - baseCenter_.z_) > 75.0f))
+        {
+            moveToward(baseCenter_, 10.0f);
+            aimAt(baseCenter_ + Vector3(0.0f, 3.0f, 0.0f));
+            return state;
+        }
+
         ea::vector<Node*> socketNodes;
         scene_->GetChildrenWithComponent(socketNodes, AutoTurret::GetTypeStatic(), true);
         AutoTurret* bestSocket = nullptr;
@@ -382,7 +521,7 @@ InputState BotInputSource::SampleImpl(float timeStep)
         for (Node* sNode : socketNodes)
         {
             auto* turret = sNode ? sNode->GetComponent<AutoTurret>() : nullptr;
-            if (!turret)
+            if (!turret || turret->GetFaction() != TurretFaction::Friendly)
                 continue;
             const bool canBuild = !turret->IsBuilt()
                 && progression_->IsUnlocked(Progression::BlueprintForTurret(progression_->GetSelectedTurret()))
@@ -430,9 +569,10 @@ InputState BotInputSource::SampleImpl(float timeStep)
         }
     }
 
-    const bool needsWaveResupply = (!targetNode || nearestEnemyToBase > 160.0f)
-        && ((w0 && w0->GetMaxAmmo() > 0 && w0->GetAmmo() * 2 < w0->GetMaxAmmo())
-            || (w1 && w1->GetMaxAmmo() > 0 && w1->GetAmmo() * 2 < w1->GetMaxAmmo()));
+    const bool needsWaveResupply = ((!targetNode || nearestEnemyToBase > 160.0f)
+            && ((w0 && w0->GetMaxAmmo() > 0 && w0->GetAmmo() * 2 < w0->GetMaxAmmo())
+                || (w1 && w1->GetMaxAmmo() > 0 && w1->GetAmmo() * 2 < w1->GetMaxAmmo())))
+        || (w0 && w0->IsEmpty() && (!targetNode || nearestEnemyToBase > 25.0f));
     if (needsWaveResupply)
     {
         ea::vector<Node*> stations;
@@ -480,6 +620,23 @@ InputState BotInputSource::SampleImpl(float timeStep)
     const float aimErr = aimAt(targetAim);
     const float dist = (targetNode->GetWorldPosition() - pos).Length();
 
+    // Avoid Spinfusor self-splash deaths vs point-blank Swarmers: switch to Chaingun (slot 1) inside 7.5 m,
+    // and switch right back to Spinfusor (slot 0) once >= 10 m away to clear clustered squads.
+    const bool closeSwarmer = targetEnemy && targetEnemy->GetKind() == EnemyKind::Swarmer && dist < 7.5f;
+    if (holder_ && swapCooldown_ <= 0.0f)
+    {
+        if (closeSwarmer && holder_->GetActiveSlot() == 0 && w1 && !w1->IsEmpty())
+        {
+            state.weaponSwitch_ = true;
+            swapCooldown_ = 0.5f;
+        }
+        else if (dist >= 10.0f && holder_->GetActiveSlot() == 1 && w0 && !w0->IsEmpty())
+        {
+            state.weaponSwitch_ = true;
+            swapCooldown_ = 0.5f;
+        }
+    }
+
     bool blockedByGen = false;
     const bool hasLos = HasLineOfSight(physics, generator_, eye, targetAim, &blockedByGen);
     const Vector3 targetPos = targetNode->GetWorldPosition();
@@ -526,13 +683,16 @@ InputState BotInputSource::SampleImpl(float timeStep)
     }
     else
     {
-        // Strafe while keeping a safe distance from splashes.
+        // Strafe while keeping a safe distance from Spinfusor self-splash.
         state.moveRight_ = strafeSign_;
-        if (dist < 18.0f)
-            state.moveForward_ = -0.8f;
+        if (dist < 9.0f && (!holder_ || holder_->GetActiveSlot() == 0))
+            state.moveForward_ = -0.9f;
         else if (dist > 35.0f)
             state.moveForward_ = 0.7f;
     }
+
+    if (closeSwarmer && holder_ && holder_->GetActiveSlot() == 0 && !insideRespawnRoom)
+        state.moveForward_ = -0.9f;
 
     if (aimErr < 8.0f && dist < 190.0f && hasLos)
         state.fire_ = true;

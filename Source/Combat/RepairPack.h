@@ -27,6 +27,9 @@ public:
 
     /// Ask for the pack to run. Ignored while it is running or cooling down.
     void SetRequested(bool requested) { requested_ = requested; }
+    /// Scale the repair healing rate (e.g. 1.5x for Engineer armour).
+    void SetRepairMultiplier(float scale) { repairMultiplier_ = Max(0.1f, scale); }
+    float GetRepairMultiplier() const { return repairMultiplier_; }
 
     bool IsActive() const { return activeTimer_ > 0.0f; }
     /// True when the pack can be started right now.
@@ -51,6 +54,7 @@ private:
     bool requested_{};
     float activeTimer_{};
     float cooldownTimer_{};
+    float repairMultiplier_{1.0f};
     int structuresInRange_{};
 };
 

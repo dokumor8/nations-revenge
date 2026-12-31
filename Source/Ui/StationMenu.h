@@ -113,7 +113,7 @@ private:
 
     struct ArmorButton
     {
-        ArmorClass armor_{ArmorClass::Medium};
+        ArmorClass armor_{ArmorClass::Assault};
         SharedPtr<UIElement> button_;
         SharedPtr<Text> label_;
     };
@@ -142,7 +142,7 @@ private:
     StationCandidate prompted_;
     ea::string stationName_;
 
-    ArmorClass armor_{ArmorClass::Medium};
+    ArmorClass armor_{ArmorClass::Assault};
     const WeaponHolder* holder_{};
     const Health* health_{};
 

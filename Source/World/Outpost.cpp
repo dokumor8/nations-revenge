@@ -1,5 +1,7 @@
 #include "World/Outpost.h"
 
+#include <EASTL/array.h>
+
 #include <Urho3D/Core/Context.h>
 #include <Urho3D/Core/StringUtils.h>
 #include <Urho3D/Graphics/Material.h>
@@ -23,6 +25,8 @@
 #include "Core/CollisionLayers.h"
 #include "Core/MaterialLibrary.h"
 #include "Movement/PlayerController.h"
+#include "World/AutoTurret.h"
+#include "World/CarriedLootDrop.h"
 #include "World/CreditPickup.h"
 #include "World/Enemy.h"
 #include "World/HealPack.h"
@@ -160,9 +164,26 @@ Vector3 Outpost::SnapToTerrain(const Vector3& pos) const
     return pos;
 }
 
-void Outpost::Setup(const OutpostDesc& desc, Progression* progression, MaterialLibrary* materials)
+Vector3 Outpost::SnapToFloorInside(const Vector3& pos, float maxProbeY) const
+{
+    Scene* scene = node_ ? node_->GetScene() : nullptr;
+    auto* physics = scene ? scene->GetComponent<PhysicsWorld>() : nullptr;
+    if (!physics)
+        return pos;
+
+    PhysicsRaycastResult result;
+    physics->RaycastSingle(result, Ray(Vector3(pos.x_, maxProbeY, pos.z_), Vector3::DOWN),
+        120.0f, Layer::World);
+    if (result.body_)
+        return Vector3(pos.x_, result.position_.y_, pos.z_);
+    return pos;
+}
+
+void Outpost::Setup(const OutpostDesc& desc, Progression* progression, MaterialLibrary* materials,
+    int outpostIndex)
 {
     desc_ = desc;
+    outpostIndex_ = outpostIndex;
     progression_ = progression;
     materials_ = materials;
     outerCleared_ = !desc_.hasOuter_;
@@ -331,12 +352,46 @@ void Outpost::BuildInnerLayer()
 
     BuildTethers();
 
-    // Spawn defenders BEFORE adding VaultRoof so ground-snap raycasts land on the terrain floor inside the vault.
+    // Roof added before SpawnDefenders is safe because SpawnDefenders uses SnapToFloorInside
+    // below VaultRoof (y + 5.0 m). Keeping roof after initial spawn as well for clarity.
     SpawnDefenders(innerSnappedPos_, Max(1, desc_.defenderCount_));
 
-    // Roof added after SpawnDefenders so defenders are placed inside the vault rather than on top of the roof.
     AddBunkerBox(bunker, "VaultRoof", Vector3(0.0f, BunkerHeight + 0.75f, 0.0f),
         Vector3(BunkerSize + 1.0f, 1.5f, BunkerSize + 1.0f), wallMat, cache);
+
+    BuildEnemyTurrets();
+}
+
+void Outpost::BuildEnemyTurrets()
+{
+    for (const WeakPtr<Node>& oldTurret : enemyTurrets_)
+    {
+        if (oldTurret)
+            oldTurret->Remove();
+    }
+    enemyTurrets_.clear();
+
+    Scene* scene = node_ ? node_->GetScene() : nullptr;
+    if (!scene || desc_.turretCount_ <= 0)
+        return;
+
+    const Quaternion yawRot(desc_.yaw_, Vector3::UP);
+    for (int i = 0; i < desc_.turretCount_; ++i)
+    {
+        const float side = (i % 2 == 0) ? -1.0f : 1.0f;
+        const int row = i / 2;
+        const Vector3 localPos(side * (14.0f + static_cast<float>(row) * 5.0f), 0.0f,
+            15.0f + static_cast<float>(row) * 6.0f);
+        const Vector3 worldPos = SnapToTerrain(innerSnappedPos_ + yawRot * localPos);
+
+        TurretSocketDesc td;
+        td.name_ = Format("%s_Turret%d", desc_.name_.c_str(), i + 1);
+        td.position_ = worldPos;
+        td.yaw_ = desc_.yaw_;
+
+        if (Node* turretNode = CreateEnemyAutoTurret(scene, td, desc_.tier_, materials_.Get()))
+            enemyTurrets_.push_back(WeakPtr<Node>(turretNode));
+    }
 }
 
 void Outpost::BuildTethers()
@@ -408,7 +463,7 @@ void Outpost::SpawnDefenders(const Vector3& anchor, int count)
         {
             ed.kind_ = EnemyKind::Heavy;
             ed.weapon_ = EnemyWeapon::HeavyCannon;
-            ed.health_ = 320.0f;
+            ed.health_ = 360.0f;
             ed.speed_ = 2.6f;
             ed.sightRange_ = 90.0f;
         }
@@ -416,7 +471,7 @@ void Outpost::SpawnDefenders(const Vector3& anchor, int count)
         {
             ed.kind_ = EnemyKind::Elite;
             ed.weapon_ = EnemyWeapon::Spinfusor;
-            ed.health_ = 90.0f;
+            ed.health_ = 100.0f;
             ed.sightRange_ = 130.0f;
         }
         else
@@ -432,13 +487,17 @@ void Outpost::SpawnDefenders(const Vector3& anchor, int count)
         Vector3 localOffset(cosf(angle) * radius, 0.0f, sinf(angle) * radius);
         localOffset.z_ = Max(localOffset.z_, -5.5f) + 5.0f; // bias toward open front doorway
 
-        const Vector3 pos = SnapToTerrain(anchor + yawRot * localOffset);
+        // Probe from below VaultRoof (y + 5.0 m) so defenders never spawn on top of the bunker roof.
+        const Vector3 pos = SnapToFloorInside(anchor + yawRot * localOffset, innerSnappedPos_.y_ + 5.0f);
         Material* bodyMat = nullptr;
         if (materials_)
             bodyMat = materials_->Get(ed.kind_ == EnemyKind::Rookie ? "enemyRookie" : "enemyElite");
 
         if (Node* enemyNode = CreateEnemy(scene, ed, { pos }, nullptr, bodyMat))
+        {
+            enemyNode->SetWorldPosition(pos);
             defenders_.push_back(WeakPtr<Node>(enemyNode));
+        }
     }
 }
 
@@ -459,7 +518,7 @@ void Outpost::SpawnReinforcements(int count)
         {
             ed.kind_ = EnemyKind::Elite;
             ed.weapon_ = EnemyWeapon::Spinfusor;
-            ed.health_ = 90.0f;
+            ed.health_ = 100.0f;
             ed.sightRange_ = 130.0f;
         }
         else
@@ -485,6 +544,70 @@ void Outpost::SpawnReinforcements(int count)
             defenders_.push_back(WeakPtr<Node>(enemyNode));
         }
     }
+}
+
+void Outpost::RestoreFromExpiry()
+{
+    innerCleared_ = false;
+    captureProgress_ = 0.0f;
+    enemiesInZoneCount_ = 0;
+    defenderSpawnTimer_ = DefenderSpawnInterval;
+
+    if (innerBeaconMaterial_)
+    {
+        innerBeaconMaterial_->SetShaderParameter("MatDiffColor", EnemyBeaconColor);
+        innerBeaconMaterial_->SetShaderParameter("MatEmissiveColor", EnemyBeaconEmissive);
+    }
+    if (zoneRingMaterial_)
+    {
+        zoneRingBlue_ = false;
+        zoneRingMaterial_->SetShaderParameter("MatDiffColor", EnemyRingColor);
+    }
+
+    if (beaconNode_)
+    {
+        beaconNode_->SetWorldPosition(innerSnappedPos_ + Vector3(0.0f, BeaconHeight * 0.5f, 0.0f));
+        beaconNode_->SetScale(Vector3(3.2f, BeaconHeight, 3.2f));
+        if (beaconMaterial_)
+        {
+            Color c = ColorForCategory(desc_.category_);
+            c.a_ = 0.32f;
+            beaconMaterial_->SetShaderParameter("MatDiffColor", c);
+        }
+    }
+
+    if (desc_.hasOuter_)
+    {
+        outerCleared_ = false;
+        if (outerNode_)
+            outerNode_->SetEnabled(true);
+        if (outerHealth_)
+            outerHealth_->SetMax(desc_.outerHealth_ > 0.0f ? desc_.outerHealth_ : 180.0f, true);
+    }
+
+    // Prune dead defenders and top back up to initial defender count (spawning inside under VaultRoof).
+    for (unsigned i = 0; i < defenders_.size();)
+    {
+        Node* dNode = defenders_[i].Get();
+        auto* enemy = dNode ? dNode->GetComponent<Enemy>() : nullptr;
+        if (!enemy || !enemy->IsAlive())
+        {
+            defenders_[i] = defenders_.back();
+            defenders_.pop_back();
+            continue;
+        }
+        ++i;
+    }
+
+    const int targetDefenders = Max(1, desc_.defenderCount_);
+    const int missing = Max(0, targetDefenders - static_cast<int>(defenders_.size()));
+    if (missing > 0)
+        SpawnDefenders(innerSnappedPos_, missing);
+
+    BuildEnemyTurrets();
+
+    URHO3D_LOGINFO("Outpost '{}' restored to enemy control after dropped loot expired",
+        desc_.name_.c_str());
 }
 
 void Outpost::Update(float timeStep)
@@ -642,11 +765,14 @@ void Outpost::CompleteOuterLayer()
             const int c1 = totalCredits / 3;
             const int c2 = totalCredits - c0 - c1;
             if (c0 > 0)
-                SpawnCreditPickup(scene, outerSnappedPos_ + Vector3(-1.8f, 0.4f, 0.0f), c0, progression_.Get());
+                SpawnCreditPickup(scene, outerSnappedPos_ + Vector3(-1.8f, 0.4f, 0.0f), c0,
+                    progression_.Get(), outpostIndex_);
             if (c1 > 0)
-                SpawnCreditPickup(scene, outerSnappedPos_ + Vector3(1.8f, 0.4f, 0.0f), c1, progression_.Get());
+                SpawnCreditPickup(scene, outerSnappedPos_ + Vector3(1.8f, 0.4f, 0.0f), c1,
+                    progression_.Get(), outpostIndex_);
             if (c2 > 0)
-                SpawnCreditPickup(scene, outerSnappedPos_ + Vector3(0.0f, 0.4f, 1.8f), c2, progression_.Get());
+                SpawnCreditPickup(scene, outerSnappedPos_ + Vector3(0.0f, 0.4f, 1.8f), c2,
+                    progression_.Get(), outpostIndex_);
         }
 
         SpawnHealPack(scene, outerSnappedPos_ + Vector3(0.0f, 0.4f, -1.8f));
@@ -681,6 +807,13 @@ void Outpost::CompleteInnerLayer()
             tether->SetEnabled(false);
     }
 
+    // Deactivate surviving enemy outpost turrets belonging to this outpost.
+    for (const WeakPtr<Node>& tNode : enemyTurrets_)
+    {
+        if (auto* turret = tNode ? tNode->GetComponent<AutoTurret>() : nullptr)
+            turret->ClearTurretHead();
+    }
+
     if (innerBeaconMaterial_)
     {
         innerBeaconMaterial_->SetShaderParameter("MatDiffColor", FriendlyBeaconColor);
@@ -693,7 +826,7 @@ void Outpost::CompleteInnerLayer()
     }
 
     if (progression_)
-        progression_->AddCredits(desc_.innerCredits_);
+        progression_->AddCarriedCredits(desc_.innerCredits_, outpostIndex_);
 
     BlueprintId unlockedId = BlueprintId::TurretPulse;
     ea::string unlockedLabel;
@@ -701,10 +834,15 @@ void Outpost::CompleteInnerLayer()
     const unsigned seed = static_cast<unsigned>(desc_.tier_ * 131 +
         Abs((int)desc_.center_.x_) * 17 + Abs((int)desc_.center_.z_) * 31);
 
-    if (progression_)
-        gotBlueprint = progression_->UnlockForOutpost(desc_.category_, desc_.tier_, seed, &unlockedId, &unlockedLabel);
-
     Scene* scene = node_ ? node_->GetScene() : nullptr;
+    if (progression_)
+    {
+        ea::array<bool, Progression::Count> excludedMask{};
+        CollectExcludedBlueprintMask(scene, excludedMask);
+        gotBlueprint = progression_->CarryBlueprintForOutpost(desc_.category_, desc_.tier_, seed,
+            outpostIndex_, &excludedMask, &unlockedId, &unlockedLabel);
+    }
+
     ea::string msg;
     if (gotBlueprint)
     {
@@ -712,14 +850,14 @@ void Outpost::CompleteInnerLayer()
         if (scene && Progression::GetWeaponDescForBlueprint(unlockedId, dropWeapon))
             SpawnWeaponDrop(scene, innerSnappedPos_ + Vector3(0.0f, 0.4f, 2.5f), dropWeapon, dropWeapon.maxAmmo_, false);
 
-        msg = Format("{} Control Point Captured! +{} Cr | Unlocked: {}",
+        msg = Format("{} Control Point Captured! +{} Cr | Looted: {} (Return to Base to activate)",
             desc_.name_.c_str(), desc_.innerCredits_, unlockedLabel.c_str());
     }
     else
     {
         constexpr int FallbackBonusCredits = 200;
         if (progression_)
-            progression_->AddCredits(FallbackBonusCredits);
+            progression_->AddCarriedCredits(FallbackBonusCredits, outpostIndex_);
         if (scene)
         {
             SpawnHealPack(scene, innerSnappedPos_ + Vector3(1.5f, 0.4f, 2.0f));
@@ -789,7 +927,7 @@ MinimapMarker Outpost::GetMinimapMarker() const
 }
 
 Node* CreateOutpost(Scene* scene, const OutpostDesc& desc, Progression* progression,
-    MaterialLibrary* materials)
+    MaterialLibrary* materials, int outpostIndex)
 {
     if (!scene)
         return nullptr;
@@ -803,7 +941,7 @@ Node* CreateOutpost(Scene* scene, const OutpostDesc& desc, Progression* progress
 
     auto* outpost = node->CreateComponent<Outpost>();
     if (outpost)
-        outpost->Setup(desc, progression, materials);
+        outpost->Setup(desc, progression, materials, outpostIndex);
 
     return node;
 }
@@ -851,6 +989,23 @@ ea::vector<MinimapMarker> CollectOutpostMinimapMarkers(Scene* scene, const Level
         {
             if (auto* outpost = node ? node->GetComponent<Outpost>() : nullptr)
                 markers.push_back(outpost->GetMinimapMarker());
+        }
+
+        ea::vector<Node*> lootDrops;
+        scene->GetChildrenWithComponent(lootDrops, CarriedLootDrop::GetTypeStatic(), true);
+        for (Node* node : lootDrops)
+        {
+            auto* drop = node ? node->GetComponent<CarriedLootDrop>() : nullptr;
+            if (!drop || drop->IsDone() || !node->IsEnabled())
+                continue;
+
+            MinimapMarker lm;
+            lm.pos_ = node->GetWorldPosition();
+            lm.color_ = Color(1.00f, 0.35f, 0.88f);
+            lm.label_ = "LOOT";
+            lm.tier_ = 2;
+            lm.cleared_ = false;
+            markers.push_back(lm);
         }
     }
 

@@ -17,9 +17,9 @@ namespace
 
 /// The armour table. One row per class, and the only place these numbers exist.
 const ArmorStats armorTable[] = {
-    { "light", 150.0f, 1.12f, 0.90f, 1.15f },
-    { "medium", 200.0f, 1.00f, 1.00f, 1.00f },
-    { "heavy", 300.0f, 0.90f, 1.15f, 0.85f },
+    { "Pathfinder", "Scout", 160.0f, 1.15f, 1.15f, 1.20f, 1.00f },
+    { "Assault", "Frontline", 200.0f, 1.00f, 1.00f, 1.00f, 1.00f },
+    { "Engineer", "Siege/Repair", 300.0f, 0.92f, 1.05f, 0.90f, 1.50f },
 };
 
 struct PresetEntry
@@ -33,18 +33,23 @@ struct PresetEntry
     WeaponDesc (*secondary_)();
 };
 
-/// The ready-made loadouts. Four of them, one per way to play across the three armour classes: a
-/// fast disc-fighter, the default medium trooper with a disc and a chaingun, a mid-weight who picks
-/// people off, and a heavy who can do both badly and survive doing it. The default carries the
-/// spinfusor because it is the signature weapon and the one the movement is built around.
+/// The ready-made loadouts, including the three named class presets ("pathfinder", "assault",
+/// "engineer") and legacy aliases ("light-raider", "medium-trooper", "medium-marksman",
+/// "heavy-assault") used by level JSONs.
 const PresetEntry presetTable[] = {
-    { "light-raider", ArmorClass::Light, PackType::Energy, &CombatTuning::Spinfusor,
+    { "pathfinder", ArmorClass::Pathfinder, PackType::Energy, &CombatTuning::Spinfusor,
         &CombatTuning::Chaingun },
-    { "medium-trooper", ArmorClass::Medium, PackType::Repair, &CombatTuning::Spinfusor,
+    { "assault", ArmorClass::Assault, PackType::Repair, &CombatTuning::Spinfusor,
         &CombatTuning::Chaingun },
-    { "medium-marksman", ArmorClass::Medium, PackType::Energy, &CombatTuning::LaserRifle,
+    { "engineer", ArmorClass::Engineer, PackType::Shield, &CombatTuning::Spinfusor,
+        &CombatTuning::GrenadeLauncher },
+    { "light-raider", ArmorClass::Pathfinder, PackType::Energy, &CombatTuning::Spinfusor,
         &CombatTuning::Chaingun },
-    { "heavy-assault", ArmorClass::Heavy, PackType::Shield, &CombatTuning::Spinfusor,
+    { "medium-trooper", ArmorClass::Assault, PackType::Repair, &CombatTuning::Spinfusor,
+        &CombatTuning::Chaingun },
+    { "medium-marksman", ArmorClass::Assault, PackType::Energy, &CombatTuning::LaserRifle,
+        &CombatTuning::Chaingun },
+    { "heavy-assault", ArmorClass::Engineer, PackType::Shield, &CombatTuning::Spinfusor,
         &CombatTuning::GrenadeLauncher },
 };
 

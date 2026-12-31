@@ -36,6 +36,8 @@ struct EnemyPath
     Vector3 spawnCentre_;
     /// Unit direction along the road at the spawn centre, pointing towards the base.
     Vector3 spawnForward_;
+    /// Outer road points walked inward down to road.points_[0] (excluding courtyard approach_).
+    ea::vector<Vector3> outerRoute_;
     /// The road's inner end (just outside its gate), the approach points through the courtyard, and
     /// the spot where the enemy stops to work on the generator.
     ea::vector<Vector3> route_;
@@ -99,6 +101,7 @@ private:
         int spawned_{};
         float nextSpawnAt_{};
         float stagger_{};
+        ea::string target_;
     };
 
     struct WaveState
@@ -108,7 +111,9 @@ private:
     };
 
     unsigned ResolvePath(unsigned ordinal, const ea::string& from) const;
-    void SpawnOne(unsigned pathIndex, const ea::string& weapon, const ea::string& type, int ordinal);
+    Node* FindTransmissionStation(const ea::string& target) const;
+    void SpawnOne(unsigned pathIndex, const ea::string& weapon, const ea::string& type,
+        const ea::string& target, int ordinal);
     int CountLiveEnemies() const;
     /// Log how the waves are progressing. A headless run is otherwise blind to it, and "are they
     /// moving?" is the first question when something looks wrong.
@@ -126,6 +131,7 @@ private:
     bool allSpawned_{};
     int wavesStarted_{};
     int liveEnemies_{};
+    float liveCountTimer_{0.0f};
     float diagnosticTimer_{5.0f};
 
     bool doomEnabled_{false};

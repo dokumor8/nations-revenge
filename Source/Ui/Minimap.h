@@ -19,6 +19,7 @@ namespace Urho3D
 class BorderImage;
 class Node;
 class Scene;
+class Text;
 class Texture2D;
 class UIElement;
 }
@@ -67,6 +68,10 @@ public:
     /// Update live enemy dots rendered over the minimap frame (unrotated, pooled up to MaxEnemyDots).
     void UpdateEnemies(const ea::vector<EnemyMinimapDot>& enemies);
 
+    /// Limit enemy radar dots to `radius` metres around `baseOrigin` or player (0/2 TX stations alive).
+    void SetRadarLimited(bool limited, const Vector3& baseOrigin = Vector3::ZERO, float radius = 250.0f);
+    bool IsRadarLimited() const { return radarLimited_; }
+
     /// Read-only access to pooled enemy dot widgets (for diagnostics/tests).
     const ea::vector<SharedPtr<BorderImage>>& GetEnemyDotWidgets() const { return enemyDotWidgets_; }
 
@@ -90,8 +95,14 @@ private:
     ea::vector<MinimapMarker> markers_;
     ea::vector<SharedPtr<UIElement>> markerWidgets_;
     ea::vector<SharedPtr<BorderImage>> enemyDotWidgets_;
+    SharedPtr<Text> radarLimitLabel_;
     Vector3 centre_;
+    Vector3 radarBaseOrigin_;
+    Vector3 lastPlayerPos_;
     float viewSize_{ViewSize};
+    float radarRadius_{250.0f};
+    bool hasPlayerPos_{false};
+    bool radarLimited_{false};
     bool visible_{};
 };
 

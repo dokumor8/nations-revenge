@@ -160,6 +160,7 @@ void PlayerController::WarpTo(const Vector3& position, float yaw)
     jetpackDepleted_ = false;
     prevJetpackHeld_ = false;
     thrusting_ = false;
+    zoomed_ = false;
     gapCloseThisStep_ = 0.0f;
 
     // The controller notices on its next physics pre-update that the node has moved and warps
@@ -339,8 +340,11 @@ void PlayerController::FixedUpdate(float timeStep)
 
 void PlayerController::ApplyLook(const InputState& input)
 {
-    yaw_ = fmodf(yaw_ + input.lookYaw_ * Tuning::MouseSensitivity, 360.0f);
-    pitch_ = Clamp(pitch_ + input.lookPitch_ * Tuning::MouseSensitivity,
+    const float sensitivity = zoomed_
+        ? Tuning::MouseSensitivity * Tuning::ZoomSensitivityScale
+        : Tuning::MouseSensitivity;
+    yaw_ = fmodf(yaw_ + input.lookYaw_ * sensitivity, 360.0f);
+    pitch_ = Clamp(pitch_ + input.lookPitch_ * sensitivity,
         -Tuning::MaxPitchDegrees, Tuning::MaxPitchDegrees);
 
     UpdateCamera();

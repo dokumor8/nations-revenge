@@ -24,13 +24,14 @@ namespace
 /// The health fraction below which a structure is painted as damaged rather than healthy.
 constexpr float DamagedFraction = 0.55f;
 
-SharedPtr<Material> TintedClone(Material* source, const ea::string& parameter, const Color& color)
+SharedPtr<Material> TintedClone(Material* source, const Color& color, const Color& emissive)
 {
     if (!source)
         return nullptr;
 
     SharedPtr<Material> clone = source->Clone();
-    clone->SetShaderParameter(parameter, color);
+    clone->SetShaderParameter("MatDiffColor", color);
+    clone->SetShaderParameter("MatEmissiveColor", emissive);
     return clone;
 }
 
@@ -72,6 +73,24 @@ float Structure::GetBarHeightOffset() const
     return 3.4f;
 }
 
+Vector3 Structure::GetAimPosition() const
+{
+    if (!node_)
+        return Vector3::ZERO;
+
+    if (auto* shape = node_->GetComponent<CollisionShape>())
+    {
+        const BoundingBox box = shape->GetWorldBoundingBox();
+        if (box.Defined())
+            return box.Center();
+    }
+
+    if (role_ == StructureRole::TransmissionStation)
+        return node_->GetWorldPosition() + Vector3(0.0f, 3.5f, 0.0f);
+
+    return node_->GetWorldPosition();
+}
+
 void Structure::Start()
 {
     if (Health* health = GetHealth())
@@ -83,8 +102,8 @@ void Structure::SetBaseMaterial(Material* material)
     // Three states the player can read from across the courtyard: intact, hurt, wrecked. A colour
     // change is enough; nothing here needs an authored damaged mesh.
     healthyMaterial_ = material ? material->Clone() : nullptr;
-    damagedMaterial_ = TintedClone(material, "MatDiffColor", Color(0.55f, 0.30f, 0.12f));
-    wreckMaterial_ = TintedClone(material, "MatDiffColor", Color(0.08f, 0.08f, 0.09f));
+    damagedMaterial_ = TintedClone(material, Color(0.55f, 0.30f, 0.12f), Color(0.14f, 0.05f, 0.01f));
+    wreckMaterial_ = TintedClone(material, Color(0.08f, 0.08f, 0.09f), Color::BLACK);
 
     Paint(healthyMaterial_.Get());
 }
@@ -173,7 +192,69 @@ Node* CreateGenerator(Scene* scene, const ea::string& name, const Vector3& posit
     if (structure)
     {
         structure->SetBaseMaterial(material);
+        structure->SetRole(StructureRole::Generator);
         structure->SetCritical(true);
+        structure->SetFriendly(true);
+    }
+
+    return node;
+}
+
+Node* CreateTransmissionStation(Scene* scene, const ea::string& name, const Vector3& position,
+    float health, MaterialLibrary* materials)
+{
+    if (!scene)
+        return nullptr;
+
+    Context* ctx = scene->GetContext();
+    if (!ctx->IsReflected<Structure>())
+        Structure::RegisterObject(ctx);
+
+    auto* cache = ctx->GetSubsystem<ResourceCache>();
+    SharedPtr<Material> relayMat = MaterialLibrary::CreateSolid(ctx,
+        Color(0.20f, 0.72f, 0.96f), 0.35f, 0.35f, Color(0.07f, 0.28f, 0.52f));
+    Material* baseMat = relayMat ? relayMat.Get() : (materials ? materials->Get("accent") : nullptr);
+
+    Node* node = scene->CreateChild(name.empty() ? "TransmissionStation" : name);
+    node->SetWorldPosition(position);
+
+    const auto addPiece = [&](const ea::string& pieceName, const char* modelPath,
+        const Vector3& localPos, const Vector3& scale)
+    {
+        Node* piece = node->CreateChild(pieceName);
+        piece->SetPosition(localPos);
+        piece->SetScale(scale);
+        auto* model = piece->CreateComponent<StaticModel>();
+        model->SetModel(cache ? cache->GetResource<Model>(modelPath) : nullptr);
+        if (baseMat)
+            model->SetMaterial(baseMat);
+    };
+
+    // Tall spire visual: armored pedestal + relay mast + receiver collar + glowing core orb.
+    addPiece("Pedestal", "Models/Box.mdl", Vector3(0.0f, 0.85f, 0.0f), Vector3(5.2f, 1.7f, 5.2f));
+    addPiece("Mast", "Models/Cylinder.mdl", Vector3(0.0f, 6.2f, 0.0f), Vector3(1.6f, 9.0f, 1.6f));
+    addPiece("Dish", "Models/Cylinder.mdl", Vector3(0.0f, 9.6f, 0.0f), Vector3(4.6f, 0.7f, 4.6f));
+    addPiece("RelayCore", "Models/Sphere.mdl", Vector3(0.0f, 11.4f, 0.0f), Vector3(2.4f, 2.4f, 2.4f));
+
+    auto* hitPoints = node->CreateComponent<Health>();
+    hitPoints->SetMax(health > 0.0f ? health : 6000.0f, true);
+
+    // Layer::Player: player shots (Layer::World | Layer::Enemy) pass cleanly through without
+    // friendly-fire, while enemy shots (Layer::World | Layer::Player) strike the station.
+    auto* body = node->CreateComponent<RigidBody>();
+    body->SetMass(0.0f);
+    body->SetCollisionLayerAndMask(Layer::Player,
+        Layer::World | Layer::Enemy | Layer::Projectile);
+
+    auto* shape = node->CreateComponent<CollisionShape>();
+    shape->SetBox(Vector3(4.8f, 11.2f, 4.8f), Vector3(0.0f, 5.6f, 0.0f));
+
+    auto* structure = node->CreateComponent<Structure>();
+    if (structure)
+    {
+        structure->SetBaseMaterial(baseMat);
+        structure->SetRole(StructureRole::TransmissionStation);
+        structure->SetCritical(false);
         structure->SetFriendly(true);
     }
 
@@ -233,6 +314,7 @@ Node* CreateStrongholdCore(Scene* scene, const ea::string& name, const Vector3& 
     if (structure)
     {
         structure->SetBaseMaterial(coreMat);
+        structure->SetRole(StructureRole::StrongholdCore);
         structure->SetCritical(false);
         structure->SetFriendly(false);
     }
@@ -241,4 +323,3 @@ Node* CreateStrongholdCore(Scene* scene, const ea::string& name, const Vector3& 
 }
 
 }
-

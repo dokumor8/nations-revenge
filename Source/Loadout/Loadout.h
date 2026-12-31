@@ -17,12 +17,12 @@ namespace Nr
 using namespace Urho3D;
 
 /// The three armour classes. Everything here is a multiplier or an absolute so that tuning stays
-/// data: light is fast and fragile, heavy is the reverse.
+/// data: Pathfinder is fast and agile, Assault is balanced frontline, Engineer is armoured siege/repair.
 enum class ArmorClass
 {
-    Light,
-    Medium,
-    Heavy,
+    Pathfinder,
+    Assault,
+    Engineer,
 };
 
 /// The one support item the player carries, alongside two weapons.
@@ -40,16 +40,18 @@ enum class PackType
 struct ArmorStats
 {
     ea::string name_;
+    const char* roleTag_{};
     float maxHealth_{100.0f};
     float walkSpeedScale_{1.0f};
     float energyScale_{1.0f};
     float energyRegenScale_{1.0f};
+    float repairRateScale_{1.0f};
 };
 
 /// The full choice made at a station.
 struct Loadout
 {
-    ArmorClass armor_{ArmorClass::Medium};
+    ArmorClass armor_{ArmorClass::Assault};
     WeaponDesc primary_;
     WeaponDesc secondary_;
     PackType pack_{PackType::None};

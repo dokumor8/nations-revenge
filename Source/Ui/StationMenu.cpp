@@ -103,14 +103,14 @@ const char* ArmorKeyTag(ArmorClass armor)
 {
     switch (armor)
     {
-    case ArmorClass::Light:
-        return "[L] LIGHT";
-    case ArmorClass::Medium:
-        return "[M] MEDIUM";
-    case ArmorClass::Heavy:
-        return "[H] HEAVY";
+    case ArmorClass::Pathfinder:
+        return "[L] PATHFINDER";
+    case ArmorClass::Assault:
+        return "[M] ASSAULT";
+    case ArmorClass::Engineer:
+        return "[H] ENGINEER";
     }
-    return "[M] MEDIUM";
+    return "[M] ASSAULT";
 }
 
 }
@@ -200,7 +200,7 @@ void StationMenu::CreateUi(Font* font)
     armorHeader_->SetColor(DimTextColor);
     armorHeader_->SetText("ARMOUR CLASS   ([L/M/H] or [A] cycle)");
 
-    const ArmorClass armorOrder[3] = { ArmorClass::Light, ArmorClass::Medium, ArmorClass::Heavy };
+    const ArmorClass armorOrder[3] = { ArmorClass::Pathfinder, ArmorClass::Assault, ArmorClass::Engineer };
     for (int i = 0; i < 3; ++i)
     {
         const ArmorClass cls = armorOrder[i];
@@ -406,14 +406,14 @@ void StationMenu::CycleArmor()
 {
     switch (armor_)
     {
-    case ArmorClass::Light:
-        SetArmor(ArmorClass::Medium);
+    case ArmorClass::Pathfinder:
+        SetArmor(ArmorClass::Assault);
         break;
-    case ArmorClass::Medium:
-        SetArmor(ArmorClass::Heavy);
+    case ArmorClass::Assault:
+        SetArmor(ArmorClass::Engineer);
         break;
-    case ArmorClass::Heavy:
-        SetArmor(ArmorClass::Light);
+    case ArmorClass::Engineer:
+        SetArmor(ArmorClass::Pathfinder);
         break;
     }
 }
@@ -613,17 +613,17 @@ bool StationMenu::HandleKeyDown(int key)
         return true;
 
     case KEY_L:
-        SetArmor(ArmorClass::Light);
+        SetArmor(ArmorClass::Pathfinder);
         Redraw();
         return true;
 
     case KEY_M:
-        SetArmor(ArmorClass::Medium);
+        SetArmor(ArmorClass::Assault);
         Redraw();
         return true;
 
     case KEY_H:
-        SetArmor(ArmorClass::Heavy);
+        SetArmor(ArmorClass::Engineer);
         Redraw();
         return true;
 
@@ -789,12 +789,13 @@ void StationMenu::Redraw()
         const ArmorStats& armorStats = Loadout::GetArmorStats(armor_);
         const float current = health_ ? health_->GetCurrent() : 0.0f;
         const float maximum = health_ ? health_->GetMax() : 0.0f;
-        stats_->SetText(FormatText("ARMOUR  %-6s (%.0f HP, %.0f%% Spd, %.0f%% Fuel, %.0f%% Reg)   HEALTH %.0f/%.0f %s",
+        stats_->SetText(FormatText("ARMOUR  %-10s (%.0f HP, %.0f%% Spd, %.0f%% Fuel, %.0f%% Reg, %.0f%% Rep)   HEALTH %.0f/%.0f %s",
             ArmorName(armor_),
             armorStats.maxHealth_,
             armorStats.walkSpeedScale_ * 100.0f,
             armorStats.energyScale_ * 100.0f,
             armorStats.energyRegenScale_ * 100.0f,
+            armorStats.repairRateScale_ * 100.0f,
             current, maximum,
             Bar(maximum > 0.0f ? current / maximum : 0.0f).c_str()));
     }
@@ -815,13 +816,15 @@ void StationMenu::Redraw()
         if (ab.label_)
         {
             ab.label_->SetColor(selected ? Color::WHITE : TextColor);
-            ab.label_->SetText(FormatText("%s%s\n%.0f HP  %.0f%% Spd\n%.0f%% Fuel  %.0f%% Reg",
+            ab.label_->SetText(FormatText("%s (%s)%s\n%.0f HP  %.0f%% Spd  %.0f%% Fuel\n%.0f%% Reg  %.0f%% Repair",
                 ArmorKeyTag(ab.armor_),
+                st.roleTag_ ? st.roleTag_ : "",
                 selected ? " *" : "",
                 st.maxHealth_,
                 st.walkSpeedScale_ * 100.0f,
                 st.energyScale_ * 100.0f,
-                st.energyRegenScale_ * 100.0f));
+                st.energyRegenScale_ * 100.0f,
+                st.repairRateScale_ * 100.0f));
         }
     }
 
