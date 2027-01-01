@@ -417,7 +417,8 @@ void MovementLab::RefreshHud(const PlayerController* player)
     }
     else
     {
-        line2 = "Step onto a cyan Start Pad or press [1-5] to start a zone trial. [F4] opens the live parameter tuner.";
+        line2 = Format("Step onto a cyan Start Pad or press [1-%u] to start a zone trial. [F4] opens the live parameter tuner.",
+            zones_.size());
     }
 
     text_->SetText(line1 + "\n" + line2);

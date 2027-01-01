@@ -1304,7 +1304,7 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
     }
     if (movementLab_ && movementLab_->IsActive() && !playerDown_ && !mounted)
     {
-        if (key >= KEY_1 && key <= KEY_5)
+        if (key >= KEY_1 && key <= KEY_9)
         {
             const unsigned idx = static_cast<unsigned>(key - KEY_1);
             if (idx < movementLab_->GetZoneCount())

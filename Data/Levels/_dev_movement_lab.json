@@ -1,18 +1,18 @@
 {
   "name": "Movement Perfection Lab",
-  "description": "5-zone movement laboratory: (1) Flat Proving Ground + Shuttle Trial, (2) Clean Rolling Hills + Precision Drop A->B, (3) Steep Valley & 180-deg Half-Pipe, (4) Rocky Uneven Mountains + Uphill Ridge Climb, (5) Enclosed Multi-Room Fortress + Breach Trial. Press 1-5 to jump zones, R to retry trial, F4 for live movement tuner.",
+  "description": "6-zone movement laboratory: (1) Flat Proving Ground, (2) Clean Rolling Hills + Precision Drop A->B, (3) Steep Valley & 180-deg Half-Pipe, (4) Rocky Uneven Mountains + Uphill Ridge Climb, (5) 4x Scale Stone Fortress + Breach Trial, (6) 640x1280m Hilly Colosseum C<->D Back-and-Forth Arena. Press 1-6 to jump zones, R to retry trial, F4 for live movement tuner.",
 
   "spawn": { "position": [0, 1.2, -45], "yaw": 0 },
 
   "sun": { "direction": [0.32, -0.86, 0.38], "brightness": 1.32, "shadows": true },
   "ambient": [0.38, 0.42, 0.50],
-  "fog": { "color": [0.60, 0.70, 0.84], "start": 650, "end": 2200 },
+  "fog": { "color": [0.60, 0.70, 0.84], "start": 850, "end": 2800 },
 
   "labZones": [
     {
       "name": "Flat",
-      "description": "Proving ground, braking ruler, jetpack height tower & C<->D shuttle reversal",
-      "position": [35, 0.5, -25],
+      "description": "Flat proving ground, 120m braking ruler, 60m jetpack height tower & loadout station",
+      "position": [0, 0.5, -80],
       "yaw": 0,
       "trialIndex": 1
     },
@@ -39,10 +39,17 @@
     },
     {
       "name": "Fortress",
-      "description": "High-speed downhill entry into multi-room square stone fortress & interior doorways",
-      "position": [0, 24.5, -149],
+      "description": "4x scale stone castle: 384m curtain walls, 48m ramparts, 4 cavernous keep halls & breach trial",
+      "position": [0, 48.5, -150],
       "yaw": 180,
       "trialIndex": 4
+    },
+    {
+      "name": "Colosseum",
+      "description": "640x1280m hilly two-base Colosseum: ski 910m C->D across rolling slopes, tag D, and race back to C",
+      "position": [1160, 4.5, -455],
+      "yaw": 0,
+      "trialIndex": 5
     }
   ],
 
@@ -58,16 +65,13 @@
       ]
     },
     {
-      "name": "Shuttle Reversal (C <-> D)",
-      "description": "Zip back and forth between pads C and D (4 legs) to test braking, turns & burst speed",
-      "startPosition": [35, 0.0, -25],
+      "name": "Flat Sprint & Brake (120m)",
+      "description": "Hit the sprint pad, fly down the flat ruler, and brake cleanly onto the 120m mark",
+      "startPosition": [0, 0.0, -80],
       "startYaw": 0,
-      "startRadius": 4.5,
+      "startRadius": 5.0,
       "checkpoints": [
-        { "label": "Tag Pad D (1/4)", "position": [35, 0.0, 30], "radius": 4.5, "requireStop": false },
-        { "label": "Tag Pad C (2/4)", "position": [35, 0.0, -25], "radius": 4.5, "requireStop": false },
-        { "label": "Tag Pad D (3/4)", "position": [35, 0.0, 30], "radius": 4.5, "requireStop": false },
-        { "label": "Stop on Pad C (4/4)", "position": [35, 0.0, -25], "radius": 4.5, "requireStop": true, "maxStopSpeed": 2.5 }
+        { "label": "Stop on 120m Mark", "position": [0, 0.0, 60], "radius": 5.0, "requireStop": true, "maxStopSpeed": 2.5 }
       ]
     },
     {
@@ -93,15 +97,27 @@
       ]
     },
     {
-      "name": "Fortress Breach",
-      "description": "Dive from the ramp through the North Gate, weave two square rooms, and stop in the Sanctum",
-      "startPosition": [0, 24.0, -149],
+      "name": "Castle Breach (4x Keep)",
+      "description": "Dive off the 48m ramp through the Main Gate, carve through the NW & SW Great Halls, and stop in the SE Sanctum",
+      "startPosition": [0, 48.0, -150],
       "startYaw": 180,
-      "startRadius": 5.0,
+      "startRadius": 6.0,
       "checkpoints": [
-        { "label": "Clear North Gate", "position": [0, 0.0, -286], "radius": 7.5, "requireStop": false },
-        { "label": "Thread NW -> SW Room", "position": [-14, 0.0, -352], "radius": 5.5, "requireStop": false },
-        { "label": "Stop in SE Sanctum", "position": [14, 0.0, -352], "radius": 4.5, "requireStop": true, "maxStopSpeed": 2.5 }
+        { "label": "Clear Main Gate", "position": [0, 0.0, -448], "radius": 18.0, "requireStop": false },
+        { "label": "Carve NW Hall", "position": [-56, 0.0, -610], "radius": 14.0, "requireStop": false },
+        { "label": "Sweep SW Hall", "position": [-56, 0.0, -700], "radius": 14.0, "requireStop": false },
+        { "label": "Stop in SE Sanctum", "position": [56, 0.0, -700], "radius": 10.0, "requireStop": true, "maxStopSpeed": 2.5 }
+      ]
+    },
+    {
+      "name": "Colosseum Run (C <-> D)",
+      "description": "Launch from Base C, ski/jetpack 910m across the hilly arena to tag Base D, then race back and stop at Base C",
+      "startPosition": [1160, 4.0, -455],
+      "startYaw": 0,
+      "startRadius": 7.5,
+      "checkpoints": [
+        { "label": "Tag Base D (North)", "position": [1160, 4.0, 455], "radius": 12.0, "requireStop": false },
+        { "label": "Return & Stop at Base C", "position": [1160, 4.0, -455], "radius": 10.0, "requireStop": true, "maxStopSpeed": 2.5 }
       ]
     }
   ],
@@ -130,18 +146,18 @@
       ]
     },
     {
-      "name": "FortressApproachRamp",
+      "name": "CastleApproachRamp",
       "axis": "z",
       "offset": [0, 0, 0],
-      "width": 44,
-      "thickness": 4,
+      "width": 80,
+      "thickness": 6,
       "profile": [
-        [-242, 0],
-        [-220, 2],
-        [-195, 11],
-        [-172, 22],
-        [-158, 24],
-        [-144, 24],
+        [-284, 0],
+        [-252, 4],
+        [-216, 22],
+        [-180, 44],
+        [-164, 48],
+        [-146, 48],
         [-140, 0]
       ]
     }
@@ -204,13 +220,33 @@
         { "position": [-516, -200], "size": [30, 30], "height": 6.0, "blend": 32 },
         { "position": [-516, 175], "size": [32, 32], "height": 68.0, "blend": 42 }
       ]
+    },
+    {
+      "name": "ColosseumValley",
+      "position": [840, 0, -640],
+      "size": 128,
+      "sizeZ": 256,
+      "spacing": 5.0,
+      "amplitude": 54,
+      "octaves": 3,
+      "frequency": 3.4,
+      "seed": 41,
+      "waveAmplitude": 3.2,
+      "waveWavelength": 64.0,
+      "material": "terrain",
+      "pads": [
+        { "position": [1160, -460], "size": [84, 72], "height": 4.0, "blend": 75 },
+        { "position": [1160, 460], "size": [84, 72], "height": 4.0, "blend": 75 }
+      ]
     }
   ],
 
   "launchPads": [
     { "name": "PadHillsStart", "position": [0, 30.0, 218], "direction": [0.0, 0.30, 0.95], "speed": 30.0, "tier": 1, "radius": 2.8 },
-    { "name": "PadFlatSprint", "position": [-12, 0.0, -90], "direction": [0.0, 0.18, 0.98], "speed": 34.0, "tier": 1, "radius": 2.8 },
-    { "name": "PadFortressDive", "position": [0, 24.0, -156], "direction": [0.0, 0.14, -0.99], "speed": 26.0, "tier": 1, "radius": 2.8 }
+    { "name": "PadFlatSprint", "position": [0, 0.0, -66], "direction": [0.0, 0.16, 0.98], "speed": 34.0, "tier": 1, "radius": 2.8 },
+    { "name": "PadCastleDive", "position": [0, 48.0, -160], "direction": [0.0, 0.14, -0.99], "speed": 32.0, "tier": 1, "radius": 3.2 },
+    { "name": "PadColosseumC", "position": [1160, 4.0, -430], "direction": [0.0, 0.36, 0.93], "speed": 34.0, "tier": 1, "radius": 3.2 },
+    { "name": "PadColosseumD", "position": [1160, 4.0, 430], "direction": [0.0, 0.36, -0.93], "speed": 34.0, "tier": 1, "radius": 3.2 }
   ],
 
   "stations": [
@@ -236,50 +272,69 @@
     { "name": "JetpackMark_50m", "material": "goal", "position": [-40, 50, 38.2], "size": [5.5, 0.7, 0.6], "solid": false },
     { "name": "JetpackMark_60m", "material": "accent", "position": [-40, 60, 38.2], "size": [5, 0.6, 0.6], "solid": false },
 
-    { "name": "FortressFloor", "material": "track", "position": [0, -2, -330], "size": [180, 4, 180] },
+    { "name": "CastleFloor", "material": "track", "position": [0, -2, -640], "size": [720, 4, 720] },
 
-    { "name": "FortOuterNorthW", "material": "tower", "position": [-28, 6, -290], "size": [42, 12, 2.5] },
-    { "name": "FortOuterNorthE", "material": "tower", "position": [28, 6, -290], "size": [42, 12, 2.5] },
-    { "name": "FortOuterNorthLintel", "material": "tower", "position": [0, 9.75, -290], "size": [14, 4.5, 2.5] },
-    { "name": "FortOuterSouth", "material": "tower", "position": [0, 6, -386], "size": [98, 12, 2.5] },
-    { "name": "FortOuterWestN", "material": "tower", "position": [-48, 6, -312.5], "size": [2.5, 12, 45] },
-    { "name": "FortOuterWestS", "material": "tower", "position": [-48, 6, -363.5], "size": [2.5, 12, 45] },
-    { "name": "FortOuterEastN", "material": "tower", "position": [48, 6, -312.5], "size": [2.5, 12, 45] },
-    { "name": "FortOuterEastS", "material": "tower", "position": [48, 6, -363.5], "size": [2.5, 12, 45] },
+    { "name": "CastleCurtainNorthW", "material": "tower", "position": [-110, 24, -448], "size": [164, 48, 8] },
+    { "name": "CastleCurtainNorthE", "material": "tower", "position": [110, 24, -448], "size": [164, 48, 8] },
+    { "name": "CastleCurtainNorthLintel", "material": "tower", "position": [0, 39, -448], "size": [56, 18, 8] },
+    { "name": "CastleCurtainSouth", "material": "tower", "position": [0, 24, -832], "size": [392, 48, 8] },
+    { "name": "CastleCurtainWestN", "material": "tower", "position": [-192, 24, -536], "size": [8, 48, 176] },
+    { "name": "CastleCurtainWestS", "material": "tower", "position": [-192, 24, -744], "size": [8, 48, 176] },
+    { "name": "CastleCurtainWestLintel", "material": "tower", "position": [-192, 36, -640], "size": [8, 24, 32] },
+    { "name": "CastleCurtainEastN", "material": "tower", "position": [192, 24, -536], "size": [8, 48, 176] },
+    { "name": "CastleCurtainEastS", "material": "tower", "position": [192, 24, -744], "size": [8, 48, 176] },
+    { "name": "CastleCurtainEastLintel", "material": "tower", "position": [192, 36, -640], "size": [8, 24, 32] },
 
-    { "name": "KeepNorthW", "material": "structure", "position": [-21.5, 5, -320], "size": [9, 10, 1.8] },
-    { "name": "KeepNorthMid", "material": "structure", "position": [7.5, 5, -320], "size": [37, 10, 1.8] },
-    { "name": "KeepNorthDoorLintel", "material": "structure", "position": [-14, 7.25, -320], "size": [6, 5.5, 1.8] },
-    { "name": "KeepSouth", "material": "structure", "position": [0, 5, -364], "size": [52, 10, 1.8] },
-    { "name": "KeepWest", "material": "structure", "position": [-26, 5, -342], "size": [1.8, 10, 44] },
-    { "name": "KeepEast", "material": "structure", "position": [26, 5, -342], "size": [1.8, 10, 44] },
+    { "name": "CastleBastionNW", "material": "tower", "position": [-192, 32, -448], "size": [28, 64, 28] },
+    { "name": "CastleBastionNE", "material": "tower", "position": [192, 32, -448], "size": [28, 64, 28] },
+    { "name": "CastleBastionSW", "material": "tower", "position": [-192, 32, -832], "size": [28, 64, 28] },
+    { "name": "CastleBastionSE", "material": "tower", "position": [192, 32, -832], "size": [28, 64, 28] },
 
-    { "name": "KeepDividerNS_North", "material": "structure", "position": [0, 5, -326.5], "size": [1.6, 10, 13] },
-    { "name": "KeepDividerNS_Mid", "material": "structure", "position": [0, 5, -343.5], "size": [1.6, 10, 11] },
-    { "name": "KeepDividerNS_South", "material": "structure", "position": [0, 5, -359.5], "size": [1.6, 10, 9] },
-    { "name": "KeepDividerNS_LintelN", "material": "structure", "position": [0, 7.25, -335.5], "size": [1.6, 5.5, 5.5] },
-    { "name": "KeepDividerNS_LintelS", "material": "structure", "position": [0, 7.25, -352], "size": [1.6, 5.5, 6] },
+    { "name": "CastleRampartNorth", "material": "structure", "position": [0, 44, -459], "size": [364, 3, 14] },
+    { "name": "CastleRampartSouth", "material": "structure", "position": [0, 44, -821], "size": [364, 3, 14] },
+    { "name": "CastleRampartWest", "material": "structure", "position": [-181, 44, -640], "size": [14, 3, 356] },
+    { "name": "CastleRampartEast", "material": "structure", "position": [181, 44, -640], "size": [14, 3, 356] },
 
-    { "name": "KeepDividerEW_WestOuter", "material": "structure", "position": [-21.5, 5, -342], "size": [9, 10, 1.6] },
-    { "name": "KeepDividerEW_WestInner", "material": "structure", "position": [-5.5, 5, -342], "size": [11, 10, 1.6] },
-    { "name": "KeepDividerEW_WestLintel", "material": "structure", "position": [-14, 7.25, -342], "size": [6, 5.5, 1.6] },
-    { "name": "KeepDividerEW_EastOuter", "material": "structure", "position": [21.5, 5, -342], "size": [9, 10, 1.6] },
-    { "name": "KeepDividerEW_EastInner", "material": "structure", "position": [5.5, 5, -342], "size": [11, 10, 1.6] },
-    { "name": "KeepDividerEW_EastLintel", "material": "structure", "position": [14, 7.25, -342], "size": [6, 5.5, 1.6] },
+    { "name": "KeepNorthW", "material": "structure", "position": [-86, 20, -568], "size": [36, 40, 6] },
+    { "name": "KeepNorthE", "material": "structure", "position": [30, 20, -568], "size": [148, 40, 6] },
+    { "name": "KeepNorthArchLintel", "material": "structure", "position": [-56, 29, -568], "size": [24, 22, 6] },
+    { "name": "KeepSouth", "material": "structure", "position": [0, 20, -744], "size": [214, 40, 6] },
+    { "name": "KeepWest", "material": "structure", "position": [-104, 20, -656], "size": [6, 40, 176] },
+    { "name": "KeepEast", "material": "structure", "position": [104, 20, -656], "size": [6, 40, 176] },
 
-    { "name": "KeepRoofNorth", "material": "tower", "position": [0, 10.6, -328], "size": [54, 1.2, 16] },
-    { "name": "KeepRoofSouth", "material": "tower", "position": [0, 10.6, -356], "size": [54, 1.2, 16] },
-    { "name": "KeepRoofWest", "material": "tower", "position": [-16.5, 10.6, -342], "size": [21, 1.2, 12] },
-    { "name": "KeepRoofEast", "material": "tower", "position": [16.5, 10.6, -342], "size": [21, 1.2, 12] },
+    { "name": "KeepDividerNS_North", "material": "structure", "position": [0, 20, -592], "size": [6, 40, 48] },
+    { "name": "KeepDividerNS_Mid", "material": "structure", "position": [0, 20, -662], "size": [6, 40, 44] },
+    { "name": "KeepDividerNS_South", "material": "structure", "position": [0, 20, -726], "size": [6, 40, 36] },
+    { "name": "KeepDividerNS_LintelN", "material": "structure", "position": [0, 29, -628], "size": [6, 22, 24] },
+    { "name": "KeepDividerNS_LintelS", "material": "structure", "position": [0, 29, -696], "size": [6, 22, 24] },
 
-    { "name": "KeepInteriorBalcony", "material": "structure", "position": [19, 4.2, -327], "size": [10, 0.8, 10] },
-    { "name": "KeepPillarNW", "material": "tower", "position": [-18, 5, -331], "size": [2.2, 10, 2.2] },
-    { "name": "KeepPillarSW", "material": "tower", "position": [-18, 5, -353], "size": [2.2, 10, 2.2] },
-    { "name": "KeepPillarSE", "material": "tower", "position": [19, 5, -353], "size": [2.2, 10, 2.2] }
+    { "name": "KeepDividerEW_WestOuter", "material": "structure", "position": [-86, 20, -656], "size": [36, 40, 6] },
+    { "name": "KeepDividerEW_WestInner", "material": "structure", "position": [-22, 20, -656], "size": [44, 40, 6] },
+    { "name": "KeepDividerEW_WestLintel", "material": "structure", "position": [-56, 29, -656], "size": [24, 22, 6] },
+    { "name": "KeepDividerEW_EastOuter", "material": "structure", "position": [86, 20, -656], "size": [36, 40, 6] },
+    { "name": "KeepDividerEW_EastInner", "material": "structure", "position": [22, 20, -656], "size": [44, 40, 6] },
+    { "name": "KeepDividerEW_EastLintel", "material": "structure", "position": [56, 29, -656], "size": [24, 22, 6] },
+
+    { "name": "KeepRoofNorth", "material": "tower", "position": [0, 42, -598], "size": [216, 4, 68] },
+    { "name": "KeepRoofSouth", "material": "tower", "position": [0, 42, -714], "size": [216, 4, 68] },
+    { "name": "KeepRoofWest", "material": "tower", "position": [-66, 42, -656], "size": [84, 4, 48] },
+    { "name": "KeepRoofEast", "material": "tower", "position": [66, 42, -656], "size": [84, 4, 48] },
+
+    { "name": "KeepInteriorBalcony", "material": "structure", "position": [76, 17, -596], "size": [40, 3, 40] },
+    { "name": "KeepPillarNW", "material": "tower", "position": [-72, 20, -612], "size": [8, 40, 8] },
+    { "name": "KeepPillarSW", "material": "tower", "position": [-72, 20, -700], "size": [8, 40, 8] },
+    { "name": "KeepPillarSE", "material": "tower", "position": [72, 20, -700], "size": [8, 40, 8] },
+
+    { "name": "BaseC_BackWall", "material": "tower", "position": [1160, 12, -496], "size": [84, 16, 3.5] },
+    { "name": "BaseC_WestWall", "material": "tower", "position": [1118, 12, -464], "size": [3.5, 16, 66] },
+    { "name": "BaseC_EastWall", "material": "tower", "position": [1202, 12, -464], "size": [3.5, 16, 66] },
+    { "name": "BaseD_BackWall", "material": "structure", "position": [1160, 12, 496], "size": [84, 16, 3.5] },
+    { "name": "BaseD_WestWall", "material": "structure", "position": [1118, 12, 464], "size": [3.5, 16, 66] },
+    { "name": "BaseD_EastWall", "material": "structure", "position": [1202, 12, 464], "size": [3.5, 16, 66] }
   ],
 
   "cylinders": [
-    { "name": "GatePostW", "material": "accent", "position": [-7.5, 4, -288.5], "radius": 0.6, "height": 8 },
-    { "name": "GatePostE", "material": "accent", "position": [7.5, 4, -288.5], "radius": 0.6, "height": 8 }
+    { "name": "CastleGatePillarW", "material": "accent", "position": [-30, 16, -442], "radius": 2.2, "height": 32 },
+    { "name": "CastleGatePillarE", "material": "accent", "position": [30, 16, -442], "radius": 2.2, "height": 32 }
   ]
 }

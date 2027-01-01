@@ -1481,8 +1481,27 @@ void TestMovementLabAndTuning(Context* context, TestStats& stats)
             && Abs(reloaded.walkSpeed_ - 9.5f) < 0.01f
             && Abs(pc->GetWalkSpeed() - 9.5f) < 0.05f
             && gravSynced;
-        Check(valuesOk, "Movement_LiveParamsSaveLoadAndSync",
-            "MovementParams saves/reloads JSON and syncs gravity and walk speed live to physics", stats);
+
+        // Verify RandomizeSteps mutates parameters within bounds and guarantees net jetpack lift >= +4.0 m/s^2.
+        MovementParams randomized = MovementParams::Defaults();
+        bool anyChanged = false;
+        bool liftSafe = true;
+        for (int iter = 0; iter < 5; ++iter)
+        {
+            randomized.RandomizeSteps(3);
+            if (randomized.jetpackAscentAccel_ < randomized.gravity_ + 3.99f)
+                liftSafe = false;
+            for (const MovementParamSpec& spec : GetMovementParamSpecs())
+            {
+                const float v = randomized.*(spec.field_);
+                if (v < spec.minValue_ - 1e-3f || v > spec.maxValue_ + 1e-3f)
+                    liftSafe = false;
+                if (Abs(v - spec.defaultValue_) > 1e-4f)
+                    anyChanged = true;
+            }
+        }
+        Check(valuesOk && anyChanged && liftSafe, "Movement_LiveParamsSaveLoadAndSync",
+            "MovementParams saves/reloads JSON, syncs live to physics, and random-walks safely", stats);
     }
 
     // 2. Hot landing braking with WASD held + uphill skiing stays smoothly grounded.
@@ -1566,7 +1585,8 @@ void TestMovementLabAndTuning(Context* context, TestStats& stats)
         lab->Start(labScene, labLevel, materials, false);
         StepScene(labScene, 0.05f);
 
-        const bool countsOk = loaded && lab->GetZoneCount() == 5 && lab->GetTrialCount() == 5;
+        const bool countsOk = loaded && lab->GetZoneCount() == 6 && lab->GetTrialCount() == 6;
+        const bool warpedZone6 = lab->TeleportToZone(5, pc); // Colosseum C<->D
         const bool warpedZone2 = lab->TeleportToZone(1, pc); // CleanHills -> Trial 0 (Precision Drop A->B)
         StepScene(labScene, 0.1f);
         lab->Update(0.1f, pc);
@@ -1585,8 +1605,8 @@ void TestMovementLabAndTuning(Context* context, TestStats& stats)
         lab->Update(0.45f, pc);
         const bool finishedStopped = lab->GetCompletedCount(0) == 1 && lab->GetBestTime(0) > 0.0f;
 
-        Check(countsOk && warpedZone2 && rejectedFast && finishedStopped, "Movement_PerfectionLabZonesAndTrials",
-            "Movement Perfection Lab loads 5 zones/5 trials, rejects high-speed pass-through, and completes on clean stop", stats);
+        Check(countsOk && warpedZone6 && warpedZone2 && rejectedFast && finishedStopped, "Movement_PerfectionLabZonesAndTrials",
+            "Movement Perfection Lab loads 6 zones/6 trials (incl. 4x Castle & Colosseum), rejects fast pass, completes on stop", stats);
     }
 }
 

@@ -23,7 +23,7 @@ The first build compiles the engine and takes several minutes; afterwards only t
 
 ```bash
 Script/run.sh                                          # opens the main menu
-Script/run.sh --level Levels/_dev_movement_lab.json    # 5-zone Movement Perfection Lab
+Script/run.sh --level Levels/_dev_movement_lab.json    # 6-zone Movement Perfection Lab
 Script/run.sh --level Levels/defense_base.json         # straight into the defense mission
 Script/run.sh --level Levels/_dev_sandbox.json         # the movement metrics sandbox
 ```
@@ -52,8 +52,8 @@ A named `--level` skips the menu; `--menu` forces it back on.
 | `F1` | swap the HUD: player bars ↔ tuning readout |
 | `F2` | record 5 s of movement telemetry |
 | `F3` | toggle performance metrics overlay |
-| `F4` | toggle **Live Movement Tuner** (`Up/Down` select, `Left/Right` adjust, `Ctrl` fine / `Alt` 4x, `Home` / `F9` reset, `Enter` save to `Cache/movement_tuning.json`, `F10` reload) |
-| `1`–`5` / `R` | *(Movement Perfection Lab)* teleport to Zones 1–5 and instantly retry the active trial |
+| `F4` | toggle **Live Movement Tuner** (`Up/Down` select, `Left/Right` adjust, `Ctrl` fine / `Alt` 4x, `Home`/`F9` reset, `Enter` save to `Cache/movement_tuning.json`, `F10` reload saved, `F11` random walk, `F12` reload saved + random walk) |
+| `1`–`6` / `R` | *(Movement Perfection Lab)* teleport to Zones 1–6 (Flat, Clean Hills, Steep Valley, Rocky Mountains, 4x Fortress, Colosseum C↔D) and instantly retry the active trial |
 | `BACKSPACE` | back to spawn |
 | `ESC` | pause menu / release the cursor |
 
