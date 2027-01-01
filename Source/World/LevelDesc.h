@@ -386,6 +386,37 @@ struct RespawnRoomDesc
     float doorWidth_{8.0f};
 };
 
+/// A named teleport zone inside a Movement Lab level (bound to keys 1..5 and F6).
+struct LabZoneDesc
+{
+    ea::string name_;
+    ea::string description_;
+    Vector3 position_;
+    float yaw_{0.0f};
+    int trialIndex_{-1};
+};
+
+/// One ordered checkpoint or final target mark inside a MovementTrialDesc.
+struct MovementTrialCheckpointDesc
+{
+    ea::string label_;
+    Vector3 position_;
+    float radius_{6.0f};
+    bool requireStop_{false};
+    float maxStopSpeed_{2.5f};
+};
+
+/// An interactive timed movement trial (A->B precision drop, C<->D shuttle, ridge climb, breach).
+struct MovementTrialDesc
+{
+    ea::string name_;
+    ea::string description_;
+    Vector3 startPosition_;
+    float startYaw_{0.0f};
+    float startRadius_{4.5f};
+    ea::vector<MovementTrialCheckpointDesc> checkpoints_;
+};
+
 /// One level.
 struct LevelDesc
 {
@@ -436,6 +467,9 @@ struct LevelDesc
     /// Safe enclosed respawn alcove.
     RespawnRoomDesc respawnRoom_;
     bool hasRespawnRoom_{};
+    /// Movement Perfection Lab zones & timed interactive trials (optional).
+    ea::vector<LabZoneDesc> labZones_;
+    ea::vector<MovementTrialDesc> movementTrials_;
     /// Seconds after the last scheduled wave before the anti-stall Boss Doom Wave launches.
     float doomWaveDelay_{150.0f};
 

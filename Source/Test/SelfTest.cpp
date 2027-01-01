@@ -11,6 +11,7 @@
 #include <Urho3D/Graphics/StaticModel.h>
 #include <Urho3D/Graphics/Terrain.h>
 #include <Urho3D/Graphics/Zone.h>
+#include <Urho3D/IO/FileSystem.h>
 #include <Urho3D/Input/InputConstants.h>
 #include <Urho3D/Input/InputEvents.h>
 #include <Urho3D/Math/BoundingBox.h>
@@ -42,8 +43,10 @@
 #include "Game.h"
 #include "Input/InputSource.h"
 #include "Loadout/Loadout.h"
+#include "Movement/MovementParams.h"
 #include "Movement/PlayerController.h"
 #include "Ui/Minimap.h"
+#include "Ui/MovementTuner.h"
 #include "Ui/PlayerHud.h"
 #include "Ui/WeaponViewModel.h"
 #include "World/AutoTurret.h"
@@ -53,6 +56,7 @@
 #include "World/HealPack.h"
 #include "World/HealingBeacon.h"
 #include "World/LaunchPad.h"
+#include "World/MovementLab.h"
 #include "World/WaveDirector.h"
 #include "World/LevelDesc.h"
 #include "World/Outpost.h"
@@ -1447,6 +1451,145 @@ void TestMinimapEnemyDots(Context* context, TestStats& stats)
         "Minimap draws 6x6 standard dots, 3x3 swarmer dots, and hides all when closed", stats);
 }
 
+void TestMovementLabAndTuning(Context* context, TestStats& stats)
+{
+    // 1. Live MovementParams save/load roundtrip + runtime physics sync.
+    {
+        SharedPtr<Scene> scene = CreateFlatScene(context);
+        Node* player = CreateTestPlayer(scene, Vector3(0.0f, 1.0f, 0.0f));
+        auto* pc = player->GetComponent<PlayerController>();
+        StepScene(scene, 0.05f);
+
+        MovementParams custom = MovementParams::Defaults();
+        custom.gravity_ = 28.0f;
+        custom.jetpackAscentAccel_ = 42.0f;
+        custom.walkSpeed_ = 9.5f;
+        pc->SetMovementParams(custom);
+
+        const ea::string tmpPath = "Cache/test_movement_tuning.json";
+        const bool saved = custom.SaveToFile(context, tmpPath);
+        MovementParams reloaded = MovementParams::Defaults();
+        const bool loaded = reloaded.LoadFromFile(context, tmpPath);
+        if (auto* fs = context->GetSubsystem<FileSystem>())
+            fs->Delete(ea::string(NR_PROJECT_ROOT) + "/" + tmpPath);
+
+        auto* physics = scene->GetComponent<PhysicsWorld>();
+        const bool gravSynced = physics && Abs(physics->GetGravity().y_ + 28.0f) < 0.05f;
+        const bool valuesOk = saved && loaded
+            && Abs(reloaded.gravity_ - 28.0f) < 0.01f
+            && Abs(reloaded.jetpackAscentAccel_ - 42.0f) < 0.01f
+            && Abs(reloaded.walkSpeed_ - 9.5f) < 0.01f
+            && Abs(pc->GetWalkSpeed() - 9.5f) < 0.05f
+            && gravSynced;
+        Check(valuesOk, "Movement_LiveParamsSaveLoadAndSync",
+            "MovementParams saves/reloads JSON and syncs gravity and walk speed live to physics", stats);
+    }
+
+    // 2. Hot landing braking with WASD held + uphill skiing stays smoothly grounded.
+    {
+        SharedPtr<Scene> scene = CreateFlatScene(context, 600.0f);
+        Node* player = CreateTestPlayer(scene, Vector3(0.0f, 0.1f, 0.0f));
+        auto* pc = player->GetComponent<PlayerController>();
+        auto scripted = MakeShared<ScriptedInputSource>(context);
+        pc->SetInputSource(scripted);
+        StepScene(scene, 0.1f);
+
+        // Hold W while landing hot at 35 m/s with Ski OFF: should brake cleanly toward WalkSpeed.
+        InputPhase brakePhase;
+        brakePhase.duration_ = 0.5f;
+        brakePhase.state_.moveForward_ = 1.0f;
+        brakePhase.state_.ski_ = false;
+        scripted->SetPhases({ brakePhase });
+        pc->SetTestVelocity(Vector3(0.0f, 0.0f, 35.0f));
+        StepScene(scene, 0.5f);
+        const float speedAfterBrake = pc->GetMeasuredHorizontalSpeed();
+
+        // Build a 15-degree smooth ascending ramp and ski up it at 22 m/s: should stay grounded without popping airborne.
+        SharedPtr<Scene> rampScene = CreateFlatScene(context, 600.0f);
+        auto* materials = context->GetSubsystem<MaterialLibrary>();
+        LevelDesc rampLevel;
+        TrackDesc rampTrack;
+        rampTrack.axis_ = TrackDesc::Axis::AlongZ;
+        rampTrack.width_ = 40.0f;
+        rampTrack.thickness_ = 4.0f;
+        rampTrack.profile_ = { Vector2(-20.0f, 0.0f), Vector2(0.0f, 0.0f), Vector2(80.0f, 21.4f) };
+        rampLevel.tracks_.push_back(rampTrack);
+        BuildLevel(context, rampScene, rampLevel, *materials);
+
+        Node* skier = CreateTestPlayer(rampScene, Vector3(0.0f, 0.2f, -10.0f));
+        auto* spc = skier->GetComponent<PlayerController>();
+        auto skiScript = MakeShared<ScriptedInputSource>(context);
+        spc->SetInputSource(skiScript);
+        StepScene(rampScene, 0.1f);
+
+        InputPhase uphillPhase;
+        uphillPhase.duration_ = 1.5f;
+        uphillPhase.state_.ski_ = true;
+        skiScript->SetPhases({ uphillPhase });
+        spc->SetTestVelocity(Vector3(0.0f, 0.0f, 22.0f));
+        int groundedSteps = 0;
+        int totalSteps = 0;
+        for (int i = 0; i < 60; ++i)
+        {
+            rampScene->Update(1.0f / 60.0f);
+            if (spc->GetPosition().z_ > 2.0f)
+            {
+                ++totalSteps;
+                if (spc->IsOnGround())
+                    ++groundedSteps;
+            }
+        }
+        const float climbedY = spc->GetPosition().y_;
+        const bool uphillSmooth = totalSteps >= 20 && climbedY > 2.0f
+            && (static_cast<float>(groundedSteps) / static_cast<float>(totalSteps)) >= 0.85f;
+        Check(speedAfterBrake < 12.0f && uphillSmooth, "Movement_LandingBrakeAndUphillSkiSmooth",
+            "Hot landing with WASD brakes crisply and uphill skiing climbs smoothly without popping airborne", stats);
+    }
+
+    // 3. Movement Perfection Lab level loads all 5 zones & 5 trials and verifies stop-on-mark completion.
+    {
+        SharedPtr<Scene> labScene = MakeShared<Scene>(context);
+        labScene->CreateComponent<Octree>();
+        auto* physics = labScene->CreateComponent<PhysicsWorld>();
+        physics->SetInterpolation(false);
+        physics->SetGravity(Vector3(0.0f, -Tuning::Gravity, 0.0f));
+
+        auto* materials = context->GetSubsystem<MaterialLibrary>();
+        LevelDesc labLevel;
+        const bool loaded = labLevel.Load(context, "Levels/_dev_movement_lab.json");
+        if (loaded)
+            BuildLevel(context, labScene, labLevel, *materials);
+
+        Node* player = CreateTestPlayer(labScene, labLevel.spawnPosition_);
+        auto* pc = player->GetComponent<PlayerController>();
+        auto lab = MakeShared<MovementLab>(context);
+        lab->Start(labScene, labLevel, materials, false);
+        StepScene(labScene, 0.05f);
+
+        const bool countsOk = loaded && lab->GetZoneCount() == 5 && lab->GetTrialCount() == 5;
+        const bool warpedZone2 = lab->TeleportToZone(1, pc); // CleanHills -> Trial 0 (Precision Drop A->B)
+        StepScene(labScene, 0.1f);
+        lab->Update(0.1f, pc);
+
+        // Moving too fast through Target B must NOT complete a requireStop checkpoint.
+        pc->WarpTo(Vector3(0.0f, 4.5f, 540.0f), 0.0f);
+        StepScene(labScene, 0.05f);
+        pc->SetTestVelocity(Vector3(0.0f, 0.0f, 20.0f));
+        StepScene(labScene, 2.0f / 60.0f);
+        lab->Update(2.0f / 60.0f, pc);
+        const bool rejectedFast = lab->GetCompletedCount(0) == 0 && lab->GetActiveTrialIndex() == 0;
+
+        // Stopping cleanly on Target B completes the trial and records best time.
+        pc->WarpTo(Vector3(0.0f, 4.5f, 540.0f), 0.0f);
+        StepScene(labScene, 0.45f);
+        lab->Update(0.45f, pc);
+        const bool finishedStopped = lab->GetCompletedCount(0) == 1 && lab->GetBestTime(0) > 0.0f;
+
+        Check(countsOk && warpedZone2 && rejectedFast && finishedStopped, "Movement_PerfectionLabZonesAndTrials",
+            "Movement Perfection Lab loads 5 zones/5 trials, rejects high-speed pass-through, and completes on clean stop", stats);
+    }
+}
+
 struct TestSuiteEntry
 {
     const char* domain_;
@@ -1466,6 +1609,7 @@ const TestSuiteEntry kSuites[] = {
     { "world",       "OutpostTwoLayerAndTurrets",   &TestOutpostTwoLayerAndTurrets },
     { "world",       "LaunchPads",                  &TestLaunchPads },
     { "world",       "TerrainWavesAndFog",          &TestTerrainWavesAndFog },
+    { "movement",    "MovementLabAndTuning",        &TestMovementLabAndTuning },
     { "ui",          "ThirdPersonToggle",           &TestThirdPersonToggle },
     { "ui",          "MinimapEnemyDots",            &TestMinimapEnemyDots },
 };

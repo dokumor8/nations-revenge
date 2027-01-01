@@ -543,6 +543,60 @@ bool LevelDesc::Load(Context* context, const ea::string& resourcePath)
         hasRespawnRoom_ = true;
     }
 
+    const JSONValue& labZones = root.Get("labZones");
+    if (labZones.IsArray())
+    {
+        for (unsigned i = 0; i < labZones.Size(); ++i)
+        {
+            const JSONValue& entry = labZones[i];
+            if (!entry.IsObject())
+                continue;
+            LabZoneDesc zone;
+            zone.name_ = ReadString(entry.Get("name"), Format("Zone {}", i + 1));
+            zone.description_ = ReadString(entry.Get("description"), "");
+            zone.position_ = ReadVector3(entry.Get("position"), Vector3::ZERO);
+            zone.yaw_ = entry.Get("yaw").GetFloat(0.0f);
+            zone.trialIndex_ = entry.Get("trialIndex").GetInt(-1);
+            labZones_.push_back(zone);
+        }
+    }
+
+    const JSONValue& trials = root.Get("movementTrials");
+    if (trials.IsArray())
+    {
+        for (unsigned i = 0; i < trials.Size(); ++i)
+        {
+            const JSONValue& entry = trials[i];
+            if (!entry.IsObject())
+                continue;
+            MovementTrialDesc trial;
+            trial.name_ = ReadString(entry.Get("name"), Format("Trial {}", i + 1));
+            trial.description_ = ReadString(entry.Get("description"), "");
+            trial.startPosition_ = ReadVector3(entry.Get("startPosition"), Vector3::ZERO);
+            trial.startYaw_ = entry.Get("startYaw").GetFloat(0.0f);
+            trial.startRadius_ = Max(1.0f, entry.Get("startRadius").GetFloat(trial.startRadius_));
+            const JSONValue& cps = entry.Get("checkpoints");
+            if (cps.IsArray())
+            {
+                for (unsigned c = 0; c < cps.Size(); ++c)
+                {
+                    const JSONValue& cpEntry = cps[c];
+                    if (!cpEntry.IsObject())
+                        continue;
+                    MovementTrialCheckpointDesc cp;
+                    cp.label_ = ReadString(cpEntry.Get("label"), Format("Mark {}", c + 1));
+                    cp.position_ = ReadVector3(cpEntry.Get("position"), Vector3::ZERO);
+                    cp.radius_ = Max(1.0f, cpEntry.Get("radius").GetFloat(cp.radius_));
+                    cp.requireStop_ = cpEntry.Get("requireStop").GetBool(false);
+                    cp.maxStopSpeed_ = Max(0.2f, cpEntry.Get("maxStopSpeed").GetFloat(2.5f));
+                    trial.checkpoints_.push_back(cp);
+                }
+            }
+            if (!trial.checkpoints_.empty())
+                movementTrials_.push_back(trial);
+        }
+    }
+
     // A level with no ground at all is almost always a format mistake rather than an intention,
     // and the symptom (everything falls forever) is far from the cause. Say so loudly. A heightmap
     // is ground just as much as a profile is, so either one satisfies this.

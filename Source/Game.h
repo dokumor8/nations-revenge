@@ -35,6 +35,8 @@ class MaterialLibrary;
 class Menu;
 class MetricsRunner;
 class MissionSession;
+class MovementLab;
+class MovementTuner;
 class PerfMonitor;
 class PlayerController;
 class Progression;
@@ -97,6 +99,8 @@ struct GameOptions
     bool bot_{};
     /// Disable distance fog in the loaded scene (for full-map overview screenshots).
     bool noFog_{false};
+    /// Optional saved movement tuning JSON preset (for example Cache/movement_tuning.json).
+    ea::string tuningPath_;
 };
 
 class Game : public Object
@@ -175,6 +179,8 @@ private:
     SharedPtr<HudPresenter> hud_;
     SharedPtr<InteractionController> interactions_;
     SharedPtr<MissionSession> mission_;
+    SharedPtr<MovementLab> movementLab_;
+    SharedPtr<MovementTuner> movementTuner_;
     SharedPtr<MetricsRunner> metrics_;
     SharedPtr<Menu> menuScreen_;
 

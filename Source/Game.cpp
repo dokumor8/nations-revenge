@@ -41,6 +41,7 @@
 #include "Ui/HudPresenter.h"
 #include "Ui/Menu.h"
 #include "Ui/Minimap.h"
+#include "Ui/MovementTuner.h"
 #include "Ui/WeaponViewModel.h"
 #include "World/AutoTurret.h"
 #include "World/CarriedLootDrop.h"
@@ -51,6 +52,7 @@
 #include "World/InteractionController.h"
 #include "World/LaunchPad.h"
 #include "World/MissionSession.h"
+#include "World/MovementLab.h"
 #include "World/Outpost.h"
 #include "World/Progression.h"
 #include "World/Structure.h"
@@ -80,7 +82,8 @@ struct LevelChoice
 };
 
 const LevelChoice LevelChoices[] = {
-    { "Movement Testing", "Levels/_dev_sandbox.json" },
+    { "Movement Perfection Lab", "Levels/_dev_movement_lab.json" },
+    { "Movement Sandbox (Metrics)", "Levels/_dev_sandbox.json" },
     { "Combat Mechanics", "Levels/_dev_combat.json" },
     { "Base Defense", "Levels/defense_base.json" },
 };
@@ -147,6 +150,9 @@ void Game::Start()
     interactions_->onTurretDismounted = [this]() { zoomToggled_ = false; };
 
     mission_ = MakeShared<MissionSession>(context_);
+    movementLab_ = MakeShared<MovementLab>(context_);
+    movementLab_->onAlert = [this](const ea::string& text) { Alert(text); };
+    movementTuner_ = MakeShared<MovementTuner>(context_);
     mission_->onAlert = [this](const ea::string& text) { Alert(text); };
     mission_->onBanner = [this](const ea::string& text)
     {
@@ -227,9 +233,17 @@ void Game::StartLevel(const ea::string& levelPath)
     CreatePlayer();
     if (input_ && player_)
         player_->SetInputSource(input_);
+    if (player_ && !options_.tuningPath_.empty())
+    {
+        MovementParams loaded = player_->GetMovementParams();
+        if (loaded.LoadFromFile(context_, options_.tuningPath_))
+            player_->SetMovementParams(loaded);
+    }
 
     if (mission_)
         mission_->StartLevel(scene_, level_, materials_.Get(), progression_.Get());
+    if (movementLab_)
+        movementLab_->Start(scene_, level_, materials_.Get(), !options_.headless_ && !options_.hasFloatingCamera_);
 
     if (options_.hasFloatingCamera_)
         CreateFloatingCamera();
@@ -300,6 +314,10 @@ void Game::ReleaseLevel()
         soundManager_->StopLoops();
 
     metrics_.Reset();
+    if (movementLab_)
+        movementLab_->Release();
+    if (movementTuner_)
+        movementTuner_->Release();
     if (mission_)
         mission_->Release();
     if (hud_)
@@ -951,6 +969,8 @@ void Game::CreateOverlay()
         }
         if (interactions_)
             interactions_->EnsureMenuUi();
+        if (movementTuner_)
+            movementTuner_->Start();
     }
 
     overlayCreated_ = true;
@@ -1017,6 +1037,8 @@ bool Game::StepSimulation(float timeStep, bool logPlayerHit)
 
     if (mission_)
         mission_->Update(timeStep, scene_, level_);
+    if (movementLab_)
+        movementLab_->Update(timeStep, player_.Get());
 
     if (player_)
     {
@@ -1169,6 +1191,8 @@ void Game::HandleUpdate(StringHash eventType, VariantMap& eventData)
         frameInput.forceMinimap_ = options_.minimap_;
         hud_->RefreshFrame(timeStep, frameInput);
     }
+    if (movementTuner_)
+        movementTuner_->Refresh(player_.Get(), timeStep);
 }
 
 void Game::HandleBeginFrame(StringHash eventType, VariantMap& eventData)
@@ -1261,7 +1285,41 @@ void Game::HandleKeyDown(StringHash eventType, VariantMap& eventData)
     {
         hud_->TogglePerfOverlay(scene_, *perf_);
     }
-    else if (key == KEY_K && hud_ && hud_->IsDebugMode() && mission_ && mission_->GetGenerator())
+    else if (key == KEY_F4 && movementTuner_)
+    {
+        movementTuner_->Toggle();
+        Alert(movementTuner_->IsVisible()
+            ? "Movement Tuner [F4] ON — Arrows adjust, Enter saves, Home/F9 resets"
+            : "Movement Tuner [F4] OFF");
+    }
+    else if (movementTuner_ && movementTuner_->IsVisible())
+    {
+        ea::string tunerAlert;
+        if (movementTuner_->HandleKeyDown(key, player_.Get(), tunerAlert))
+        {
+            if (!tunerAlert.empty())
+                Alert(tunerAlert);
+            return;
+        }
+    }
+    if (movementLab_ && movementLab_->IsActive() && !playerDown_ && !mounted)
+    {
+        if (key >= KEY_1 && key <= KEY_5)
+        {
+            const unsigned idx = static_cast<unsigned>(key - KEY_1);
+            if (idx < movementLab_->GetZoneCount())
+            {
+                movementLab_->TeleportToZone(idx, player_.Get());
+                return;
+            }
+        }
+        else if (key == KEY_R)
+        {
+            movementLab_->RetryCurrent(player_.Get());
+            return;
+        }
+    }
+    if (key == KEY_K && hud_ && hud_->IsDebugMode() && mission_ && mission_->GetGenerator())
     {
         if (Health* health = mission_->GetGenerator()->GetHealth())
         {
@@ -1443,6 +1501,14 @@ void Game::TeleportQA()
 {
     if (!player_ || !scene_)
         return;
+
+    if (movementLab_ && movementLab_->IsActive() && movementLab_->GetZoneCount() > 0)
+    {
+        const unsigned idx = qaTeleportIndex_ % movementLab_->GetZoneCount();
+        ++qaTeleportIndex_;
+        movementLab_->TeleportToZone(idx, player_.Get());
+        return;
+    }
 
     struct TeleportDest
     {
