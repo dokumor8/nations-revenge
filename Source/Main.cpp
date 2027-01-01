@@ -90,6 +90,8 @@ public:
             "Optional domain/name filter for --self-test (progression, combat, world, ui)");
         parser.add_option("--seed", seed_,
             "Optional deterministic RNG seed (0 uses default clock seed)");
+        parser.add_option("--tuning", tuningPath_,
+            "Optional saved movement tuning JSON preset (for example Cache/movement_tuning.json)");
     }
 
     void Start() override
@@ -125,6 +127,8 @@ public:
             && (menu_ || (level_.empty() && metricsPath_.empty() && screenshotPath_.empty() && !bot_));
         options.bot_ = bot_;
         options.noFog_ = noFog_;
+        if (!tuningPath_.empty())
+            options.tuningPath_ = ea::string(tuningPath_.c_str());
         if (!metricsPath_.empty())
             options.metricsPath_ = ea::string(metricsPath_.c_str());
         if (!screenshotPath_.empty())
@@ -217,6 +221,7 @@ private:
     bool selfTest_{};
     std::string selfTestFilter_;
     unsigned seed_{0};
+    std::string tuningPath_;
 
     SharedPtr<Nr::Game> game_;
 };

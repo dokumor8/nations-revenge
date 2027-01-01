@@ -1,0 +1,263 @@
+#include "Ui/MovementTuner.h"
+
+#include <cmath>
+
+#include <Urho3D/Graphics/Graphics.h>
+#include <Urho3D/Input/Input.h>
+#include <Urho3D/Input/InputConstants.h>
+#include <Urho3D/Math/MathDefs.h>
+#include <Urho3D/Resource/ResourceCache.h>
+#include <Urho3D/UI/BorderImage.h>
+#include <Urho3D/UI/Font.h>
+#include <Urho3D/UI/Text.h>
+#include <Urho3D/UI/UI.h>
+
+#include "Movement/PlayerController.h"
+#include "Ui/DebugOverlay.h"
+
+namespace Nr
+{
+
+namespace
+{
+
+ea::string FormatValue(float value, int decimals)
+{
+    if (decimals <= 0)
+        return Format("%.0f", value);
+    if (decimals == 1)
+        return Format("%.1f", value);
+    return Format("%.2f", value);
+}
+
+} // namespace
+
+MovementTuner::MovementTuner(Context* context)
+    : Object(context)
+{
+}
+
+MovementTuner::~MovementTuner()
+{
+    Release();
+}
+
+void MovementTuner::Start()
+{
+    if (panel_ || !GetSubsystem<Graphics>())
+        return;
+
+    auto* ui = GetSubsystem<UI>();
+    auto* cache = GetSubsystem<ResourceCache>();
+    if (!ui || !cache)
+        return;
+
+    UIElement* root = ui->GetRoot();
+    panel_ = root->CreateChild<BorderImage>("MovementTunerPanel");
+    panel_->SetAlignment(HA_RIGHT, VA_TOP);
+    panel_->SetPosition(-16, 16);
+    panel_->SetFixedSize(410, 560);
+    panel_->SetColor(Color(0.05f, 0.08f, 0.12f, 0.84f));
+    panel_->SetPriority(80);
+    panel_->SetVisible(visible_);
+
+    text_ = panel_->CreateChild<Text>("MovementTunerText");
+    text_->SetFont(cache->GetResource<Font>("Fonts/Anonymous Pro.ttf"), 13);
+    text_->SetColor(Color(0.92f, 0.96f, 1.0f));
+    text_->SetPosition(12, 10);
+    text_->SetTextEffect(TE_SHADOW);
+    text_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.75f));
+}
+
+void MovementTuner::Release()
+{
+    if (panel_)
+    {
+        panel_->Remove();
+        panel_.Reset();
+    }
+    text_.Reset();
+}
+
+void MovementTuner::SetVisible(bool visible)
+{
+    visible_ = visible;
+    if (panel_)
+        panel_->SetVisible(visible_);
+}
+
+bool MovementTuner::HandleKeyDown(int key, PlayerController* player, ea::string& outAlert)
+{
+    outAlert.clear();
+    if (!visible_ || !player)
+        return false;
+
+    const auto& specs = GetMovementParamSpecs();
+    if (specs.empty())
+        return false;
+
+    auto* input = GetSubsystem<Input>();
+    const bool fine = input && (input->GetKeyDown(KEY_LCTRL) || input->GetKeyDown(KEY_RCTRL));
+    const bool coarse = input && (input->GetKeyDown(KEY_LALT) || input->GetKeyDown(KEY_RALT));
+
+    if (key == KEY_UP)
+    {
+        selectedIndex_ = (selectedIndex_ + specs.size() - 1) % specs.size();
+        RebuildText(player);
+        return true;
+    }
+    if (key == KEY_DOWN)
+    {
+        selectedIndex_ = (selectedIndex_ + 1) % specs.size();
+        RebuildText(player);
+        return true;
+    }
+    if (key == KEY_LEFT || key == KEY_RIGHT)
+    {
+        const MovementParamSpec& spec = specs[selectedIndex_];
+        MovementParams params = player->GetMovementParams();
+        float delta = spec.step_;
+        if (fine)
+            delta *= 0.25f;
+        else if (coarse)
+            delta *= 4.0f;
+        if (key == KEY_LEFT)
+            delta = -delta;
+
+        float next = Clamp(params.*(spec.field_) + delta, spec.minValue_, spec.maxValue_);
+        // Clean float rounding so stepping back and forth lands cleanly on default values.
+        const float snap = fine ? 1000.0f : 100.0f;
+        next = roundf(next * snap) / snap;
+        params.*(spec.field_) = next;
+        player->SetMovementParams(params);
+        RebuildText(player);
+        return true;
+    }
+    if (key == KEY_HOME)
+    {
+        const MovementParamSpec& spec = specs[selectedIndex_];
+        MovementParams params = player->GetMovementParams();
+        params.*(spec.field_) = spec.defaultValue_;
+        player->SetMovementParams(params);
+        statusLine_ = Format("Reset %s -> %s", spec.label_,
+            FormatValue(spec.defaultValue_, spec.decimals_).c_str());
+        statusTimer_ = 2.5f;
+        RebuildText(player);
+        return true;
+    }
+    if (key == KEY_F9)
+    {
+        player->SetMovementParams(MovementParams::Defaults());
+        statusLine_ = "Reset ALL movement params to defaults";
+        statusTimer_ = 3.0f;
+        outAlert = "Movement Tuner: reset all parameters to defaults";
+        RebuildText(player);
+        return true;
+    }
+    if (key == KEY_RETURN || key == KEY_KP_ENTER)
+    {
+        const bool ok = player->GetMovementParams().SaveToFile(context_, DefaultSavePath);
+        statusLine_ = ok ? Format("Saved -> %s", DefaultSavePath) : "Save failed!";
+        statusTimer_ = 3.5f;
+        outAlert = ok ? Format("Movement Tuner: saved to %s", DefaultSavePath)
+                      : "Movement Tuner: save failed";
+        RebuildText(player);
+        return true;
+    }
+    if (key == KEY_F10)
+    {
+        MovementParams loaded = player->GetMovementParams();
+        if (loaded.LoadFromFile(context_, DefaultSavePath))
+        {
+            player->SetMovementParams(loaded);
+            statusLine_ = Format("Reloaded <- %s", DefaultSavePath);
+            statusTimer_ = 3.0f;
+            outAlert = Format("Movement Tuner: reloaded %s", DefaultSavePath);
+        }
+        else
+        {
+            statusLine_ = Format("No saved preset at %s", DefaultSavePath);
+            statusTimer_ = 3.0f;
+        }
+        RebuildText(player);
+        return true;
+    }
+
+    return false;
+}
+
+void MovementTuner::Refresh(const PlayerController* player, float timeStep)
+{
+    if (statusTimer_ > 0.0f)
+        statusTimer_ = Max(0.0f, statusTimer_ - Max(0.0f, timeStep));
+
+    if (!visible_ || !text_ || !player)
+        return;
+
+    RebuildText(player);
+}
+
+void MovementTuner::RebuildText(const PlayerController* player)
+{
+    if (!text_ || !player)
+        return;
+
+    const MovementParams& params = player->GetMovementParams();
+    const auto& specs = GetMovementParamSpecs();
+    const float netLift = params.jetpackAscentAccel_ - params.gravity_;
+
+    ea::string out;
+    out += "LIVE MOVEMENT TUNER [F4]\n";
+    out += "Up/Dn: Select | L/R: Adjust (Ctrl=Fine Alt=4x)\n";
+    out += "Home: Reset 1 | F9: Reset All | Enter: Save | F10: Load\n";
+    out += Format("Net Lift: %+.1f m/s2 | Spd: %.1f m/s | %s\n",
+        netLift,
+        player->GetMeasuredHorizontalSpeed(),
+        player->IsOnGround() ? (player->IsSkiing() ? "SKI" : "GND") : (player->IsThrusting() ? "JET" : "AIR"));
+    out += "------------------------------------------------\n";
+
+    const char* lastGroup = "";
+    for (unsigned i = 0; i < specs.size(); ++i)
+    {
+        const MovementParamSpec& spec = specs[i];
+        if (ea::string(spec.group_) != lastGroup)
+        {
+            if (i > 0)
+                out += "\n";
+            out += Format("[%s]\n", spec.group_);
+            lastGroup = spec.group_;
+        }
+
+        const float val = params.*(spec.field_);
+        const bool modified = Abs(val - spec.defaultValue_) > 1e-4f;
+        const char* cursor = (i == selectedIndex_) ? ">" : " ";
+        const char* mark = modified ? "*" : " ";
+        ea::string valStr = FormatValue(val, spec.decimals_);
+        if (modified)
+        {
+            ea::string defStr = FormatValue(spec.defaultValue_, spec.decimals_);
+            out += Format("%s%s %-19s %6s %-5s (def %s)\n",
+                cursor, mark, spec.label_, valStr.c_str(), spec.unit_, defStr.c_str());
+        }
+        else
+        {
+            out += Format("%s%s %-19s %6s %-5s\n",
+                cursor, mark, spec.label_, valStr.c_str(), spec.unit_);
+        }
+    }
+
+    if (statusTimer_ > 0.0f && !statusLine_.empty())
+    {
+        out += "------------------------------------------------\n";
+        out += statusLine_;
+    }
+
+    text_->SetText(out);
+    if (panel_)
+    {
+        const int neededH = Max(460, text_->GetHeight() + 24);
+        panel_->SetFixedSize(440, neededH);
+    }
+}
+
+}
