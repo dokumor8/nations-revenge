@@ -59,7 +59,7 @@ void PlayerController::EnsureInitialized()
         return;
     }
 
-    controller_->SetGravity(Vector3(0.0f, -Tuning::Gravity, 0.0f));
+    ApplyPhysicsGravity();
     // We do our own horizontal damping, so the controller must not add any of its own.
     controller_->SetLinearDamping(0.0f);
     controller_->SetAngularDamping(0.0f);
@@ -117,9 +117,15 @@ void PlayerController::HandlePhysicsPostUpdate(StringHash eventType, VariantMap&
     node_->SetWorldPosition(pendingWarpPosition_);
 
     // Keep re-asserting until the controller has actually taken the position, so this cannot be
-    // lost to handler ordering.
-    if (controller_ && (controller_->GetRawPosition() - pendingWarpPosition_).Length() < 0.5f)
-        hasPendingWarp_ = false;
+    // lost to handler ordering. Allow up to 1.2 m of vertical settle so warping slightly above
+    // ground does not re-trigger the warp every step after landing.
+    if (controller_)
+    {
+        const Vector3 raw = controller_->GetRawPosition();
+        const float horiz = Vector2(raw.x_ - pendingWarpPosition_.x_, raw.z_ - pendingWarpPosition_.z_).Length();
+        if (horiz < 0.5f && Abs(raw.y_ - pendingWarpPosition_.y_) < 1.2f)
+            hasPendingWarp_ = false;
+    }
 }
 
 void PlayerController::SetInputSource(InputSource* source)
@@ -142,10 +148,29 @@ void PlayerController::SetSuitBonuses(float energyMult, float regenMult)
     UpdateDerivedEnergyStats();
 }
 
+void PlayerController::SetMovementParams(const MovementParams& params)
+{
+    params_ = params;
+    ApplyPhysicsGravity();
+    UpdateDerivedEnergyStats();
+}
+
+void PlayerController::ApplyPhysicsGravity()
+{
+    const Vector3 grav(0.0f, -params_.gravity_, 0.0f);
+    if (controller_)
+        controller_->SetGravity(grav);
+    if (Scene* scene = node_ ? node_->GetScene() : nullptr)
+    {
+        if (auto* physics = scene->GetComponent<PhysicsWorld>())
+            physics->SetGravity(grav);
+    }
+}
+
 void PlayerController::UpdateDerivedEnergyStats()
 {
-    maxEnergy_ = Tuning::JetpackMaxEnergy * armorEnergyScale_ * suitEnergyMult_;
-    energyRegenPerSecond_ = Tuning::JetpackRegenPerSecond * armorRegenScale_ * suitRegenMult_;
+    maxEnergy_ = params_.jetpackMaxEnergy_ * armorEnergyScale_ * suitEnergyMult_;
+    energyRegenPerSecond_ = params_.jetpackRegenPerSecond_ * armorRegenScale_ * suitRegenMult_;
     energy_ = Clamp(energy_, 0.0f, maxEnergy_);
 }
 
@@ -173,6 +198,8 @@ void PlayerController::WarpTo(const Vector3& position, float yaw)
     thrusting_ = false;
     zoomed_ = false;
     gapCloseThisStep_ = 0.0f;
+    hasSmoothedGroundNormal_ = false;
+    smoothedGroundNormal_ = Vector3::UP;
 
     // The controller notices on its next physics pre-update that the node has moved and warps
     // itself, so setting the position is enough (WarpKinematic is protected anyway). Clearing the
@@ -328,7 +355,7 @@ void PlayerController::FixedUpdate(float timeStep)
 
     if (input.jump_ && onGround_ && jumpCooldown_ <= 0.0f)
     {
-        SetVerticalVelocity(Tuning::JumpSpeed);
+        SetVerticalVelocity(params_.jumpSpeed_);
         jumpCooldown_ = Tuning::JumpCooldown;
         gapCloseThisStep_ = 0.0f;
     }
@@ -456,15 +483,52 @@ void PlayerController::UpdateGroundProbe(bool suppressSlopeStick)
     // it is a launch off a lip, and treating that as grounded would project the velocity back onto the
     // ramp and discard the jump.
     bool probeSaysGrounded = false;
-    if (!suppressSlopeStick && skiHeld_ && groundNormalValid_ && groundDistance_ <= Tuning::SkiStickDistance
-        && controller_)
+    if (!suppressSlopeStick && groundNormalValid_ && controller_)
     {
         const Vector3 velocity(horizontalVelocity_.x_, controller_->GetLinearVelocity().y_,
             horizontalVelocity_.z_);
-        probeSaysGrounded = velocity.DotProduct(groundNormal_) <= 0.0f;
+        const float normalVel = velocity.DotProduct(groundNormal_);
+        if (skiHeld_ && groundDistance_ <= Tuning::SkiStickDistance)
+        {
+            // While skiing uphill across convex heightmap triangle seams, a tiny positive normal
+            // component (<= 1.2 m/s) while still touching the surface should not bounce the player
+            // into the air; true ramp launches separate much faster or clear the surface gap.
+            const bool gentleSeamClimb = wasOnGround_ && slopeDegrees_ >= 5.0f
+                && groundDistance_ <= GroundProbeOffset + 0.35f && normalVel <= 1.2f;
+            probeSaysGrounded = (normalVel <= 0.0f) || gentleSeamClimb;
+        }
+        else if (!skiHeld_ && wasOnGround_ && slopeDegrees_ <= params_.walkMaxSlopeDegrees_
+            && groundDistance_ <= GroundProbeOffset + 0.55f && normalVel <= 0.5f)
+        {
+            // Braking with Ski released on a downhill slope: prevent Bullet's stepDown from
+            // flickering airborne on every other step, which caused stumbling overshoots.
+            probeSaysGrounded = true;
+            const float gap = Max(0.0f, groundDistance_ - GroundProbeOffset - 0.05f);
+            gapCloseThisStep_ = Max(gapCloseThisStep_, Min(gap, 0.45f));
+        }
     }
 
     onGround_ = controller_->OnGround() || probeSaysGrounded;
+
+    // Smooth ground normal lightly across consecutive grounded ski frames to suppress heightmap
+    // triangle-seam jitter while climbing; snap immediately on landing or sharp corners (>= 22 deg).
+    if (onGround_ && groundNormalValid_)
+    {
+        if (hasSmoothedGroundNormal_ && wasOnGround_ && skiHeld_
+            && smoothedGroundNormal_.DotProduct(groundNormal_) > 0.927f)
+        {
+            smoothedGroundNormal_ = smoothedGroundNormal_.Lerp(groundNormal_, 0.45f).Normalized();
+        }
+        else
+        {
+            smoothedGroundNormal_ = groundNormal_;
+            hasSmoothedGroundNormal_ = true;
+        }
+    }
+    else
+    {
+        hasSmoothedGroundNormal_ = false;
+    }
 }
 
 void PlayerController::ApplyWalking(float dt, const Vector3& wishDirection)
@@ -472,30 +536,44 @@ void PlayerController::ApplyWalking(float dt, const Vector3& wishDirection)
     // Walking is limited by steepness even though skiing is not: past this angle the character
     // cannot push themselves up the slope and slides back down instead. Without it they could walk
     // up anything, which is what letting the controller accept near-vertical ground also allowed.
-    if (groundNormalValid_ && slopeDegrees_ > Tuning::WalkMaxSlopeDegrees)
+    if (groundNormalValid_ && slopeDegrees_ > params_.walkMaxSlopeDegrees_)
     {
-        const Vector3 gravity(0.0f, -Tuning::Gravity, 0.0f);
+        const Vector3 gravity(0.0f, -params_.gravity_, 0.0f);
         Vector3 tangent = gravity - groundNormal_ * gravity.DotProduct(groundNormal_);
         tangent.y_ = 0.0f;
         horizontalVelocity_ += tangent * dt;
-        horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::WalkFriction * dt);
+        horizontalVelocity_ *= Max(0.0f, 1.0f - params_.walkFriction_ * dt);
         return;
     }
 
-    const float walkSpeed = Tuning::WalkSpeed * walkSpeedScale_;
+    const float walkSpeed = params_.walkSpeed_ * walkSpeedScale_;
     const Vector3 target(wishDirection.x_ * walkSpeed, 0.0f, wishDirection.z_ * walkSpeed);
     const Vector3 delta = target - horizontalVelocity_;
-    const float maxDelta = Tuning::WalkAccel * dt;
+    const float maxDelta = params_.walkAccel_ * dt;
 
     if (delta.LengthSquared() <= maxDelta * maxDelta)
         horizontalVelocity_ = target;
     else
         horizontalVelocity_ += delta.Normalized() * maxDelta;
 
-    // Stopping is expressed as friction rather than as part of the acceleration above, so that a
-    // player who releases the keys while moving fast slows down instead of stopping dead.
+    // Apply ground friction both when releasing keys AND when bleeding off excess ski/landing
+    // speed above walkSpeed while holding WASD (so steering into a doorway or target pad brakes
+    // crisply instead of sliding 10+ metres).
     if (wishDirection.LengthSquared() < 1e-6f)
-        horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::WalkFriction * dt);
+    {
+        horizontalVelocity_ *= Max(0.0f, 1.0f - params_.walkFriction_ * dt);
+    }
+    else
+    {
+        const float horizSpeed = Vector3(horizontalVelocity_.x_, 0.0f, horizontalVelocity_.z_).Length();
+        if (horizSpeed > walkSpeed + 0.05f)
+        {
+            const float damped = Max(walkSpeed, horizSpeed * Max(0.0f, 1.0f - params_.walkFriction_ * dt));
+            const float scale = damped / horizSpeed;
+            horizontalVelocity_.x_ *= scale;
+            horizontalVelocity_.z_ *= scale;
+        }
+    }
 }
 
 bool PlayerController::ApplyLandingProjection(float fallSpeed)
@@ -519,7 +597,7 @@ bool PlayerController::ApplyLandingProjection(float fallSpeed)
     // less than the surface falls away, so the character leaves the ground carrying the sideways
     // component alone - the bounce. The vertical part of the projected velocity is the descent
     // along the surface, and giving it to the controller is what keeps the character on the slope.
-    horizontalVelocity_ = Vector3(projected.x_, 0.0f, projected.z_) * Tuning::LandingMomentumRetention;
+    horizontalVelocity_ = Vector3(projected.x_, 0.0f, projected.z_) * params_.landingMomentumRetention_;
     SetVerticalVelocity(projected.y_ * Tuning::SlopeFollowMargin);
     return true;
 }
@@ -546,11 +624,12 @@ void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection, bool 
     // makes a good launch possible.
     if (groundNormalValid_)
     {
-        const Vector3 gravity(0.0f, -Tuning::Gravity, 0.0f);
-        Vector3 tangent = gravity - groundNormal_ * gravity.DotProduct(groundNormal_);
+        const Vector3& normal = hasSmoothedGroundNormal_ ? smoothedGroundNormal_ : groundNormal_;
+        const Vector3 gravity(0.0f, -params_.gravity_, 0.0f);
+        Vector3 tangent = gravity - normal * gravity.DotProduct(normal);
         // Only the horizontal part matters: the controller owns the vertical axis.
         tangent.y_ = 0.0f;
-        horizontalVelocity_ += tangent * (Tuning::SkiSlopeFactor * dt);
+        horizontalVelocity_ += tangent * (params_.skiSlopeFactor_ * dt);
     }
 
     // Steering is deliberately NOT a speed source: it accelerates towards the wish direction only
@@ -570,7 +649,7 @@ void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection, bool 
             if (Abs(crossY) > 1e-4f)
             {
                 const float angleDeg = atan2f(crossY, dot) / M_DEGTORAD;
-                const float maxTurn = Tuning::SkiCarveRateDegrees * dt;
+                const float maxTurn = params_.skiCarveRateDegrees_ * dt;
                 const float turnDeg = Clamp(angleDeg, -maxTurn, maxTurn);
                 const Vector3 rotated = (Quaternion(turnDeg, Vector3::UP) * velDir) * speed;
                 horizontalVelocity_.x_ = rotated.x_;
@@ -586,7 +665,7 @@ void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection, bool 
         }
     }
 
-    horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::SkiFriction * dt);
+    horizontalVelocity_ *= Max(0.0f, 1.0f - params_.skiFriction_ * dt);
 
     if (allowSlopeFollow)
         ApplySlopeFollow(dt);
@@ -594,17 +673,6 @@ void PlayerController::ApplySkiing(float dt, const Vector3& wishDirection, bool 
 
 void PlayerController::ApplySlopeFollow(float dt)
 {
-    // Put the character's velocity into the surface it is touching.
-    //
-    // This is the whole of "grinding". The model only hands the controller a horizontal
-    // displacement, so without this a slope too steep to walk has nowhere for the momentum to go and
-    // the player simply sticks to it. Projecting the velocity onto the surface sends it along the
-    // slope instead: downhill that is the descent that keeps them glued, and uphill it is the climb
-    // that carries them up a wall and launches them over its edge.
-    //
-    // Both components are fed back next frame, so a velocity already lying in the surface comes out
-    // unchanged and nothing is lost twice. The one real loss is on the frame the player first
-    // reaches the slope, where the part driving them into it is absorbed, which is correct.
     if (!groundNormalValid_ || !controller_)
         return;
 
@@ -613,28 +681,36 @@ void PlayerController::ApplySlopeFollow(float dt)
     if (slopeDegrees_ < 2.0f)
         return;
 
+    const Vector3& normal = hasSmoothedGroundNormal_ ? smoothedGroundNormal_ : groundNormal_;
     const Vector3 velocity(horizontalVelocity_.x_, controller_->GetLinearVelocity().y_,
         horizontalVelocity_.z_);
 
-    // Moving away from the surface is a jump, a launch, or falling off an edge, and projecting
-    // would cancel exactly that.
-    if (velocity.DotProduct(groundNormal_) > 0.0f)
+    // Moving clearly away from the surface is a jump, launch, or lip drop — do not cancel it.
+    // Allow a small convex-seam tolerance (<= 1.2 m/s) while actively grounded on a heightmap slope
+    // so climbing over minor terrain facets stays smooth instead of micro-hopping.
+    const float normalVel = velocity.DotProduct(normal);
+    const bool allowGentleSeam = wasOnGround_ && slopeDegrees_ >= 5.0f
+        && groundDistance_ <= GroundProbeOffset + 0.35f;
+    if (normalVel > (allowGentleSeam ? 1.2f : 0.0f))
         return;
 
-    const Vector3 along = velocity - groundNormal_ * velocity.DotProduct(groundNormal_);
+    const Vector3 along = velocity - normal * normalVel;
     horizontalVelocity_ = Vector3(along.x_, 0.0f, along.z_);
 
     SetVerticalVelocity(along.y_ * Tuning::SlopeFollowMargin);
 
-    // Close any gap to the surface, and do it as a DISPLACEMENT rather than a downward velocity.
-    // Driving the descent at the slope's own rate alone holds the character at whatever height it
-    // arrived at, so it skis along above the surface and only drops when skiing stops. But adding
-    // downward velocity to close the gap compounds: the velocity is fed back next frame and
-    // re-projected onto the slope, so it becomes along-slope speed and the character accelerates
-    // without bound. A displacement never enters that loop. It is handed to the controller with the
-    // walk increment, which is swept and stops at the surface, so it cannot push through anything.
-    const float gap = Max(0.0f, groundDistance_ - GroundProbeOffset - Tuning::SkiStickDeadband);
-    gapCloseThisStep_ = Min(gap, Tuning::SkiStickPullMax * dt);
+    // Only pull downward to close a probe gap when descending or flat. Closing a gap downward
+    // while climbing uphill (along.y_ > 0) fights the upward vertical velocity and causes jerky
+    // frame-to-frame height oscillation on ascending slopes.
+    if (along.y_ <= 0.0f)
+    {
+        const float gap = Max(0.0f, groundDistance_ - GroundProbeOffset - Tuning::SkiStickDeadband);
+        gapCloseThisStep_ = Min(gap, Tuning::SkiStickPullMax * dt);
+    }
+    else
+    {
+        gapCloseThisStep_ = 0.0f;
+    }
 }
 
 void PlayerController::ApplyWallSlide(float dt)
@@ -679,8 +755,8 @@ void PlayerController::ApplyWallSlide(float dt)
 
 void PlayerController::ApplyAirborne(float dt, const Vector3& wishDirection)
 {
-    ApplyAirControl(dt, wishDirection, Tuning::AirControlAccel, Tuning::AirControlMaxSpeed, true);
-    horizontalVelocity_ *= Max(0.0f, 1.0f - Tuning::AirDrag * dt);
+    ApplyAirControl(dt, wishDirection, params_.airControlAccel_, Tuning::AirControlMaxSpeed, true);
+    horizontalVelocity_ *= Max(0.0f, 1.0f - params_.airDrag_ * dt);
 }
 
 void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, float accel, float maxSpeed,
@@ -729,7 +805,7 @@ void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, f
         // Opposing horizontal motion: strong directional air-braking clamped so it stops cleanly
         // without reversing past WalkSpeed.
         airBraking_ = true;
-        const float brakeMag = Min(Tuning::AirBrakeAccel * (-dot) * dt, speed);
+        const float brakeMag = Min(params_.airBrakeAccel_ * (-dot) * dt, speed);
         horizontalVelocity_ -= velDir * brakeMag;
     }
     else
@@ -744,7 +820,7 @@ void PlayerController::ApplyAirControl(float dt, const Vector3& wishDirection, f
     }
 
     if (perpWish.LengthSquared() > 1e-6f)
-        horizontalVelocity_ += perpWish * (Tuning::AirCarveAccel * dt);
+        horizontalVelocity_ += perpWish * (params_.airCarveAccel_ * dt);
 }
 
 void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, const InputState& input,
@@ -755,23 +831,23 @@ void PlayerController::ApplyJetpack(float dt, const Vector3& wishDirection, cons
     if (canThrust)
     {
         thrusting_ = true;
-        energy_ = Max(0.0f, energy_ - Tuning::JetpackDrainPerSecond * dt);
-        regenDelay_ = Tuning::JetpackRegenDelay;
+        energy_ = Max(0.0f, energy_ - params_.jetpackDrainPerSecond_ * dt);
+        regenDelay_ = params_.jetpackRegenDelay_;
 
         // Accelerate, do not pin. The controller integrates gravity for us, so this is the gross
         // thrust and the net climb is (JetpackAscentAccel - gravity).
         if (controller_)
         {
             float verticalVelocity = controller_->GetLinearVelocity().y_;
-            if (onGround_ && (!wasThrusting_ || verticalVelocity < Tuning::JetpackLiftoffSpeed))
-                verticalVelocity = Max(verticalVelocity, Tuning::JetpackLiftoffSpeed);
+            if (onGround_ && (!wasThrusting_ || verticalVelocity < params_.jetpackLiftoffSpeed_))
+                verticalVelocity = Max(verticalVelocity, params_.jetpackLiftoffSpeed_);
             SetVerticalVelocity(
-                Min(verticalVelocity + Tuning::JetpackAscentAccel * dt, Tuning::JetpackMaxAscentSpeed));
+                Min(verticalVelocity + params_.jetpackAscentAccel_ * dt, params_.jetpackMaxAscentSpeed_));
         }
 
         // Thrust straight up. Steering comes from WASD, with more authority than a plain glide so
         // that "hold jetpack and W" climbs and accelerates forwards. Never re-apply air-braking here.
-        ApplyAirControl(dt, wishDirection, Tuning::JetpackFlyAccel, Tuning::JetpackFlyMaxSpeed, false);
+        ApplyAirControl(dt, wishDirection, params_.jetpackFlyAccel_, Tuning::JetpackFlyMaxSpeed, false);
     }
     else
     {

@@ -25,6 +25,7 @@
 
 #include "Core/Tuning.h"
 #include "Input/InputSource.h"
+#include "Movement/MovementParams.h"
 
 namespace Nr
 {
@@ -55,6 +56,9 @@ public:
     void SetArmorStats(const ArmorStats& stats);
     /// Apply suit module multipliers on top of the active armour stats.
     void SetSuitBonuses(float energyMult, float regenMult);
+    /// Live runtime movement parameters (synced to PhysicsWorld + KinematicCharacterController).
+    const MovementParams& GetMovementParams() const { return params_; }
+    void SetMovementParams(const MovementParams& params);
     /// Float the camera behind the character instead of in its eyes.
     void SetThirdPerson(bool enabled);
     bool IsThirdPerson() const { return thirdPerson_; }
@@ -107,7 +111,7 @@ public:
     bool IsThrusting() const { return thrusting_; }
     bool IsAirBraking() const { return airBraking_; }
     float GetSlopeDegrees() const { return slopeDegrees_; }
-    float GetWalkSpeed() const { return Tuning::WalkSpeed * walkSpeedScale_; }
+    float GetWalkSpeed() const { return params_.walkSpeed_ * walkSpeedScale_; }
     float GetEnergy() const { return energy_; }
     float GetMaxEnergy() const { return maxEnergy_; }
     float GetEnergyFraction() const { return maxEnergy_ > 0.0f ? energy_ / maxEnergy_ : 0.0f; }
@@ -160,14 +164,19 @@ private:
     void CreateCamera();
     void UpdateCamera();
 
+    void ApplyPhysicsGravity();
+
     WeakPtr<KinematicCharacterController> controller_;
     WeakPtr<Node> cameraNode_;
     InputSource* input_{};
 
+    MovementParams params_{MovementParams::Defaults()};
     Vector3 horizontalVelocity_;
     Vector3 measuredVelocity_;
     Vector3 previousPosition_;
     Vector3 groundNormal_{Vector3::UP};
+    Vector3 smoothedGroundNormal_{Vector3::UP};
+    bool hasSmoothedGroundNormal_{};
     bool groundNormalValid_{};
     bool onGround_{};
     bool skiing_{};
