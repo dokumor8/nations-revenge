@@ -1,10 +1,13 @@
 #include "Movement/MovementParams.h"
 
+#include <cmath>
+
 #include <Urho3D/Core/Context.h>
 #include <Urho3D/IO/File.h>
 #include <Urho3D/IO/FileSystem.h>
 #include <Urho3D/IO/Log.h>
 #include <Urho3D/Math/MathDefs.h>
+#include <Urho3D/Math/Random.h>
 #include <Urho3D/Resource/JSONFile.h>
 
 namespace Nr
@@ -47,6 +50,24 @@ const ea::vector<MovementParamSpec>& GetMovementParamSpecs()
         { "Ground",  "Jump Speed",         "jumpSpeed",                "m/s",   &MovementParams::jumpSpeed_,                Tuning::JumpSpeed,                4.0f,  20.0f, 0.5f,  1 },
     };
     return specs;
+}
+
+void MovementParams::RandomizeSteps(int maxSteps)
+{
+    const int span = Max(1, maxSteps);
+    for (const MovementParamSpec& spec : GetMovementParamSpecs())
+    {
+        // Random integer steps in [-span, +span], matching the tuner's Left/Right increments.
+        const int deltaSteps = Rand() % (2 * span + 1) - span;
+        float next = Clamp(this->*(spec.field_) + static_cast<float>(deltaSteps) * spec.step_,
+            spec.minValue_, spec.maxValue_);
+        next = roundf(next * 100.0f) / 100.0f;
+        this->*(spec.field_) = next;
+    }
+
+    // Keep jetpack physically capable of lifting off (at least +4.0 m/s^2 net climb above gravity).
+    if (jetpackAscentAccel_ < gravity_ + 4.0f)
+        jetpackAscentAccel_ = Min(70.0f, roundf((gravity_ + 4.0f) * 10.0f) / 10.0f);
 }
 
 bool MovementParams::SaveToFile(Context* context, const ea::string& path) const

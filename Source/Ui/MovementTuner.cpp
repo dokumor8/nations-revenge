@@ -170,15 +170,44 @@ bool MovementTuner::HandleKeyDown(int key, PlayerController* player, ea::string&
         if (loaded.LoadFromFile(context_, DefaultSavePath))
         {
             player->SetMovementParams(loaded);
-            statusLine_ = Format("Reloaded <- %s", DefaultSavePath);
+            statusLine_ = Format("Reloaded saved <- %s", DefaultSavePath);
             statusTimer_ = 3.0f;
             outAlert = Format("Movement Tuner: reloaded %s", DefaultSavePath);
         }
         else
         {
-            statusLine_ = Format("No saved preset at %s", DefaultSavePath);
-            statusTimer_ = 3.0f;
+            statusLine_ = Format("No saved preset at %s (press Enter to save first)", DefaultSavePath);
+            statusTimer_ = 3.5f;
         }
+        RebuildText(player);
+        return true;
+    }
+    if (key == KEY_F11)
+    {
+        MovementParams mutated = player->GetMovementParams();
+        mutated.RandomizeSteps(fine ? 1 : (coarse ? 5 : 3));
+        player->SetMovementParams(mutated);
+        statusLine_ = Format("Randomized current (+/-%d steps) — F10 reloads saved",
+            fine ? 1 : (coarse ? 5 : 3));
+        statusTimer_ = 3.5f;
+        outAlert = "Movement Tuner [F11]: randomized settings (F10 to reload saved, Enter to keep)";
+        RebuildText(player);
+        return true;
+    }
+    if (key == KEY_F12)
+    {
+        MovementParams base = MovementParams::Defaults();
+        const bool hadSaved = base.LoadFromFile(context_, DefaultSavePath);
+        if (!hadSaved)
+            base = player->GetMovementParams();
+        base.RandomizeSteps(fine ? 1 : (coarse ? 5 : 3));
+        player->SetMovementParams(base);
+        statusLine_ = Format("Randomized from %s (+/-%d steps)",
+            hadSaved ? "SAVED" : "current", fine ? 1 : (coarse ? 5 : 3));
+        statusTimer_ = 3.5f;
+        outAlert = hadSaved
+            ? "Movement Tuner [F12]: fresh random roll from saved preset"
+            : "Movement Tuner [F12]: randomized current (no saved file yet)";
         RebuildText(player);
         return true;
     }
@@ -209,7 +238,8 @@ void MovementTuner::RebuildText(const PlayerController* player)
     ea::string out;
     out += "LIVE MOVEMENT TUNER [F4]\n";
     out += "Up/Dn: Select | L/R: Adjust (Ctrl=Fine Alt=4x)\n";
-    out += "Home: Reset 1 | F9: Reset All | Enter: Save | F10: Load\n";
+    out += "Home: Reset 1 | F9: Defaults | Enter: Save | F10: Load Saved\n";
+    out += "F11: Random Walk | F12: Load Saved + Random Walk\n";
     out += Format("Net Lift: %+.1f m/s2 | Spd: %.1f m/s | %s\n",
         netLift,
         player->GetMeasuredHorizontalSpeed(),

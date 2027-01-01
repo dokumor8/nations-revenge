@@ -56,6 +56,10 @@ struct MovementParams
 
     static MovementParams Defaults() { return MovementParams{}; }
 
+    /// Apply a random walk (±1..maxSteps of each parameter's tuner step) to every movement knob,
+    /// clamping to valid ranges and guaranteeing JetpackAscentAccel stays cleanly above Gravity.
+    void RandomizeSteps(int maxSteps = 3);
+
     bool SaveToFile(Context* context, const ea::string& path) const;
     bool LoadFromFile(Context* context, const ea::string& path);
 };
