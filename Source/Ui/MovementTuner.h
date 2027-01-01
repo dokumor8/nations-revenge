@@ -56,6 +56,8 @@ private:
 
     SharedPtr<BorderImage> panel_;
     SharedPtr<Text> text_;
+    SharedPtr<BorderImage> tooltipPanel_;
+    SharedPtr<Text> tooltipText_;
     unsigned selectedIndex_{0};
     bool visible_{false};
     float statusTimer_{0.0f};

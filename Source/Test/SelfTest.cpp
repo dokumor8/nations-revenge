@@ -1500,8 +1500,31 @@ void TestMovementLabAndTuning(Context* context, TestStats& stats)
                     anyChanged = true;
             }
         }
-        Check(valuesOk && anyChanged && liftSafe, "Movement_LiveParamsSaveLoadAndSync",
-            "MovementParams saves/reloads JSON, syncs live to physics, and random-walks safely", stats);
+        // Verify every spec has a tooltip and ComputeDerived() produces accurate physical estimates.
+        bool tooltipsAndDerivedOk = true;
+        for (const MovementParamSpec& spec : GetMovementParamSpecs())
+        {
+            if (!spec.tooltip_ || spec.tooltip_[0] == '\0')
+                tooltipsAndDerivedOk = false;
+        }
+        const MovementDerivedStats defDerived = MovementParams::Defaults().ComputeDerived();
+        if (defDerived.maxClimbHeight_ < 50.0f || defDerived.maxClimbHeight_ > 90.0f
+            || Abs(defDerived.burnSeconds_ - 5.0f) > 0.05f
+            || defDerived.refuelSeconds_ < 7.0f
+            || defDerived.glideTerminalSpeed_ < 200.0f
+            || defDerived.jetFlyTerminalSpeed_ <= defDerived.glideTerminalSpeed_
+            || defDerived.groundBrake40Meters_ <= 0.5f || defDerived.groundBrake40Meters_ > 15.0f)
+            tooltipsAndDerivedOk = false;
+
+        MovementParams zeroDrag = MovementParams::Defaults();
+        zeroDrag.airDrag_ = 0.0f;
+        zeroDrag.skiFriction_ = 0.0f;
+        const MovementDerivedStats zeroDerived = zeroDrag.ComputeDerived();
+        if (zeroDerived.glideTerminalSpeed_ != 0.0f || zeroDerived.ski30TerminalSpeed_ != 0.0f)
+            tooltipsAndDerivedOk = false;
+
+        Check(valuesOk && anyChanged && liftSafe && tooltipsAndDerivedOk, "Movement_LiveParamsSaveLoadAndSync",
+            "MovementParams saves/reloads JSON, syncs live to physics, random-walks safely, and computes derived/tooltips", stats);
     }
 
     // 2. Hot landing braking with WASD held + uphill skiing stays smoothly grounded.

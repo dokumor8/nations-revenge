@@ -56,21 +56,44 @@ void MovementTuner::Start()
     panel_ = root->CreateChild<BorderImage>("MovementTunerPanel");
     panel_->SetAlignment(HA_RIGHT, VA_TOP);
     panel_->SetPosition(-16, 16);
-    panel_->SetFixedSize(410, 560);
-    panel_->SetColor(Color(0.05f, 0.08f, 0.12f, 0.84f));
+    panel_->SetFixedSize(460, 560);
+    panel_->SetColor(Color(0.05f, 0.08f, 0.12f, 0.85f));
     panel_->SetPriority(80);
     panel_->SetVisible(visible_);
 
     text_ = panel_->CreateChild<Text>("MovementTunerText");
-    text_->SetFont(cache->GetResource<Font>("Fonts/Anonymous Pro.ttf"), 13);
+    text_->SetFont(cache->GetResource<Font>("Fonts/Anonymous Pro.ttf"), 12);
     text_->SetColor(Color(0.92f, 0.96f, 1.0f));
     text_->SetPosition(12, 10);
     text_->SetTextEffect(TE_SHADOW);
     text_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.75f));
+
+    tooltipPanel_ = root->CreateChild<BorderImage>("MovementTunerTooltipPanel");
+    tooltipPanel_->SetAlignment(HA_RIGHT, VA_TOP);
+    tooltipPanel_->SetPosition(-16, 584);
+    tooltipPanel_->SetFixedSize(460, 110);
+    tooltipPanel_->SetColor(Color(0.07f, 0.11f, 0.17f, 0.90f));
+    tooltipPanel_->SetPriority(81);
+    tooltipPanel_->SetVisible(visible_);
+
+    tooltipText_ = tooltipPanel_->CreateChild<Text>("MovementTunerTooltipText");
+    tooltipText_->SetFont(cache->GetResource<Font>("Fonts/Anonymous Pro.ttf"), 12);
+    tooltipText_->SetColor(Color(0.98f, 0.94f, 0.74f));
+    tooltipText_->SetPosition(12, 10);
+    tooltipText_->SetFixedWidth(436);
+    tooltipText_->SetWordwrap(true);
+    tooltipText_->SetTextEffect(TE_SHADOW);
+    tooltipText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.75f));
 }
 
 void MovementTuner::Release()
 {
+    if (tooltipPanel_)
+    {
+        tooltipPanel_->Remove();
+        tooltipPanel_.Reset();
+    }
+    tooltipText_.Reset();
     if (panel_)
     {
         panel_->Remove();
@@ -84,6 +107,8 @@ void MovementTuner::SetVisible(bool visible)
     visible_ = visible;
     if (panel_)
         panel_->SetVisible(visible_);
+    if (tooltipPanel_)
+        tooltipPanel_->SetVisible(visible_);
 }
 
 bool MovementTuner::HandleKeyDown(int key, PlayerController* player, ea::string& outAlert)
@@ -232,19 +257,32 @@ void MovementTuner::RebuildText(const PlayerController* player)
         return;
 
     const MovementParams& params = player->GetMovementParams();
+    const MovementDerivedStats derived = params.ComputeDerived();
     const auto& specs = GetMovementParamSpecs();
-    const float netLift = params.jetpackAscentAccel_ - params.gravity_;
+
+    auto fmtCap = [](float v) -> ea::string
+    {
+        return v > 0.0f ? Format("%.0f", v) : ea::string("inf");
+    };
 
     ea::string out;
     out += "LIVE MOVEMENT TUNER [F4]\n";
     out += "Up/Dn: Select | L/R: Adjust (Ctrl=Fine Alt=4x)\n";
-    out += "Home: Reset 1 | F9: Defaults | Enter: Save | F10: Load Saved\n";
+    out += "Home: Reset 1 | F9: Defaults | Enter: Save | F10: Load\n";
     out += "F11: Random Walk | F12: Load Saved + Random Walk\n";
-    out += Format("Net Lift: %+.1f m/s2 | Spd: %.1f m/s | %s\n",
-        netLift,
+    out += "----------------------------------------------------\n";
+    out += Format("Climb: %.1fm (Net %+.1f m/s2 | Burn %.1fs | Refuel %.1fs)\n",
+        derived.maxClimbHeight_, derived.netLift_, derived.burnSeconds_, derived.refuelSeconds_);
+    out += Format("TopSpd: Glide %s | JetFly %s | 30degSki %s m/s\n",
+        fmtCap(derived.glideTerminalSpeed_).c_str(),
+        fmtCap(derived.jetFlyTerminalSpeed_).c_str(),
+        fmtCap(derived.ski30TerminalSpeed_).c_str());
+    out += Format("Brake(40->0): Air %.1fs/%.0fm | Gnd %.2fs/%.0fm | Live %.1f %s\n",
+        derived.airBrake40Seconds_, derived.airBrake40Meters_,
+        derived.groundBrake40Seconds_, derived.groundBrake40Meters_,
         player->GetMeasuredHorizontalSpeed(),
         player->IsOnGround() ? (player->IsSkiing() ? "SKI" : "GND") : (player->IsThrusting() ? "JET" : "AIR"));
-    out += "------------------------------------------------\n";
+    out += "----------------------------------------------------\n";
 
     const char* lastGroup = "";
     for (unsigned i = 0; i < specs.size(); ++i)
@@ -278,15 +316,34 @@ void MovementTuner::RebuildText(const PlayerController* player)
 
     if (statusTimer_ > 0.0f && !statusLine_.empty())
     {
-        out += "------------------------------------------------\n";
+        out += "----------------------------------------------------\n";
         out += statusLine_;
     }
 
     text_->SetText(out);
+    int panelHeight = 540;
     if (panel_)
     {
-        const int neededH = Max(460, text_->GetHeight() + 24);
-        panel_->SetFixedSize(440, neededH);
+        panelHeight = Max(460, text_->GetHeight() + 20);
+        panel_->SetFixedSize(460, panelHeight);
+    }
+
+    if (tooltipPanel_ && tooltipText_ && selectedIndex_ < specs.size())
+    {
+        const MovementParamSpec& sel = specs[selectedIndex_];
+        const float curVal = params.*(sel.field_);
+        const ea::string tip = Format("%s = %s %s  (range %s..%s, default %s)\n%s",
+            sel.label_,
+            FormatValue(curVal, sel.decimals_).c_str(),
+            sel.unit_,
+            FormatValue(sel.minValue_, sel.decimals_).c_str(),
+            FormatValue(sel.maxValue_, sel.decimals_).c_str(),
+            FormatValue(sel.defaultValue_, sel.decimals_).c_str(),
+            sel.tooltip_ ? sel.tooltip_ : "");
+        tooltipText_->SetText(tip);
+        const int tipHeight = Max(76, tooltipText_->GetHeight() + 20);
+        tooltipPanel_->SetPosition(-16, 16 + panelHeight + 8);
+        tooltipPanel_->SetFixedSize(460, tipHeight);
     }
 }
 
