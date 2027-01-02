@@ -33,9 +33,9 @@ inline constexpr float PlayerEyeHeight = 1.62f;
 /// Steepest slope the character can walk up. Skiing has no such limit: everything short of a wall
 /// is skiable, even where doing so makes little sense.
 inline constexpr float WalkMaxSlopeDegrees = 60.0f;
-inline constexpr float WalkSpeed = 7.0f;
-inline constexpr float WalkAccel = 55.0f;
-inline constexpr float WalkFriction = 9.0f;
+inline constexpr float WalkSpeed = 8.0f;
+inline constexpr float WalkAccel = 45.0f;
+inline constexpr float WalkFriction = 7.0f;
 /// @}
 
 /// Skiing. Friction collapses, so slopes become the engine and input authority nearly vanishes.
@@ -44,7 +44,7 @@ inline constexpr float WalkFriction = 9.0f;
 /// direction only up to SkiSteerMaxSpeed, and never decelerates you. That is what keeps flat-ground
 /// skiing at walking pace while leaving slopes as the only way to go genuinely fast.
 /// @{
-inline constexpr float SkiFriction = 0.02f;
+inline constexpr float SkiFriction = 0.01f;
 /// Steering acceleration while skiing. Zero on purpose: while skiing the slope is the only thing
 /// allowed to change your speed, and WASD does nothing. Start moving by walking, then ski.
 inline constexpr float SkiSteerAccel = 0.0f;
@@ -102,15 +102,15 @@ inline constexpr float LandingMinimumSlopeDegrees = 8.0f;
 /// bites at 30 m/s of momentum (you can carve a line in the air) while never being a way to
 /// accelerate past what the terrain gives you.
 /// @{
-inline constexpr float AirControlAccel = 5.0f;
+inline constexpr float AirControlAccel = 6.0f;
 /// Zero means uncapped. Airborne WASD is meant to be able to build serious speed; what limits the
 /// player is how long they can stay in the air and how much fuel they have, not a ceiling here.
 inline constexpr float AirControlMaxSpeed = 0.0f;
 /// Directional air-braking deceleration (m/s^2) when airborne wish input opposes current velocity;
-/// clamped so it stops cleanly rather than reversing past WalkSpeed.
-inline constexpr float AirBrakeAccel = 34.0f;
-/// Perpendicular mid-air carving acceleration (m/s^2) for responsive air strafing/turning.
-inline constexpr float AirCarveAccel = 16.0f;
+/// tuned down from 34.0 -> 6.0 so unpowered air control stays light and the jetpack owns maneuverability.
+inline constexpr float AirBrakeAccel = 6.0f;
+/// Perpendicular mid-air carving acceleration (m/s^2) for subtle unpowered air steering.
+inline constexpr float AirCarveAccel = 6.0f;
 inline constexpr float AirDrag = 0.02f;
 /// @}
 
@@ -128,13 +128,13 @@ inline constexpr float AirDrag = 0.02f;
 /// jetpack feels.
 /// Changed from 25.0f -> 34.0f to preserve +12.0 m/s^2 net ascent acceleration over Gravity = 22.0f.
 inline constexpr float JetpackAscentAccel = 34.0f;
-/// Terminal climb rate, cleanly bounding vertical climb height (~50.5 m on a 4 s burn).
-/// Changed from 1000.0f -> 13.5f so a full tank climbs briskly without moon-rocketing.
-inline constexpr float JetpackMaxAscentSpeed = 13.5f;
-/// Flying: while thrust is held, WASD gets more authority than a plain glide, which is what makes
-/// "hold jetpack and W" read as flying up and forwards rather than drifting.
+/// Terminal climb rate, cleanly bounding vertical climb height (~89.7 m full 5 s tank).
+/// Tuned from 13.5 -> 18.0 m/s for a stronger, punchier jetpack.
+inline constexpr float JetpackMaxAscentSpeed = 18.0f;
+/// Flying: while thrust is held, WASD gets stronger authority than a plain glide so jetpacking
+/// owns mid-air maneuvering (tuned 6.0 -> 9.0 m/s^2).
 /// @{
-inline constexpr float JetpackFlyAccel = 6.0f;
+inline constexpr float JetpackFlyAccel = 9.0f;
 /// Zero means uncapped, as above.
 inline constexpr float JetpackFlyMaxSpeed = 0.0f;
 /// @}
@@ -142,19 +142,18 @@ inline constexpr float JetpackMaxEnergy = 100.0f;
 inline constexpr float JetpackDrainPerSecond = 20.0f;
 /// Crisp immediate vertical liftoff speed (m/s) applied on ground thrust start so the jetpack
 /// clears Bullet's stepUp ground margin immediately instead of ramping from zero.
-inline constexpr float JetpackLiftoffSpeed = 4.2f;
+inline constexpr float JetpackLiftoffSpeed = 4.45f;
 /// Hysteresis energy threshold required after draining the tank to zero before holding RMB
 /// re-ignites the jetpack, preventing rapid 0.25 s empty-tank sputtering loops.
 inline constexpr float JetpackResumeEnergy = 8.0f;
 /// Small (~1.28 m) upward hop speed (m/s) when edge-pressing RMB on the ground with zero fuel
 /// or while the depletion latch is active.
 inline constexpr float ZeroFuelJumpSpeed = 7.5f;
-/// Fuel regen rate (energy/s): increased from 10.0f -> 13.5f (~35% faster, ~7.4 s full refill)
-/// while keeping altitude commitment meaningful.
+/// Fuel regen rate (energy/s): ~7.4 s refill once regen begins.
 inline constexpr float JetpackRegenPerSecond = 13.5f;
-/// Short cooldown (s) after releasing thrust before fuel starts regenerating: reduced from
-/// 0.3f -> 0.25f for snappier recovery between jetpack bursts.
-inline constexpr float JetpackRegenDelay = 0.25f;
+/// Cooldown (s) after releasing thrust before fuel starts regenerating: tuned from 0.25 -> 0.60 s
+/// so empty-tank recovery has a deliberate Tribes-like breather window.
+inline constexpr float JetpackRegenDelay = 0.60f;
 /// @}
 
 /// Jump. ///

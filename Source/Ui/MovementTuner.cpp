@@ -55,8 +55,8 @@ void MovementTuner::Start()
     UIElement* root = ui->GetRoot();
     panel_ = root->CreateChild<BorderImage>("MovementTunerPanel");
     panel_->SetAlignment(HA_RIGHT, VA_TOP);
-    panel_->SetPosition(-16, 16);
-    panel_->SetFixedSize(460, 560);
+    panel_->SetPosition(-16, 72);
+    panel_->SetFixedSize(520, 540);
     panel_->SetColor(Color(0.05f, 0.08f, 0.12f, 0.85f));
     panel_->SetPriority(80);
     panel_->SetVisible(visible_);
@@ -70,8 +70,8 @@ void MovementTuner::Start()
 
     tooltipPanel_ = root->CreateChild<BorderImage>("MovementTunerTooltipPanel");
     tooltipPanel_->SetAlignment(HA_RIGHT, VA_TOP);
-    tooltipPanel_->SetPosition(-16, 584);
-    tooltipPanel_->SetFixedSize(460, 110);
+    tooltipPanel_->SetPosition(-16, 620);
+    tooltipPanel_->SetFixedSize(520, 110);
     tooltipPanel_->SetColor(Color(0.07f, 0.11f, 0.17f, 0.90f));
     tooltipPanel_->SetPriority(81);
     tooltipPanel_->SetVisible(visible_);
@@ -80,7 +80,7 @@ void MovementTuner::Start()
     tooltipText_->SetFont(cache->GetResource<Font>("Fonts/Anonymous Pro.ttf"), 12);
     tooltipText_->SetColor(Color(0.98f, 0.94f, 0.74f));
     tooltipText_->SetPosition(12, 10);
-    tooltipText_->SetFixedWidth(436);
+    tooltipText_->SetFixedWidth(496);
     tooltipText_->SetWordwrap(true);
     tooltipText_->SetTextEffect(TE_SHADOW);
     tooltipText_->SetEffectColor(Color(0.0f, 0.0f, 0.0f, 0.75f));
@@ -321,11 +321,13 @@ void MovementTuner::RebuildText(const PlayerController* player)
     }
 
     text_->SetText(out);
+    int panelWidth = 520;
     int panelHeight = 540;
     if (panel_)
     {
+        panelWidth = Max(520, text_->GetWidth() + 24);
         panelHeight = Max(460, text_->GetHeight() + 20);
-        panel_->SetFixedSize(460, panelHeight);
+        panel_->SetFixedSize(panelWidth, panelHeight);
     }
 
     if (tooltipPanel_ && tooltipText_ && selectedIndex_ < specs.size())
@@ -340,10 +342,11 @@ void MovementTuner::RebuildText(const PlayerController* player)
             FormatValue(sel.maxValue_, sel.decimals_).c_str(),
             FormatValue(sel.defaultValue_, sel.decimals_).c_str(),
             sel.tooltip_ ? sel.tooltip_ : "");
+        tooltipText_->SetFixedWidth(panelWidth - 24);
         tooltipText_->SetText(tip);
         const int tipHeight = Max(76, tooltipText_->GetHeight() + 20);
-        tooltipPanel_->SetPosition(-16, 16 + panelHeight + 8);
-        tooltipPanel_->SetFixedSize(460, tipHeight);
+        tooltipPanel_->SetPosition(-16, 72 + panelHeight + 8);
+        tooltipPanel_->SetFixedSize(panelWidth, tipHeight);
     }
 }
 

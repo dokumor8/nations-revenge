@@ -1508,7 +1508,7 @@ void TestMovementLabAndTuning(Context* context, TestStats& stats)
                 tooltipsAndDerivedOk = false;
         }
         const MovementDerivedStats defDerived = MovementParams::Defaults().ComputeDerived();
-        if (defDerived.maxClimbHeight_ < 50.0f || defDerived.maxClimbHeight_ > 90.0f
+        if (defDerived.maxClimbHeight_ < 50.0f || defDerived.maxClimbHeight_ > 120.0f
             || Abs(defDerived.burnSeconds_ - 5.0f) > 0.05f
             || defDerived.refuelSeconds_ < 7.0f
             || defDerived.glideTerminalSpeed_ < 200.0f

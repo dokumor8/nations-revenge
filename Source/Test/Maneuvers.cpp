@@ -218,14 +218,14 @@ ea::vector<Maneuver> BuildSandboxManeuvers()
         "zero_fuel_hop",
         "Burn jetpack tank to zero, land, release and press jetpack on ground: small hop without flying",
         Vector3(-80.0f, 0.4f, -160.0f), 0.0f,
-        { InputPhase{ 3.0f, Intent(0.0f, 0.0f, false, true) },
-          InputPhase{ 0.95f, Intent(0.0f) },
-          InputPhase{ 6.51f, Intent(0.0f, 0.0f, false, true) },
+        { InputPhase{ 2.0f, Intent(0.0f, 0.0f, false, true) },
+          InputPhase{ 0.5f, Intent(0.0f) },
+          InputPhase{ 9.08f, Intent(0.0f, 0.0f, false, true) },
           InputPhase{ 0.04f, Intent(0.0f) },
           InputPhase{ 0.05f, Intent(0.0f, 0.0f, false, true) },
           InputPhase{ 1.1f, Intent(0.0f) } },
-        11.65f, 0.6f, Vector3::ZERO, 0.05f, 10.4f,
-        -1.0f, Vector3(0.0f, -1.0f, 0.0f), 10.48f });
+        12.77f, 0.6f, Vector3::ZERO, 0.05f, 11.4f,
+        -1.0f, Vector3(0.0f, -1.0f, 0.0f), 11.60f });
 
     // Weak ground ski steering: hold right steer at 25 m/s on flat ground; heading barely carves.
     maneuvers.push_back(Maneuver{

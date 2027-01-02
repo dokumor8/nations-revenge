@@ -36,10 +36,10 @@ def main() -> int:
         else:
             print(f"OK   {name}.{field} = {val:.2f} ({msg})")
 
-    check("walk_straight", "endSpeed", lambda v: 6.5 <= v <= 7.5, "in [6.5, 7.5] m/s")
-    check("ski_straight", "endSpeed", lambda v: v <= 7.05, "<= 7.05 m/s (no flat ski acceleration)")
+    check("walk_straight", "endSpeed", lambda v: 7.5 <= v <= 8.5, "in [7.5, 8.5] m/s")
+    check("ski_straight", "endSpeed", lambda v: v <= 8.05, "<= 8.05 m/s (no flat ski acceleration)")
     check("ski_downhill", "topSpeed", lambda v: v >= 24.0, ">= 24.0 m/s (uncapped downhill skiing)")
-    check("jetpack_climb", "peakHeight", lambda v: 18.0 <= v <= 58.0, "in [18.0, 58.0] m (bounded climb)")
+    check("jetpack_climb", "peakHeight", lambda v: 25.0 <= v <= 80.0, "in [25.0, 80.0] m (bounded climb)")
     check("land_skiing", "endSpeed", lambda v: v >= 25.0, ">= 25.0 m/s (momentum retention)")
     check("walk_steep", "distance", lambda v: v <= 1.0, "<= 1.0 m (slope limit enforced)")
     check("disc_jump", "peakHeight", lambda v: v >= 6.0, ">= 6.0 m (disc-jump impulse)")
